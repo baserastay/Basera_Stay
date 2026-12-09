@@ -1,0 +1,1902 @@
+'use client'
+import { img } from '@/lib/img'
+
+import React, { useState, useEffect, useRef } from 'react'
+import Link from 'next/link'
+import ImageModal from '@/app/components/ImageModal'
+import AvailabilityCalendar from '@/app/components/AvailabilityCalendar'
+import { useContent } from '@/lib/useContent'
+import { phoneLinks, usePrimaryContact } from '@/lib/contactInfo'
+import { useDialog } from '@/app/components/useDialog'
+import { PlatformBadges } from '@/lib/platforms'
+import { kindLabel, stayKind, stayTypesOf } from '@/lib/propertyTypes'
+import { saveEnquiry, sendEnquiryEmail, validPhone, todayKey } from '@/lib/saveEnquiry'
+import { stayNights, NO_PHOTO } from '@/app/components/PropertyGallery'
+import { guestLabel, guestOptionsFor, guestLimitError, maxGuestsOf } from '@/lib/guestOptions'
+
+interface PropertyDetailsProps {
+  propertyId: string
+}
+
+// inline form messages (same look as the contact page's field errors)
+const errorText: React.CSSProperties = { color: '#dc2626', fontSize: '0.875rem', marginTop: '0.5rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' }
+
+interface Property {
+  id: string
+  title: string
+  location: string
+  price: string
+  bedrooms: number
+  bathrooms: number
+  images: string[]
+  description: string
+  amenities: string[]
+  faqs: Array<{
+    question: string
+    answer: string
+  }>
+}
+
+// FAQ Item Component
+function FAQItem({ question, answer }: { question: string; answer: string }) {
+  const [isOpen, setIsOpen] = useState(false)
+
+  return (
+    <div style={{
+      border: '1px solid #e5e7eb',
+      borderRadius: '8px',
+      overflow: 'hidden',
+      transition: 'all 0.3s ease'
+    }}>
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen(!isOpen)}
+        style={{
+          width: '100%',
+          padding: '1rem 1.25rem',
+          background: isOpen ? '#f9fafb' : 'white',
+          border: 'none',
+          textAlign: 'left',
+          cursor: 'pointer',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          transition: 'all 0.3s ease',
+          fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+        }}
+        onMouseOver={(e) => {
+          if (!isOpen) {
+            e.currentTarget.style.background = '#f9fafb'
+          }
+        }}
+        onMouseOut={(e) => {
+          if (!isOpen) {
+            e.currentTarget.style.background = 'white'
+          }
+        }}
+      >
+        <span style={{
+          fontSize: '1rem',
+          fontWeight: '600',
+          color: '#1f2937',
+          flex: 1,
+          paddingRight: '1rem'
+        }}>
+          {question}
+        </span>
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          style={{
+            transform: isOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+            transition: 'transform 0.3s ease',
+            color: '#6b7280',
+            flexShrink: 0
+          }}
+        >
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      {isOpen && (
+        <div style={{
+          padding: '1rem 1.25rem',
+          background: '#f9fafb',
+          borderTop: '1px solid #e5e7eb',
+          fontSize: '0.95rem',
+          lineHeight: '1.6',
+          color: '#4b5563',
+          fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+          animation: 'fadeIn 0.3s ease'
+        }}>
+          {answer}
+        </div>
+      )}
+      <style jsx>{`
+        @keyframes fadeIn {
+          from {
+            opacity: 0;
+            transform: translateY(-10px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+      `}</style>
+    </div>
+  )
+}
+
+// Success Modal Component
+function SuccessModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+  const contact = useContent()?.contact
+  // Numbers come from Admin → "Send Us a Message"; rows without a usable number are skipped,
+  // and the main number is shown when the list is empty.
+  const primary = usePrimaryContact()
+  const rows = (contact?.phones ?? []).map(phoneLinks).filter(r => r.display)
+  const phoneNumbers = rows.length ? rows : [primary]
+
+  // dialog behaviour: page scroll locked, focus moved in / restored, Tab kept inside, Escape closes
+  const cardRef = React.useRef<HTMLDivElement>(null)
+  useDialog(isOpen, onClose, cardRef)
+
+  // Auto-close after 10 seconds
+  React.useEffect(() => {
+    if (isOpen) {
+      const timer = setTimeout(() => {
+        onClose()
+      }, 10000)
+      
+      return () => clearTimeout(timer)
+    }
+  }, [isOpen, onClose])
+
+  // An impatient double-click on "Send" must not land on the backdrop and dismiss this at once
+  const openedAt = React.useRef(0)
+  React.useEffect(() => { if (isOpen) openedAt.current = Date.now() }, [isOpen])
+  const backdropClose = () => { if (Date.now() - openedAt.current > 700) onClose() }
+
+  if (!isOpen) return null
+
+  return (
+    <div style={{
+      position: 'fixed',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      backgroundColor: 'rgba(0, 0, 0, 0.5)',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      zIndex: 9999,
+      padding: '1rem'
+    }} onClick={backdropClose}>
+      <div style={{
+        backgroundColor: 'white',
+        borderRadius: '16px',
+        padding: '1.75rem 1.75rem 1.75rem 1.75rem',
+        maxWidth: '500px',
+        width: '100%',
+        maxHeight: '90vh',
+        overflowY: 'auto',
+        boxShadow: '0 20px 60px rgba(0, 0, 0, 0.3)',
+        animation: 'slideIn 0.3s ease',
+        position: 'relative',
+        margin: 'auto',
+        outline: 'none'
+      }} onClick={(e) => e.stopPropagation()} ref={cardRef} role="dialog" aria-modal="true" aria-labelledby="success-modal-title" tabIndex={-1}>
+        {/* Close Button Icon - Top Right */}
+        <button
+          type="button"
+          aria-label="Close"
+          onClick={onClose}
+          style={{
+            position: 'absolute',
+            top: '1rem',
+            right: '1rem',
+            background: 'none',
+            border: 'none',
+            fontSize: '1.5rem',
+            cursor: 'pointer',
+            width: '32px',
+            height: '32px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: '50%',
+            color: '#6b7280',
+            transition: 'all 0.2s ease',
+            zIndex: 10
+          }}
+          onMouseOver={(e) => {
+            e.currentTarget.style.backgroundColor = '#f3f4f6'
+            e.currentTarget.style.color = '#1f2937'
+          }}
+          onMouseOut={(e) => {
+            e.currentTarget.style.backgroundColor = 'transparent'
+            e.currentTarget.style.color = '#6b7280'
+          }}
+        >
+          ✕
+        </button>
+        {/* Success Icon */}
+        <div style={{
+          display: 'flex',
+          justifyContent: 'center',
+          marginBottom: '1rem'
+        }}>
+          <div style={{
+            width: '60px',
+            height: '60px',
+            borderRadius: '50%',
+            background: 'linear-gradient(135deg, #2a5139 0%, #1f3d2b 100%)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: '2rem'
+          }}>
+            ✓
+          </div>
+        </div>
+
+        {/* Success Message */}
+<h2 id="success-modal-title" style={{
+  textAlign: 'center',
+  fontSize: '1.5rem',
+  fontWeight: 'bold',
+  fontFamily: 'Inter, Arial, sans-serif',
+  color: '#1a202c',
+  marginBottom: '0.25rem'
+}}>
+  {contact?.successTitle ?? 'Message Sent Successfully!'}
+</h2>
+
+<p style={{
+  textAlign: 'center',
+  color: '#4a5568',
+  fontSize: '0.9rem',
+  fontWeight: '300', // thin text
+  fontFamily: 'Inter, Arial, sans-serif',
+  marginBottom: '1.25rem'
+}}>
+  {contact?.successMessage ?? "Thank you for contacting us! We'll get back to you soon."}
+</p>
+
+
+        {/* Mobile Numbers and WhatsApp Buttons */}
+        <div style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.75rem',
+          marginBottom: '1rem'
+        }}>
+          {phoneNumbers.map((phone, index) => (
+            <div key={index} style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.75rem',
+              padding: '0.75rem',
+              background: '#f8fafc',
+              borderRadius: '10px',
+              border: '1px solid #e5e7eb',
+              flexWrap: 'wrap',
+                fontWeight: '300', // thin text
+  fontFamily: 'Inter, Arial, sans-serif',
+            }}>
+              <div style={{
+                width: '35px',
+                height: '35px',
+                borderRadius: '50%',
+                background: 'linear-gradient(135deg, #25D366 0%, #20BA5A 100%)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '1rem',
+                flexShrink: 0,
+                  fontWeight: '300', // thin text
+  fontFamily: 'Inter, Arial, sans-serif',
+              }}>
+                📱
+              </div>
+              {/* number keeps the spare width; if the row wraps on a narrow phone the WhatsApp button fills its own line */}
+              <div style={{ flex: '999 0 auto' }}>
+                <p style={{
+                  margin: 0,
+                  fontSize: '0.875rem',
+                  color: '#374151',
+                  fontWeight: '600',
+                  whiteSpace: 'nowrap' // a phone number must never break in the middle
+                }}>
+                  {phone.display}
+                </p>
+              </div>
+              {/* no WhatsApp button without a number (it would open a bare wa.me link) */}
+              {phone.whatsapp && <a
+                href={phone.whatsapp}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: 'linear-gradient(135deg, #25D366 0%, #20BA5A 100%)',
+                  color: 'white',
+                  padding: '0.5rem 1rem',
+                  borderRadius: '8px',
+                  textDecoration: 'none',
+                  fontSize: '0.85rem',
+                  fontWeight: '600',
+                  transition: 'all 0.3s ease',
+                  boxShadow: '0 4px 12px rgba(37, 211, 102, 0.3)',
+                  whiteSpace: 'nowrap',
+                  flex: '1 0 auto'
+                }}
+                onMouseOver={(e) => {
+                  e.currentTarget.style.transform = 'translateY(-2px)'
+                  e.currentTarget.style.boxShadow = '0 6px 20px rgba(37, 211, 102, 0.4)'
+                }}
+                onMouseOut={(e) => {
+                  e.currentTarget.style.transform = 'translateY(0)'
+                  e.currentTarget.style.boxShadow = '0 4px 12px rgba(37, 211, 102, 0.3)'
+                }}
+              >
+                <span aria-hidden="true" style={{ marginRight: '0.4rem', fontSize: '0.95rem' }}>💬</span>
+                WhatsApp
+              </a>}
+            </div>
+          ))}
+        </div>
+
+        {/* Close Button */}
+        <button
+          type="button"
+          onClick={onClose}
+          style={{
+            width: '100%',
+            padding: '0.75rem 1.25rem',
+            background: 'linear-gradient(135deg, #2a5139 0%, #1f3d2b 100%)',
+            color: 'white',
+            border: 'none',
+            borderRadius: '8px',
+            fontSize: '0.95rem',
+            fontWeight: '600',
+            cursor: 'pointer',
+            transition: 'all 0.3s ease'
+          }}
+          onMouseOver={(e) => {
+            e.currentTarget.style.transform = 'translateY(-2px)'
+            e.currentTarget.style.boxShadow = '0 8px 20px rgba(31, 61, 43, 0.4)'
+          }}
+          onMouseOut={(e) => {
+            e.currentTarget.style.transform = 'translateY(0)'
+            e.currentTarget.style.boxShadow = 'none'
+          }}
+        >
+          Close
+        </button>
+      </div>
+
+      <style jsx>{`
+        @keyframes slideIn {
+          from {
+            opacity: 0;
+            transform: translateY(-20px) scale(0.95);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+          }
+        }
+      `}</style>
+    </div>
+  )
+}
+
+export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
+  const [selectedImage, setSelectedImage] = useState<string | null>(null)
+  const [currentImageIndex, setCurrentImageIndex] = useState(0)
+  const [gridCurrentIndex, setGridCurrentIndex] = useState(0)
+  const [showSuccessModal, setShowSuccessModal] = useState(false)
+  const [inquiryForm, setInquiryForm] = useState({
+    selectedProperty: '',
+    fullName: '',
+    phoneNumber: '',
+    email: '',
+    numberOfGuests: '',
+    checkInDate: '',
+    checkOutDate: '',
+    message: ''
+  })
+
+  const content = useContent()
+  const contact = usePrimaryContact()
+  // "loaded" = real content arrived (an error body or half an object does not count)
+  const loaded = Array.isArray(content?.properties)
+  const found = loaded ? content?.properties?.find(p => p?.id === propertyId) : undefined
+  // Still nothing after 8 seconds (or something that is not content came back) → stop saying "Loading…"
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (loaded) return
+    const t = setTimeout(() => setSlow(true), 8000)
+    return () => clearTimeout(t)
+  }, [loaded])
+  const couldNotLoad = !loaded && (slow || !!content)
+  // Fallbacks so a half-filled property (no photos, no amenities…) still renders
+  // Memoised so the object identity is stable (an effect below depends on it)
+  const property = React.useMemo(() => found && {
+    ...found,
+    images: found.images?.length ? found.images : [NO_PHOTO],
+    noPhoto: !found.images?.length, // placeholder is shown whole (contain), not cropped
+    amenities: found.amenities ?? [],
+    faqs: found.faqs ?? [],
+    bookedDates: found.bookedDates ?? [],
+  }, [found])
+  // most people this property allows (admin "Guests" field); the guest choices and the form check use it
+  const maxGuests = maxGuestsOf(found?.guests)
+
+  // Enquiry form state: sending flag, per-field messages, and the "could not send" message
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const submitting = useRef(false) // blocks a second submit before React re-renders the disabled button
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [sendFailed, setSendFailed] = useState(false)
+  const today = todayKey()
+  const nextDay = (k: string) => { const d = new Date(k + 'T00:00:00'); if (isNaN(d.getTime())) return today; d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+  // Same rule as the Gallery search: nights from check-in up to (not including) check-out.
+  // Booked nights only warn — this is an enquiry, the guest may still send it.
+  const bookedClash = property && inquiryForm.checkInDate && inquiryForm.checkOutDate > inquiryForm.checkInDate
+    ? stayNights(inquiryForm.checkInDate, inquiryForm.checkOutDate).filter(n => property.bookedDates.includes(n))
+    : []
+  const fmtDay = (k: string) => new Date(k + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+
+  // Set the selected property title when component loads or property changes
+  useEffect(() => {
+    if (property) {
+      setInquiryForm(prev => ({ ...prev, selectedProperty: property?.title }))
+    }
+  }, [property])
+
+  const handleInquiryChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+    const { name, value } = e.target
+    setInquiryForm(prev => {
+      const next = { ...prev, [name]: value }
+      // a check-out that is no longer after the new check-in is cleared (same as the Gallery search)
+      if (name === 'checkInDate' && next.checkOutDate && next.checkOutDate <= value) next.checkOutDate = ''
+      return next
+    })
+    const key = ({ fullName: 'fullName', phoneNumber: 'phoneNumber', email: 'email', numberOfGuests: 'numberOfGuests', checkInDate: 'checkInDate', checkOutDate: 'checkOutDate' } as Record<string, string>)[name]
+    if (key && fieldErrors[key]) setFieldErrors(prev => ({ ...prev, [key]: '' }))
+    if (sendFailed) setSendFailed(false)
+  }
+
+  const handleInquirySubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (submitting.current) return // already sending: ignore double / triple clicks
+
+    // Validate (inline messages, first invalid field gets focus)
+    const errs: Record<string, string> = {}
+    const name = inquiryForm.fullName.trim()
+    const email = inquiryForm.email.trim()
+    const phone = validPhone(inquiryForm.phoneNumber)
+    if (!name) errs.fullName = 'Please enter your name'
+    if (!inquiryForm.phoneNumber.trim()) errs.phoneNumber = 'Phone number is required'
+    else if (!phone) errs.phoneNumber = 'Phone number must be exactly 10 digits'
+    if (!email) errs.email = 'Email is required'
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errs.email = 'Please enter a valid email address'
+    if (!inquiryForm.checkInDate) errs.checkInDate = 'Check-in date is required'
+    else if (inquiryForm.checkInDate < today) errs.checkInDate = 'Check-in date cannot be in the past'
+    if (!inquiryForm.checkOutDate) errs.checkOutDate = 'Check-out date is required'
+    else if (inquiryForm.checkInDate && inquiryForm.checkOutDate <= inquiryForm.checkInDate) errs.checkOutDate = 'Check-out date must be after check-in date'
+    const tooMany = guestLimitError(inquiryForm.numberOfGuests, maxGuests)
+    if (tooMany) errs.numberOfGuests = tooMany
+    setFieldErrors(errs)
+    const firstInvalid = ['fullName', 'phoneNumber', 'email', 'numberOfGuests', 'checkInDate', 'checkOutDate'].find(k => errs[k])
+    if (firstInvalid) {
+      const el = document.getElementById(`enquiry-${firstInvalid}`)
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      el?.focus({ preventScroll: true })
+      return
+    }
+
+    submitting.current = true
+    setIsSubmitting(true)
+    setSendFailed(false)
+
+    // The enquiry is stored in the admin panel AND emailed (web3forms), both at once.
+    // It counts as sent when at least one of the two worked; the error shows only if both failed.
+    const [saved, emailed] = await Promise.all([
+      saveEnquiry({ source: 'property', propertyId, propertyTitle: inquiryForm.selectedProperty, name, phone: phone ?? '', email, guests: inquiryForm.numberOfGuests, checkIn: inquiryForm.checkInDate, checkOut: inquiryForm.checkOutDate, message: inquiryForm.message }),
+      sendEnquiryEmail({
+        selectedProperty: inquiryForm.selectedProperty,
+        name,
+        phone: phone ?? '',
+        email,
+        numberOfGuests: inquiryForm.numberOfGuests,
+        checkInDate: inquiryForm.checkInDate,
+        checkOutDate: inquiryForm.checkOutDate,
+        message: inquiryForm.message || 'No additional message',
+      }),
+    ])
+
+    if (saved || emailed) {
+      setShowSuccessModal(true)
+      setInquiryForm(prev => ({ 
+        ...prev,
+        fullName: '', 
+        phoneNumber: '', 
+        email: '', 
+        numberOfGuests: '', 
+        checkInDate: '', 
+        checkOutDate: '', 
+        message: '' 
+      }))
+    } else {
+      console.error('Enquiry could not be saved or emailed')
+      setSendFailed(true)
+    }
+    submitting.current = false
+    setIsSubmitting(false)
+  }
+
+  const openImageModal = (imageUrl: string, index: number) => {
+    setSelectedImage(imageUrl)
+    setCurrentImageIndex(index)
+  }
+
+  const closeImageModal = () => {
+    setSelectedImage(null)
+  }
+
+  const nextImage = () => {
+    const nextIndex = (currentImageIndex + 1) % (property?.images ?? []).length
+    setCurrentImageIndex(nextIndex)
+    setSelectedImage((property?.images ?? [])[nextIndex])
+  }
+
+  const prevImage = () => {
+    const prevIndex = currentImageIndex === 0 ? (property?.images ?? []).length - 1 : currentImageIndex - 1
+    setCurrentImageIndex(prevIndex)
+    setSelectedImage((property?.images ?? [])[prevIndex])
+  }
+
+  const nextGridImage = () => {
+    const maxIndex = Math.max(0, (property?.images ?? []).length - 4)
+    setGridCurrentIndex(prev => Math.min(prev + 1, maxIndex))
+  }
+
+  const prevGridImage = () => {
+    setGridCurrentIndex(prev => Math.max(prev - 1, 0))
+  }
+
+  const getGridImages = () => {
+    return (property?.images ?? []).slice(gridCurrentIndex, gridCurrentIndex + 4)
+  }
+
+  if (!property) {
+    const box: React.CSSProperties = { maxWidth: '520px', margin: '0 auto', padding: '4rem 1.25rem', textAlign: 'center', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', color: '#374151' }
+    const btn: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: '44px', padding: '0 1.25rem', borderRadius: '8px', fontSize: '0.95rem', fontWeight: 600, textDecoration: 'none', cursor: 'pointer', border: '1px solid #111111', background: 'transparent', color: '#111111', fontFamily: 'inherit' }
+    // 1) content loaded, but this property is not in it
+    if (loaded) {
+      return (
+        <div style={box}>
+          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#1f2937', marginBottom: '0.5rem' }}>Property not found</h2>
+          <p style={{ margin: '0 0 1.5rem', lineHeight: 1.6 }}>This stay is no longer listed. Have a look at our other properties.</p>
+          <Link href="/Gallery" style={btn}>See all properties</Link>
+        </div>
+      )
+    }
+    // 2) content could not be loaded
+    if (couldNotLoad) {
+      return (
+        <div style={box} role="alert">
+          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#1f2937', marginBottom: '0.5rem' }}>We couldn&apos;t load this right now</h2>
+          <p style={{ margin: '0 0 1.5rem', lineHeight: 1.6 }}>Please check your connection and try again. You can also call or WhatsApp us and we will share the details.</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', justifyContent: 'center' }}>
+            <button type="button" onClick={() => window.location.reload()} style={{ ...btn, background: '#111111', color: 'white' }}>Retry</button>
+            <a href={`tel:${contact.tel}`} style={btn}>Call {contact.display}</a>
+            <a href={contact.whatsapp} target="_blank" rel="noopener noreferrer" style={{ ...btn, borderColor: '#15803d', color: '#15803d' }}>WhatsApp</a>
+          </div>
+        </div>
+      )
+    }
+    // 3) still loading
+    return (
+      <div style={{ padding: '2rem', textAlign: 'center' }} role="status">
+        <h2>Loading…</h2>
+      </div>
+    )
+  }
+
+  return (
+    <div style={{ maxWidth: '1400px', margin: '0 auto', padding: '0 0.5rem', paddingTop: '0' }}>
+      {/* Farm House details screen Header */}
+
+      {/* <div style={{
+        textAlign: 'center',
+        marginBottom: '2rem',
+        paddingTop: '2rem'
+      }}>
+        <h2 style={{
+          fontSize: 'clamp(1.75rem, 4vw, 2.5rem)',
+          fontWeight: '600',
+          color: '#111827',
+          fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+        }}>
+          Farm House details screen
+        </h2>
+      </div> */}
+
+      {/* Back Button */}
+      
+      <div style={{ marginBottom: '1rem', marginTop: '0', paddingTop: '1rem' }}>
+        {/* a real link (not history.back): opened from a shared link it must stay on this site */}
+        <Link className="pd-back"
+          href="/Gallery"
+          style={{
+            display: 'inline-flex',
+            textDecoration: 'none',
+            alignItems: 'center',
+            gap: '0.3rem',
+            background: 'transparent',
+            border: '1px solid #111111',
+            borderRadius: '6px',
+            padding: '0.4rem 0.8rem',
+            color: '#111111',
+            fontSize: '0.75rem',
+            fontWeight: '500',
+            cursor: 'pointer',
+            transition: 'all 0.3s ease',
+            fontFamily: 'sans-serif'
+          }}
+          onMouseOver={(e) => {
+            e.currentTarget.style.background = '#111111';
+            e.currentTarget.style.color = 'white';
+            e.currentTarget.style.transform = 'translateX(-2px)';
+          }}
+          onMouseOut={(e) => {
+            e.currentTarget.style.background = 'transparent';
+            e.currentTarget.style.color = '#111111';
+            e.currentTarget.style.transform = 'translateX(0)';
+          }}
+        >
+          <svg
+            aria-hidden="true"
+            width="12"
+            height="8"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M19 12H5M12 19l-7-7 7-7"/>
+          </svg>
+          Back to Properties
+        </Link>
+
+      
+      </div>
+
+      {/* Property Header Section */}
+      <div style={{ marginBottom: '2rem' }}>
+        {/* Property Title */}
+        <h1 style={{
+          fontSize: 'clamp(1.5rem, 4vw, 2rem)',
+          fontWeight: '700',
+          color: '#1f2937',
+          marginBottom: '0.75rem',
+          fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+          lineHeight: '1.2'
+        }}>
+          {property.title}{(() => { const k = stayTypesOf(content?.stayTypes)[stayKind(property)]; return k.showTag && (k.icon || k.one) ? <span style={{ display: 'inline-block', marginLeft: '0.45em', padding: '0.12em 0.6em', fontSize: '0.72em', fontWeight: 600, lineHeight: 1.5, color: k.color, background: k.soft, border: `1px solid ${k.color}33`, borderRadius: 999, whiteSpace: 'nowrap', verticalAlign: '0.12em' }}>{k.icon}{k.icon && k.one ? ' ' : ''}{k.one}</span> : null })()}
+        </h1>
+
+        {/* Location */}
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.5rem',
+          marginBottom: '1.5rem',
+          color: '#6b7280',
+          fontSize: '0.95rem',
+          fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+        }}>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+            <circle cx="12" cy="10" r="3"></circle>
+          </svg>
+          {property.location}
+        </div>
+
+        <PlatformBadges property={property} title={property.title} style={{ marginBottom: '1rem' }} />
+
+        {/* Feature Tags */}
+        <div style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: '0.75rem',
+          alignItems: 'center'
+        }}>
+          {/* Farmhouse Tag */}
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            padding: '0.5rem 1rem',
+            background: '#f3f4f6',
+            borderRadius: '8px',
+            fontSize: '0.875rem',
+            color: '#374151',
+            fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+          }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+              <polyline points="9 22 9 12 15 12 15 22"></polyline>
+            </svg>
+            {kindLabel(property, content?.stayTypes)}
+          </div>
+
+          {/* Bedrooms Tag */}
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            padding: '0.5rem 1rem',
+            background: '#f3f4f6',
+            borderRadius: '8px',
+            fontSize: '0.875rem',
+            color: '#374151',
+            fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+          }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+              <line x1="9" y1="3" x2="9" y2="21"></line>
+            </svg>
+            {property.bedrooms} Bedrooms
+          </div>
+
+          {/* Bathrooms Tag */}
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            padding: '0.5rem 1rem',
+            background: '#f3f4f6',
+            borderRadius: '8px',
+            fontSize: '0.875rem',
+            color: '#374151',
+            fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+          }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+              <line x1="9" y1="3" x2="9" y2="21"></line>
+              <line x1="3" y1="9" x2="21" y2="9"></line>
+            </svg>
+            {property.bathrooms} Bathrooms
+          </div>
+
+          {/* Swimming Pool Tag (if in amenities) */}
+          {(property.showPool ?? property.amenities.some(a => a.toLowerCase().includes('pool'))) && (
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              padding: '0.5rem 1rem',
+              background: '#f3f4f6',
+              borderRadius: '8px',
+              fontSize: '0.875rem',
+              color: '#374151',
+              fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+            }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              {property.poolLabel || 'Swimming Pool'}
+            </div>
+          )}
+
+          {/* Guests Tag */}
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            padding: '0.5rem 1rem',
+            background: '#f3f4f6',
+            borderRadius: '8px',
+            fontSize: '0.875rem',
+            color: '#374151',
+            fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+          }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+              <circle cx="9" cy="7" r="4"></circle>
+              <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+            {property.guests ?? '12-25 Guests'}
+          </div>
+
+          {/* Price Tag */}
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            padding: '0.5rem 1rem',
+            background: '#dbeafe',
+            borderRadius: '8px',
+            fontSize: '0.875rem',
+            color: '#1e40af',
+            fontWeight: '600',
+            fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+          }}>
+            {property.price}/night
+          </div>
+        </div>
+      </div>
+
+      {/* Image Gallery - New Layout matching the image */}
+      <div style={{ marginBottom: '2rem', position: 'relative' }}>
+        {/* Desktop Layout */}
+        <div 
+          className="image-gallery-container desktop-gallery"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '2fr 1fr',
+            gap: '0.75rem',
+            height: '500px',
+            borderRadius: '12px',
+            overflow: 'hidden',
+            boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)'
+          }}>
+          {/* Main Large Image - Left Side */}
+          <div
+            onClick={() => openImageModal(property.images[0], 0)}
+            style={{
+              position: 'relative',
+              height: '100%',
+              cursor: 'pointer',
+              transition: 'transform 0.3s ease',
+              borderRadius: '12px 0 0 12px',
+              overflow: 'hidden',
+              background: property.noPhoto ? '#ffffff' : '#f8f8f8'
+            }}
+            onMouseOver={(e) => {
+              e.currentTarget.style.transform = 'scale(1.02)'
+            }}
+            onMouseOut={(e) => {
+              e.currentTarget.style.transform = 'scale(1)'
+            }}
+          >
+            <img
+              src={img(property.images[0], 1200)}
+              alt="Main property image"
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: property.noPhoto ? 'contain' : 'cover',
+                objectPosition: 'center'
+              }}
+            />
+          </div>
+
+          {/* Right Side - Two Images Stacked */}
+          <div style={{
+            display: 'grid',
+            gridTemplateRows: '1fr 1fr',
+            gap: '0.75rem',
+            height: '100%',
+            minHeight: '0'
+          }}>
+            {/* Top Right Image */}
+            {property.images[1] && (
+              <div
+                onClick={() => openImageModal(property.images[1], 1)}
+                style={{
+                  position: 'relative',
+                  height: '100%',
+                  cursor: 'pointer',
+                  transition: 'transform 0.3s ease',
+                  borderRadius: '0 12px 0 0',
+                  overflow: 'hidden',
+                  background: '#f8f8f8'
+                }}
+                onMouseOver={(e) => {
+                  e.currentTarget.style.transform = 'scale(1.02)'
+                }}
+                onMouseOut={(e) => {
+                  e.currentTarget.style.transform = 'scale(1)'
+                }}
+              >
+                <img
+                  src={img(property.images[1], 828)}
+                  alt="Property image 2"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    objectPosition: 'center'
+                  }}
+                />
+              </div>
+            )}
+
+            {/* Bottom Right Image with +3 More overlay */}
+            {property.images[2] && (
+              <div
+                onClick={() => openImageModal(property.images[2], 2)}
+                style={{
+                  position: 'relative',
+                  height: '100%',
+                  minHeight: '200px',
+                  cursor: 'pointer',
+                  transition: 'transform 0.3s ease',
+                  borderRadius: '0 0 12px 0',
+                  overflow: 'hidden',
+                  background: '#f8f8f8'
+                }}
+                onMouseOver={(e) => {
+                  e.currentTarget.style.transform = 'scale(1.02)'
+                }}
+                onMouseOut={(e) => {
+                  e.currentTarget.style.transform = 'scale(1)'
+                }}
+              >
+                <img
+                  src={img(property.images[2], 828)}
+                  alt="Property image 3"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    objectPosition: 'center'
+                  }}
+                />
+                
+                {/* +3 More Overlay */}
+                {property.images.length > 3 && (
+                  <div style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    background: 'rgba(0, 0, 0, 0.6)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: 'white',
+                    textAlign: 'center',
+                    zIndex: 5
+                  }}>
+                    <div style={{
+                      fontSize: '1.5rem',
+                      fontWeight: 'bold',
+                      marginBottom: '1rem'
+                    }}>
+                      +{property.images.length - 3} More
+                    </div>
+                  </div>
+                )}
+                
+                {/* View photos button in corner */}
+                {property.images.length > 3 && (
+                  <button className="pd-viewphotos"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCurrentImageIndex(0);
+                      setSelectedImage(property.images[0]);
+                    }}
+                    style={{
+                      position: 'absolute',
+                      bottom: '12px',
+                      right: '12px',
+                      background: 'white',
+                      color: '#333',
+                      border: 'none',
+                      padding: '0.5rem 1rem',
+                      borderRadius: '6px',
+                      fontSize: '0.9rem',
+                      fontWeight: '600',
+                      cursor: 'pointer',
+                      transition: 'all 0.3s ease',
+                      boxShadow: '0 2px 8px rgba(0, 0, 0, 0.2)',
+                      zIndex: 20
+                    }}
+                    onMouseOver={(e) => {
+                      e.currentTarget.style.background = '#f0f0f0';
+                      e.currentTarget.style.transform = 'scale(1.05)';
+                      e.currentTarget.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.3)';
+                    }}
+                    onMouseOut={(e) => {
+                      e.currentTarget.style.background = 'white';
+                      e.currentTarget.style.transform = 'scale(1)';
+                      e.currentTarget.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.2)';
+                    }}
+                  >
+                    View photos
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Mobile Layout */}
+        <div 
+          className="mobile-gallery"
+          style={{
+            display: 'none',
+            borderRadius: '12px',
+            overflow: 'hidden',
+            boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)'
+          }}>
+          {/* Large Top Image */}
+          <div
+            onClick={() => openImageModal(property.images[0], 0)}
+            style={{
+              position: 'relative',
+              width: '100%',
+              height: '320px',
+              cursor: 'pointer',
+              transition: 'transform 0.3s ease',
+              borderRadius: '12px 12px 0 0',
+              overflow: 'hidden',
+              background: property.noPhoto ? '#ffffff' : '#f8f8f8',
+              marginBottom: '0.75rem'
+            }}
+            onMouseOver={(e) => {
+              e.currentTarget.style.transform = 'scale(1.02)'
+            }}
+            onMouseOut={(e) => {
+              e.currentTarget.style.transform = 'scale(1)'
+            }}
+          >
+            <img
+              src={img(property.images[0], 1200)}
+              alt="Main property image"
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: property.noPhoto ? 'contain' : 'cover',
+                objectPosition: 'center'
+              }}
+            />
+          </div>
+
+          {/* Two Smaller Images Side by Side */}
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '0.75rem',
+            height: '200px'
+          }}>
+            {/* Left Small Image */}
+            {property.images[1] && (
+              <div
+                onClick={() => openImageModal(property.images[1], 1)}
+                style={{
+                  position: 'relative',
+                  height: '100%',
+                  cursor: 'pointer',
+                  transition: 'transform 0.3s ease',
+                  borderRadius: '0 0 0 12px',
+                  overflow: 'hidden',
+                  background: '#f8f8f8'
+                }}
+                onMouseOver={(e) => {
+                  e.currentTarget.style.transform = 'scale(1.02)'
+                }}
+                onMouseOut={(e) => {
+                  e.currentTarget.style.transform = 'scale(1)'
+                }}
+              >
+                <img
+                  src={img(property.images[1], 828)}
+                  alt="Property image 2"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    objectPosition: 'center'
+                  }}
+                />
+              </div>
+            )}
+
+            {/* Right Small Image with Overlay */}
+            {property.images[2] && (
+              <div
+                onClick={() => openImageModal(property.images[2], 2)}
+                style={{
+                  position: 'relative',
+                  height: '100%',
+                  cursor: 'pointer',
+                  transition: 'transform 0.3s ease',
+                  borderRadius: '0 0 12px 0',
+                  overflow: 'hidden',
+                  background: '#f8f8f8'
+                }}
+                onMouseOver={(e) => {
+                  e.currentTarget.style.transform = 'scale(1.02)'
+                }}
+                onMouseOut={(e) => {
+                  e.currentTarget.style.transform = 'scale(1)'
+                }}
+              >
+                <img
+                  src={img(property.images[2], 828)}
+                  alt="Property image 3"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    objectPosition: 'center'
+                  }}
+                />
+                
+                {/* +3 More Overlay */}
+                {property.images.length > 3 && (
+                  <div style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    background: 'rgba(0, 0, 0, 0.6)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: 'white',
+                    textAlign: 'center',
+                    zIndex: 5
+                  }}>
+                    <div style={{
+                      fontSize: '1.2rem',
+                      fontWeight: 'bold',
+                      marginBottom: '0.75rem'
+                    }}>
+                      +{property.images.length - 3} More
+                    </div>
+                  </div>
+                )}
+                
+                {/* View photos button */}
+                {property.images.length > 3 && (
+                  <button className="pd-viewphotos"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCurrentImageIndex(0);
+                      setSelectedImage(property.images[0]);
+                    }}
+                    style={{
+                      position: 'absolute',
+                      bottom: '8px',
+                      right: '8px',
+                      background: 'white',
+                      color: '#333',
+                      border: 'none',
+                      padding: '0.4rem 0.8rem',
+                      borderRadius: '6px',
+                      fontSize: '0.75rem',
+                      fontWeight: '600',
+                      cursor: 'pointer',
+                      transition: 'all 0.3s ease',
+                      boxShadow: '0 2px 8px rgba(0, 0, 0, 0.2)',
+                      zIndex: 20
+                    }}
+                    onMouseOver={(e) => {
+                      e.currentTarget.style.background = '#f0f0f0';
+                      e.currentTarget.style.transform = 'scale(1.05)';
+                      e.currentTarget.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.3)';
+                    }}
+                    onMouseOut={(e) => {
+                      e.currentTarget.style.background = 'white';
+                      e.currentTarget.style.transform = 'scale(1)';
+                      e.currentTarget.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.2)';
+                    }}
+                  >
+                    View photos
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content with Sidebar - Starting from About This Venue */}
+      <div 
+        className="property-layout"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: '2fr 1fr',
+          gap: '3rem',
+          alignItems: 'start'
+        }}>
+        {/* Main Content Area */}
+        <div>
+
+          {/* About This Venue Section */}
+          <div style={{
+            background: 'white',
+            borderRadius: '12px',
+            padding: '2rem',
+            boxShadow: '0 2px 10px rgba(0, 0, 0, 0.05)',
+            border: '1px solid #f0f0f0',
+            marginBottom: '2rem'
+          }}>
+            <h2 style={{
+              fontSize: '1.8rem',
+              color: '#333',
+              marginBottom: '1.5rem',
+              fontWeight: '600',
+              fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+            }}>
+              About This Venue
+            </h2>
+            <p style={{
+              fontSize: '1rem',
+              lineHeight: '1.7',
+              color: '#666',
+              marginBottom: 0,
+              fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+            }}>
+              {property.description}
+            </p>
+          </div>
+
+          {/* Amenities & Features Section */}
+          <div style={{
+            background: 'white',
+            borderRadius: '12px',
+            padding: '2rem',
+            boxShadow: '0 2px 10px rgba(0, 0, 0, 0.05)',
+            border: '1px solid #f0f0f0',
+            marginBottom: '2rem'
+          }}>
+            <h2 style={{
+              fontSize: '1.8rem',
+              color: '#333',
+              marginBottom: '1.5rem',
+              fontWeight: '600',
+              fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+            }}>
+              Amenities & Features
+            </h2>
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+              gap: '1rem'
+            }}>
+              {property.amenities.map((amenity, index) => (
+                <div
+                  key={index}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    fontSize: '0.95rem',
+                    color: '#333',
+                    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                  }}
+                >
+                  <div style={{
+                    color: '#10B981',
+                    fontSize: '1.2rem'
+                  }}>
+                    ✓
+                  </div>
+                  {amenity}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* House Rules Section */}
+          <div style={{
+            background: 'white',
+            borderRadius: '12px',
+            padding: '2rem',
+            boxShadow: '0 2px 10px rgba(0, 0, 0, 0.05)',
+            border: '1px solid #f0f0f0',
+            marginBottom: '2rem'
+          }}>
+            <h2 style={{
+              fontSize: '1.8rem',
+              color: '#333',
+              marginBottom: '1.5rem',
+              fontWeight: '600',
+              fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+            }}>
+              House Rules
+            </h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              {(property.houseRules ?? []).map((rule, i) => (
+                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '0.95rem', color: '#666', lineHeight: 1.5, textTransform: 'none', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' }}>
+                  <div style={{ color: '#EF4444', fontSize: '1rem' }}>•</div>
+                  {rule}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Availability (left) + Google map (right); stacked on small screens */}
+          <div className="avail-map-row">
+            <AvailabilityCalendar bookedDates={property.bookedDates ?? []} months={2} fill />
+            <div style={{ background: 'white', borderRadius: '12px', padding: '2rem', boxShadow: '0 2px 10px rgba(0, 0, 0, 0.05)', border: '1px solid #f0f0f0', display: 'flex', flexDirection: 'column', boxSizing: 'border-box', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', textTransform: 'none' }}>
+              <h2 style={{ fontSize: '1.8rem', color: '#333', margin: '0 0 0.5rem', fontWeight: 600, fontFamily: 'inherit' }}>Location</h2>
+              <p style={{ color: '#666', margin: '0 0 1rem', fontSize: '0.95rem' }}>📍 {property.location || 'Location on request'}</p>
+              {(property.mapQuery || property.location) ? (
+                <>
+                  <iframe title="Map" src={`https://www.google.com/maps?q=${encodeURIComponent(property.mapQuery || property.location)}&output=embed`}
+                    style={{ width: '100%', flex: 1, minHeight: 260, border: 0, borderRadius: 10 }} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
+                  <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(property.mapQuery || property.location)}`} target="_blank" rel="noopener noreferrer"
+                    style={{ marginTop: 12, fontSize: '0.9rem', color: '#1a73e8', textDecoration: 'none', fontWeight: 500 }}>Open in Google Maps ↗</a>
+                </>
+              ) : <div style={{ flex: 1, minHeight: 200, borderRadius: 10, background: '#f5f5f5', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999', fontSize: '0.9rem' }}>Map coming soon</div>}
+            </div>
+          </div>
+          <style>{`
+            @media (max-width: 768px) {
+              .pd-back { min-height: 44px !important; padding: 0 16px !important; font-size: 0.9rem !important; border-radius: 999px !important; }
+              .pd-viewphotos { min-height: 40px !important; padding: 0 14px !important; font-size: 0.85rem !important; }
+              #enquiry { scroll-margin-top: 16px; }
+            }
+            .avail-map-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1.5rem; margin-bottom: 2rem; align-items: stretch; }
+            @media (max-width: 900px) { .avail-map-row { grid-template-columns: 1fr; } }
+          `}</style>
+
+          {/* FAQs Section */}
+          {property.faqs && property.faqs.length > 0 && (
+            <div style={{
+              background: 'white',
+              borderRadius: '12px',
+              padding: '2rem',
+              boxShadow: '0 2px 10px rgba(0, 0, 0, 0.05)',
+              border: '1px solid #f0f0f0',
+              marginBottom: '2rem'
+            }}>
+              <h2 style={{
+                fontSize: '1.8rem',
+                color: '#333',
+                marginBottom: '1.5rem',
+                fontWeight: '600',
+                fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+              }}>
+                Frequently Asked Questions
+              </h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                {property.faqs.map((faq, index) => (
+                  <FAQItem key={index} question={faq.question} answer={faq.answer} />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Nearby Areas & Attractions Section */}
+          {/* <div style={{
+            background: 'white',
+            borderRadius: '12px',
+            padding: '2rem',
+            boxShadow: '0 2px 10px rgba(0, 0, 0, 0.05)',
+            border: '1px solid #f0f0f0',
+            marginBottom: '2rem'
+          }}>
+            <h2 style={{
+              fontSize: '1.8rem',
+              color: '#333',
+              marginBottom: '1.5rem',
+              fontWeight: '600',
+              fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+            }}>
+           
+            </h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+                fontSize: '0.95rem',
+                color: '#666',
+                fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+              }}>
+                <div style={{ color: '#EF4444', fontSize: '1rem' }}>📍</div>
+                Okhla Bird Sanctuary Metro Station
+              </div>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+                fontSize: '0.95rem',
+                color: '#666',
+                fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+              }}>
+                <div style={{ color: '#EF4444', fontSize: '1rem' }}>📍</div>
+                Advant Navis Business Park Noida Sector 137
+              </div>
+            </div>
+          </div> */}
+
+        </div>
+
+        {/* Sidebar - Send Inquiry Form */}
+        <div 
+          id="enquiry"
+          className="sticky-sidebar"
+          style={{
+            position: 'sticky',
+            top: '2rem'
+          }}>
+          <div style={{
+            background: 'white',
+            borderRadius: '12px',
+            padding: '2rem',
+            boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)',
+            border: '1px solid #e0e0e0'
+          }}>
+            <h3 style={{
+              fontSize: '1.5rem',
+              color: '#333',
+              marginBottom: '0.5rem',
+              fontWeight: '600',
+              fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+            }}>
+              {content?.contact?.formTitle ?? 'Send Us a Message'}
+            </h3>
+            <p style={{
+              fontSize: '0.9rem',
+              color: '#666',
+              marginBottom: '1.5rem',
+              fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+            }}>
+              {content?.contact?.formSubtitle ?? "We'd love to hear from you"}
+            </p>
+
+            {/* Selected Property Info */}
+            <div style={{
+              background: '#f8f9fa',
+              padding: '1rem',
+              borderRadius: '8px',
+              marginBottom: '1.5rem'
+            }}>
+              <div style={{
+                fontSize: '0.8rem',
+                color: '#666',
+                marginBottom: '0.25rem',
+                fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+              }}>
+                SELECTED
+              </div>
+              <div style={{
+                fontSize: '0.95rem',
+                fontWeight: '600',
+                color: '#333',
+                marginBottom: '0.25rem',
+                fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+              }}>
+                {property.title}
+              </div>
+              <div style={{
+                fontSize: '0.85rem',
+                color: '#666',
+                fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+              }}>
+                {property.location} • {kindLabel(property, content?.stayTypes)}
+              </div>
+            </div>
+
+            <form onSubmit={handleInquirySubmit} noValidate aria-busy={isSubmitting} style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1rem'
+            }}>
+              <div>
+                <label htmlFor="enquiry-selectedProperty" style={{
+                  display: 'block',
+                  fontSize: '0.9rem',
+                  fontWeight: '500',
+                  color: '#333',
+                  marginBottom: '0.5rem',
+                  fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                }}>Selected Property</label>
+                <input
+                  id="enquiry-selectedProperty"
+                  type="text"
+                  name="selectedProperty"
+                  value={inquiryForm.selectedProperty}
+                  readOnly
+                  disabled
+                  style={{
+                    width: '100%',
+                    padding: '0.75rem',
+                    border: '1px solid #d0d0d0',
+                    borderRadius: '6px',
+                    fontSize: '0.9rem',
+                    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+                    background: '#f5f5f5',
+                    color: '#666',
+                    cursor: 'not-allowed'
+                  }}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="enquiry-fullName" style={{
+                  display: 'block',
+                  fontSize: '0.9rem',
+                  fontWeight: '500',
+                  color: '#333',
+                  marginBottom: '0.5rem',
+                  fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                }}>Full Name *</label>
+                <input
+                  id="enquiry-fullName"
+                  type="text"
+                  name="fullName"
+                  aria-invalid={!!fieldErrors.fullName}
+                  aria-describedby={fieldErrors.fullName ? 'enquiry-fullName-error' : undefined}
+                  value={inquiryForm.fullName}
+                  onChange={handleInquiryChange}
+                  required
+                  placeholder="Enter your full name"
+                  style={{
+                    width: '100%',
+                    padding: '0.75rem',
+                    border: '1px solid #d0d0d0',
+                    borderRadius: '6px',
+                    fontSize: '0.9rem',
+                    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                  }}
+                />
+                {fieldErrors.fullName && (
+                  <div id="enquiry-fullName-error" role="alert" style={errorText}>{fieldErrors.fullName}</div>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="enquiry-phoneNumber" style={{
+                  display: 'block',
+                  fontSize: '0.9rem',
+                  fontWeight: '500',
+                  color: '#333',
+                  marginBottom: '0.5rem',
+                  fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                }}>Phone Number *</label>
+                <input
+                  id="enquiry-phoneNumber"
+                  type="tel"
+                  name="phoneNumber"
+                  aria-invalid={!!fieldErrors.phoneNumber}
+                  aria-describedby={fieldErrors.phoneNumber ? 'enquiry-phoneNumber-error' : undefined}
+                  value={inquiryForm.phoneNumber}
+                  onChange={handleInquiryChange}
+                  required
+                  placeholder="Enter 10-digit phone number"
+                  maxLength={16}
+                  inputMode="tel"
+                  autoComplete="tel"
+                  style={{
+                    width: '100%',
+                    padding: '0.75rem',
+                    border: '1px solid #d0d0d0',
+                    borderRadius: '6px',
+                    fontSize: '0.9rem',
+                    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                  }}
+                />
+                {fieldErrors.phoneNumber && (
+                  <div id="enquiry-phoneNumber-error" role="alert" style={errorText}>{fieldErrors.phoneNumber}</div>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="enquiry-email" style={{
+                  display: 'block',
+                  fontSize: '0.9rem',
+                  fontWeight: '500',
+                  color: '#333',
+                  marginBottom: '0.5rem',
+                  fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                }}>Email Address *</label>
+                <input
+                  id="enquiry-email"
+                  type="email"
+                  name="email"
+                  aria-invalid={!!fieldErrors.email}
+                  aria-describedby={fieldErrors.email ? 'enquiry-email-error' : undefined}
+                  value={inquiryForm.email}
+                  onChange={handleInquiryChange}
+                  required
+                  placeholder="Enter your email address"
+                  style={{
+                    width: '100%',
+                    padding: '0.75rem',
+                    border: '1px solid #d0d0d0',
+                    borderRadius: '6px',
+                    fontSize: '0.9rem',
+                    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                  }}
+                />
+                {fieldErrors.email && (
+                  <div id="enquiry-email-error" role="alert" style={errorText}>{fieldErrors.email}</div>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="enquiry-numberOfGuests" style={{
+                  display: 'block',
+                  fontSize: '0.9rem',
+                  fontWeight: '500',
+                  color: '#333',
+                  marginBottom: '0.5rem',
+                  fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                }}>Number of Guests</label>
+                <select
+                  id="enquiry-numberOfGuests"
+                  name="numberOfGuests"
+                  value={inquiryForm.numberOfGuests}
+                  onChange={handleInquiryChange}
+                  style={{
+                    width: '100%',
+                    padding: '0.75rem',
+                    border: '1px solid #d0d0d0',
+                    borderRadius: '6px',
+                    fontSize: '0.9rem',
+                    color: inquiryForm.numberOfGuests ? '#333' : '#6b7280',
+                    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                  }}
+                >
+                  <option value="">Select guests</option>
+                  {guestOptionsFor(maxGuests).map(g => <option key={g} value={g}>{guestLabel(g)}</option>)}
+                </select>
+                <small style={{ display: 'block', marginTop: 4, color: '#6b7280', fontSize: '0.8rem' }}>{maxGuests ? `Maximum ${maxGuests} guests allowed at this property` : null}</small>
+                {fieldErrors.numberOfGuests && (
+                  <div id="enquiry-numberOfGuests-error" role="alert" style={errorText}>{fieldErrors.numberOfGuests}</div>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="enquiry-checkInDate" style={{
+                  display: 'block',
+                  fontSize: '0.9rem',
+                  fontWeight: '500',
+                  color: '#333',
+                  marginBottom: '0.5rem',
+                  fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                }}>Check-in Date *</label>
+                <input
+                  id="enquiry-checkInDate"
+                  type="date"
+                  name="checkInDate"
+                  aria-invalid={!!fieldErrors.checkInDate}
+                  aria-describedby={fieldErrors.checkInDate ? 'enquiry-checkInDate-error' : undefined}
+                  value={inquiryForm.checkInDate}
+                  onChange={handleInquiryChange}
+                  required
+                  placeholder="dd/mm/yyyy"
+                  min={today}
+                  style={{
+                    width: '100%',
+                    padding: '0.75rem',
+                    border: '1px solid #d0d0d0',
+                    borderRadius: '6px',
+                    fontSize: '0.9rem',
+                    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                  }}
+                />
+                {fieldErrors.checkInDate && (
+                  <div id="enquiry-checkInDate-error" role="alert" style={errorText}>{fieldErrors.checkInDate}</div>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="enquiry-checkOutDate" style={{
+                  display: 'block',
+                  fontSize: '0.9rem',
+                  fontWeight: '500',
+                  color: '#333',
+                  marginBottom: '0.5rem',
+                  fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                }}>Check-out Date *</label>
+                <input
+                  id="enquiry-checkOutDate"
+                  type="date"
+                  name="checkOutDate"
+                  aria-invalid={!!fieldErrors.checkOutDate}
+                  aria-describedby={fieldErrors.checkOutDate ? 'enquiry-checkOutDate-error' : undefined}
+                  value={inquiryForm.checkOutDate}
+                  onChange={handleInquiryChange}
+                  required
+                  placeholder="dd/mm/yyyy"
+                  min={inquiryForm.checkInDate ? nextDay(inquiryForm.checkInDate) : nextDay(today)}
+                  style={{
+                    width: '100%',
+                    padding: '0.75rem',
+                    border: '1px solid #d0d0d0',
+                    borderRadius: '6px',
+                    fontSize: '0.9rem',
+                    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                  }}
+                />
+                {fieldErrors.checkOutDate && (
+                  <div id="enquiry-checkOutDate-error" role="alert" style={errorText}>{fieldErrors.checkOutDate}</div>
+                )}
+                {bookedClash.length > 0 && (
+                  <div role="status" style={{ ...errorText, color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '6px', padding: '0.5rem 0.75rem' }}>
+                    These dates look unavailable (booked: {bookedClash.slice(0, 4).map(fmtDay).join(', ')}{bookedClash.length > 4 ? ` +${bookedClash.length - 4} more` : ''}). You can still send your enquiry and we will suggest the closest free dates.
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="enquiry-message" style={{
+                  display: 'block',
+                  fontSize: '0.9rem',
+                  fontWeight: '500',
+                  color: '#333',
+                  marginBottom: '0.5rem',
+                  fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                }}>Message</label>
+                <textarea
+                  id="enquiry-message"
+                  name="message"
+                  value={inquiryForm.message}
+                  onChange={handleInquiryChange}
+                  rows={4}
+                  placeholder="Tell us about your requirements..."
+                  style={{
+                    width: '100%',
+                    padding: '0.75rem',
+                    border: '1px solid #d0d0d0',
+                    borderRadius: '6px',
+                    fontSize: '0.9rem',
+                    resize: 'vertical',
+                    minHeight: '80px',
+                    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                  }}
+                />
+              </div>
+
+              {sendFailed && (
+                <div role="alert" style={{ ...errorText, marginTop: 0, lineHeight: 1.5 }}>
+                  Sorry, we couldn&apos;t send your message right now. Please try again, or reach us directly: call{' '}
+                  <a href={`tel:${contact.tel}`} style={{ color: '#b91c1c', fontWeight: 600, whiteSpace: 'nowrap' }}>{contact.display}</a>
+                  {' '}or{' '}
+                  <a href={contact.whatsapp} target="_blank" rel="noopener noreferrer" style={{ color: '#b91c1c', fontWeight: 600 }}>WhatsApp us</a>.
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                style={{
+                  width: '100%',
+                  background: isSubmitting ? '#a0aec0' : '#4A5568',
+                  color: 'white',
+                  padding: '0.875rem 1.5rem',
+                  borderRadius: '6px',
+                  border: 'none',
+                  fontSize: '1rem',
+                  fontWeight: '600',
+                  cursor: isSubmitting ? 'not-allowed' : 'pointer',
+                  transition: 'all 0.3s ease',
+                  fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+                }}
+                onMouseOver={(e) => {
+                  if (!isSubmitting) e.currentTarget.style.background = '#2D3748'
+                }}
+                onMouseOut={(e) => {
+                  e.currentTarget.style.background = isSubmitting ? '#a0aec0' : '#4A5568'
+                }}
+              >
+                {isSubmitting ? 'Sending…' : (content?.contact?.buttonText ?? 'Send Us a Message')}
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      {/* Image Modal */}
+      {selectedImage && (
+        <ImageModal 
+          imageSrc={selectedImage} 
+          onClose={closeImageModal}
+          onNext={nextImage}
+          onPrev={prevImage}
+          currentIndex={currentImageIndex}
+          totalImages={property.images.length}
+        />
+      )}
+
+      {/* Success Modal */}
+      <SuccessModal 
+        isOpen={showSuccessModal} 
+        onClose={() => setShowSuccessModal(false)} 
+      />
+      
+      {/* Responsive Design */}
+      <style jsx>{`
+        /* Hide mobile gallery by default */
+        .mobile-gallery {
+          display: none !important;
+        }
+        
+        /* Show desktop gallery by default */
+        .desktop-gallery {
+          display: grid !important;
+        }
+        
+        @media (max-width: 1024px) {
+          .property-layout {
+            grid-template-columns: 1fr !important;
+            gap: 2rem !important;
+          }
+          
+          .sticky-sidebar {
+            position: relative !important;
+            top: auto !important;
+          }
+        }
+        
+        @media (max-width: 768px) {
+          .property-layout {
+            grid-template-columns: 1fr !important;
+            gap: 2rem !important;
+          }
+          
+          .sticky-sidebar {
+            position: relative !important;
+            top: auto !important;
+          }
+          
+          /* Hide desktop gallery on mobile */
+          .desktop-gallery {
+            display: none !important;
+          }
+          
+          /* Show mobile gallery on mobile */
+          .mobile-gallery {
+            display: block !important;
+          }
+          
+          .image-grid {
+            grid-template-columns: 1fr !important;
+            height: 300px !important;
+          }
+        }
+        
+        @media (min-width: 769px) and (max-width: 1200px) {
+          .desktop-gallery {
+            height: 450px !important;
+          }
+        }
+        
+        @media (min-width: 1201px) {
+          .desktop-gallery {
+            height: 500px !important;
+          }
+        }
+      `}</style>
+    </div>
+  )
+}

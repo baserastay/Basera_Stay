@@ -1,0 +1,9 @@
+// Sends our own photos through Next.js' image optimizer: resized to the width shown and served as WebP,
+// instead of the multi-MB originals. External links, SVGs and GIFs are left as they are.
+const WIDTHS = [640, 750, 828, 1080, 1200, 1920, 2048, 3840] // must match next.config images.deviceSizes (defaults)
+
+export function img(src: string | undefined | null, width = 1080): string {
+  if (!src || !src.startsWith('/') || src.startsWith('//') || src.startsWith('/_next/') || /\.(svg|gif)(\?|$)/i.test(src)) return src ?? ''
+  const w = WIDTHS.find(x => x >= width) ?? 3840
+  return `/_next/image?url=${encodeURIComponent(src)}&w=${w}&q=75`
+}

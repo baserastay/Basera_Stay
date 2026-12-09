@@ -1,0 +1,47 @@
+import crypto from 'node:crypto'
+import { enquiryRepository as repo } from './enquiry.repository.js'
+import { ApiError } from '../../utils/ApiError.js'
+import { propertyRepository } from '../properties/property.repository.js'
+import { isDuplicate } from '../../config/db.js'
+import { notifyWhatsApp } from '../../utils/whatsapp.js'
+
+// "12-25 Guests" → 25 (largest number); null when the property has no limit set
+const maxGuestsOf = text => { const n = (text ?? '').match(/\d+/g)?.map(Number).filter(x => x > 0) ?? []; return n.length ? Math.max(...n) : null }
+const guestsLow = v => { const n = Number((v ?? '').match(/\d+/)?.[0]); return n > 0 ? n : null }
+
+const DEDUPE_MS = 10 * 60_000
+const DEDUPE_FIELDS = ['name', 'phone', 'email', 'propertyId', 'propertyTitle', 'checkIn', 'checkOut', 'guests', 'message', 'source']
+
+export const enquiryService = {
+  // The same form sent again within 10 minutes (double click, retry, page reload) returns the first enquiry.
+  // A unique index on dedupeKey makes this hold even for requests arriving at the same moment.
+  async create(data, user) {
+    const { website, ...rest } = data
+    // never accept more people than the property allows (the website forms check this too; this stops anything that skips them)
+    if (rest.propertyId && rest.guests) {
+      const p = await propertyRepository.findByPublicId(rest.propertyId)
+      const cap = maxGuestsOf(p?.guests)
+      if (cap && (guestsLow(rest.guests) ?? 0) > cap) throw ApiError.badRequest(`This property allows maximum ${cap} guests`)
+    }
+    const dedupeKey = crypto.createHash('sha256').update(JSON.stringify(DEDUPE_FIELDS.map(f => rest[f] ?? null))).digest('hex')
+    await repo.releaseDedupeKeys(dedupeKey, new Date(Date.now() - DEDUPE_MS))
+    // looked up first, so this also holds if the unique index is ever missing (the index covers same-instant requests)
+    const already = await repo.findByDedupeKey(dedupeKey)
+    if (already) return already
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const created = await repo.create({ ...rest, user: user?._id, dedupeKey })
+        notifyWhatsApp(created) // only for new enquiries, not repeats; runs in the background
+        return created
+      }
+      catch (e) {
+        if (!isDuplicate(e) || attempt >= 2) throw e
+        const existing = await repo.findByDedupeKey(dedupeKey)
+        if (existing) return existing
+      }
+    }
+  },
+  async list(q) { const { items, total } = await repo.list(q); return { items, meta: { page: q.page, limit: q.limit, total, pages: Math.ceil(total / q.limit) } } },
+  async update(id, patch) { const e = await repo.update(id, patch); if (!e) throw ApiError.notFound('Enquiry not found'); return e },
+  async remove(id) { if (!(await repo.delete(id))) throw ApiError.notFound('Enquiry not found') },
+}

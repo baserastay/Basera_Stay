@@ -1,0 +1,43 @@
+// Property record (PostgreSQL table "properties"). Lists (photos, amenities, FAQs, booked dates…) are JSONB columns.
+// A loaded property is a plain object with the columns + toJSON() (the shape the website expects: id = public id).
+
+// Every column with its default (used when a full save or a create leaves a field out)
+export const PROPERTY_DEFAULTS = {
+  title: '', location: '', price: '', bedrooms: 0, bathrooms: 0, images: [], description: '', amenities: [], faqs: [],
+  cardTitle: '', cardLocation: '', cardPrice: '', coverImage: '',
+  propertyType: 'Farmhouse', guests: '', showPool: false, poolLabel: 'Swimming Pool', houseRules: [], mapQuery: '',
+  airbnbUrl: '', mmtUrl: '', bookingUrl: '', listings: null,
+  bookedDates: [], hidden: false, order: 0, deletedAt: null,
+}
+export const PROPERTY_COLUMNS = Object.keys(PROPERTY_DEFAULTS)
+export const JSON_COLUMNS = new Set(['images', 'amenities', 'faqs', 'houseRules', 'listings', 'bookedDates'])
+const TRIMMED = ['title', 'location', 'price']
+
+// Only known columns; FAQ / listing entries keep only their own fields (like the old schema did)
+export function cleanProperty(data) {
+  const out = {}
+  for (const k of PROPERTY_COLUMNS) if (data[k] !== undefined) out[k] = data[k]
+  for (const k of TRIMMED) if (typeof out[k] === 'string') out[k] = out[k].trim()
+  if (Array.isArray(out.faqs)) out.faqs = out.faqs.map(f => ({ question: f?.question, answer: f?.answer }))
+  if (Array.isArray(out.listings)) out.listings = out.listings.map(l => ({ platform: l?.platform ?? 'custom', name: l?.name ?? '', url: l?.url ?? '', logo: l?.logo ?? '', hidden: !!l?.hidden }))
+  return out
+}
+
+export function toProperty(row) {
+  if (!row) return null
+  const p = { ...row }
+  Object.defineProperty(p, 'toJSON', {
+    enumerable: false,
+    value() {
+      const { publicId, order, deletedAt, listings, ...rest } = this
+      return {
+        ...rest,
+        ...(listings ? { listings } : {}),
+        ...(deletedAt ? { deletedAt } : {}),
+        bookedDates: [...new Set(this.bookedDates ?? [])].sort(),
+        id: publicId,
+      }
+    },
+  })
+  return p
+}

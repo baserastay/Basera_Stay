@@ -1,0 +1,133 @@
+
+
+.slideshow-container {
+  position: fixed;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+}
+.slide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 1s ease-in-out;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.slide.active {
+  opacity: 1;
+}
+
+.slide::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.2);
+  z-index: 1;
+}
+/* Slideshow overlay - mobile */
+.slideshow-overlay-content {
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+.slideshow-hero-title {
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+
+.slideshow-explore-link {
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+@media (max-width: 768px) {
+  .hidden-mobile {
+    display: none !important;
+  }
+  
+  .mobile-menu-button {
+    display: block !important;
+  }
+  
+  .slideshow-container .content-overlay h1 {
+    font-size: clamp(2rem, 6vw, 3rem) !important;
+  }
+  
+  .slideshow-container .content-overlay p {
+    font-size: clamp(1rem, 3vw, 1.25rem) !important;
+  }
+  
+  .slideshow-container .content-overlay button {
+    padding: 0.5rem 1.5rem !important;
+    font-size: 1rem !important;
+  }
+
+  .slideshow-hero-title {
+    font-size: clamp(3rem, 13vw, 5.5rem) !important;
+  }
+
+  .slideshow-overlay-content {
+    padding-left: 1.25rem;
+    padding-right: 1.25rem;
+  }
+
+  .slideshow-explore-link {
+    padding: 0.5rem 1.25rem !important;
+    font-size: 0.85rem !important;
+    letter-spacing: 1px !important;
+  }
+}
+
+@media (max-width: 480px) {
+  nav > div {
+    padding: 0 0.5rem !important;
+  }
+  
+  .slideshow-container .content-overlay > div {
+    padding: 0 0.5rem !important;
+  }
+
+  .slideshow-hero-title {
+    font-size: clamp(2.75rem, 15vw, 4.5rem) !important;
+  }
+
+  .slideshow-overlay-content {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .slideshow-explore-link {
+    padding: 0.45rem 1.1rem !important;
+    font-size: 0.78rem !important;
+    letter-spacing: 0.8px !important;
+    white-space: normal;
+    text-align: center;
+  }
+}
+
+@media (max-width: 360px) {
+  .slideshow-hero-title {
+    font-size: clamp(2.5rem, 14vw, 3.25rem) !important;
+  }
+
+  .slideshow-explore-link {
+    padding: 0.4rem 0.95rem !important;
+    font-size: 0.72rem !important;
+  }
+}
+

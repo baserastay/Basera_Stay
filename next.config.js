@@ -1,0 +1,48 @@
+/** @type {import('next').NextConfig} */
+
+// When BACKEND_URL is set (e.g. http://localhost:5000), every /api/* and /uploads/* request is
+// forwarded to the Express + MongoDB backend in /server. The browser still talks only to this
+// website, so login cookies work without any CORS setup.
+// When it is NOT set, the built-in Next.js API routes (JSON file storage) keep working as before.
+// NOTE: rewrites are fixed at BUILD time — BACKEND_URL must be set when running `next build`, not only at start.
+const BACKEND_URL = process.env.BACKEND_URL?.replace(/\/$/, '')
+
+// Sent with every page (the API adds its own through helmet)
+const securityHeaders = [
+  { key: 'X-Frame-Options', value: 'DENY' }, // the site (and /admin) cannot be embedded in another site
+  { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+  { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' }, // only honoured over https
+]
+// Photos, videos and fonts shipped with the site: let browsers keep them for a week
+const staticMedia = [{ key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=86400' }]
+
+const nextConfig = {
+  // Photos go through /_next/image (lib/img.ts): resized + WebP, cached for 30 days
+  images: { formats: ['image/webp'], minimumCacheTTL: 2_592_000 },
+  poweredByHeader: false,
+  // lets a second dev server run side by side (e.g. for testing) without clashing
+  distDir: process.env.NEXT_DIST_DIR || '.next',
+  async headers() {
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      { source: '/Images/:path*', headers: staticMedia },
+      { source: '/Videos/:path*', headers: staticMedia },
+      { source: '/fonts/:path*', headers: staticMedia },
+      { source: '/admin', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
+    ]
+  },
+  async rewrites() {
+    if (!BACKEND_URL) return []
+    return {
+      beforeFiles: [
+        { source: '/api/:path*', destination: `${BACKEND_URL}/api/:path*` },
+        { source: '/uploads/:path*', destination: `${BACKEND_URL}/uploads/:path*` },
+      ],
+    }
+  },
+}
+
+module.exports = nextConfig

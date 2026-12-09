@@ -1,0 +1,13 @@
+import { Router } from 'express'
+import { asyncHandler as h } from '../../utils/asyncHandler.js'
+import { authenticate, authorize } from '../../middlewares/auth.js'
+import { validate } from '../../middlewares/validate.js'
+import { ok } from '../../utils/response.js'
+import { settingsRepository } from './settings.repository.js'
+import { updateSettingsBody } from './settings.validation.js'
+
+// Small module: no extra rules, so the controller talks to the repository directly.
+// GET /api/v1/settings (public) · PATCH /api/v1/settings (admin)
+export const settingsRouter = Router()
+settingsRouter.get('/', h(async (_req, res) => ok(res, await settingsRepository.get())))
+settingsRouter.patch('/', authenticate, authorize('admin'), validate({ body: updateSettingsBody }), h(async (req, res) => ok(res, await settingsRepository.update(req.body))))

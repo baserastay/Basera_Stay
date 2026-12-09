@@ -1,0 +1,21 @@
+import { Router } from 'express'
+import { asyncHandler as h } from '../../utils/asyncHandler.js'
+import { authenticate, authorize } from '../../middlewares/auth.js'
+import { ok } from '../../utils/response.js'
+import { validate } from '../../middlewares/validate.js'
+import { dashboardService } from './dashboard.service.js'
+import { legacyService } from '../legacy/legacy.service.js'
+import { idParam } from '../users/user.validation.js'
+import { adminUsersRouter } from '../users/user.routes.js'
+import { adminPropertyRouter } from '../properties/property.routes.js'
+import { adminEnquiryRouter } from '../enquiries/enquiry.routes.js'
+
+// Everything under /api/v1/admin
+export const adminRouter = Router()
+adminRouter.get('/dashboard', authenticate, authorize('admin'), h(async (_req, res) => ok(res, await dashboardService.summary())))
+// Automatic backups taken before every full save ("Save changes" in the admin panel)
+adminRouter.get('/backups', authenticate, authorize('admin'), h(async (_req, res) => ok(res, await legacyService.listBackups())))
+adminRouter.post('/backups/:id/restore', authenticate, authorize('admin'), validate({ params: idParam }), h(async (req, res) => ok(res, await legacyService.restoreBackup(req.params.id))))
+adminRouter.use('/users', adminUsersRouter)
+adminRouter.use('/properties', adminPropertyRouter)
+adminRouter.use('/enquiries', adminEnquiryRouter)

@@ -1,0 +1,1364 @@
+'use client'
+import { Children, useEffect, useId, useRef, useState } from 'react'
+import type { SiteContent, PropertyItem, Review, Reel, Slide, ContactSettings } from '@/lib/types'
+import AvailabilityCalendar from '@/app/components/AvailabilityCalendar'
+import AddPropertyWizard from './AddPropertyWizard'
+import { kindOptions, kindLabel, stayKind, stayTypesOf, STAY_DEFAULTS, HEX, type StayKind } from '@/lib/propertyTypes'
+import type { StayTypes, StayKindSettings } from '@/lib/types'
+import { DashboardPanel, EnquiriesPanel, UsersPanel } from './BackendPanels'
+import { maxGuestsOf, guestsLow, guestLabel, GUEST_OPTIONS } from '@/lib/guestOptions'
+import { PlatformBadges } from '@/lib/platforms'
+import { SITE_DEFAULTS, TEXT_DEFAULTS } from '@/lib/contactInfo'
+import { PLATFORM_PRESETS, PlatformLogo, isLink, listingsOf } from '@/lib/platforms'
+import type { Listing } from '@/lib/types'
+
+const G = '#1f3d2b' // forest green
+const S = {
+  input: { width: '100%', padding: '10px 12px', border: '1px solid #e4dccf', borderRadius: 10, fontSize: 14, boxSizing: 'border-box' as const, fontFamily: 'inherit', background: '#fffdf9' },
+  label: { display: 'block', fontSize: 12, fontWeight: 600, color: '#6b5e4b', margin: '14px 0 6px', textTransform: 'uppercase' as const, letterSpacing: '0.06em' },
+  card: { background: 'white', border: '1px solid #ece4d6', borderRadius: 16, padding: 22, marginBottom: 16, boxShadow: '0 1px 3px rgba(60,45,20,0.06)' },
+  btn: { padding: '8px 14px', borderRadius: 999, border: '1px solid #e4dccf', background: 'white', cursor: 'pointer', fontSize: 13, color: '#2b2b2b' },
+  primary: { padding: '9px 20px', borderRadius: 999, border: 'none', background: G, color: 'white', cursor: 'pointer', fontSize: 14, fontWeight: 600 },
+  danger: { padding: '6px 12px', borderRadius: 999, border: '1px solid #f3d1cc', background: '#fdf3f1', color: '#a3352a', cursor: 'pointer', fontSize: 12 },
+}
+
+const IC = {
+  edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z',
+  save: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2ZM17 21v-8H7v8M7 3v5h8',
+  eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+  eyeOff: 'M17.9 17.9A10.4 10.4 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.1-5.9M9.9 5.2A9.1 9.1 0 0 1 12 5c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.2 3.2M3 3l18 18M14.1 14.1a3 3 0 1 1-4.2-4.2',
+  ext: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3',
+  up: 'm18 15-6-6-6 6', down: 'm6 9 6 6 6-6',
+  back: 'M19 12H5M12 19l-7-7 7-7',
+  chart: 'M3 3v18h18M7 15l4-4 3 3 5-6',
+  inbox: 'M22 12h-6l-2 3h-4l-2-3H2M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1Z',
+  users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
+  undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
+  undoAll: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
+  logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
+  home: 'm3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 22V12h6v10',
+  image: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM21 15l-5-5L5 21',
+  star: 'm12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2L5.8 21 7 14.2 2 9.3l6.9-1Z',
+  video: 'm23 7-7 5 7 5ZM3 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z',
+  mail: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM22 6l-10 7L2 6',
+  trash: 'M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0-1 14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 6M10 11v6M14 11v6',
+}
+const Icon = ({ d }: { d: string }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+)
+const ACTION_CSS = `
+.ab{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;padding:0 14px;border-radius:9px;border:1px solid #e4dccf;background:#fff;color:#3b3328;font-family:inherit;font-size:13.5px;font-weight:500;line-height:1;cursor:pointer;text-decoration:none;white-space:nowrap;transition:background .15s,border-color .15s,color .15s}
+.ab:hover:not(:disabled){background:#f7f3ec;border-color:#d6cbb8}
+.ab:disabled{opacity:.45;cursor:default}
+.ab-primary{background:#1f3d2b;border-color:#1f3d2b;color:#fff;font-weight:600}
+.ab-primary:hover:not(:disabled){background:#2a5139;border-color:#2a5139}
+.ab-bar{display:flex;align-items:center;gap:2px;margin-top:10px;padding:4px;border:1px solid #efe8dc;border-radius:11px;background:#faf7f2}
+.ab-ghost{border-color:transparent;background:transparent;height:34px;padding:0 10px;color:#5c5245}
+.ab-ghost:hover:not(:disabled){background:#fff;border-color:#e4dccf}
+.ab-icon{width:34px;padding:0}
+.ab-on{background:#fbe7c6;color:#8a5a12}
+.ab-danger:hover:not(:disabled){background:#fdf0ee;border-color:#f3d1cc;color:#b42318}
+.ab-sep{flex:1}
+.ab:focus-visible{outline:2px solid #1f3d2b;outline-offset:2px}
+.adm-header{position:sticky;top:0;z-index:50;background:#1f3d2b;box-shadow:0 2px 12px rgba(0,0,0,.12)}
+.adm-top{max-width:1200px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:10px}
+.adm-actions{display:flex;gap:6px}
+.hb{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 12px;border-radius:9px;border:1px solid rgba(255,255,255,.28);background:transparent;color:#fff;font-family:inherit;font-size:13.5px;font-weight:500;cursor:pointer;text-decoration:none;white-space:nowrap}
+.hb:hover:not(:disabled){background:rgba(255,255,255,.1)}
+.hb:disabled{opacity:.4;cursor:default}
+.hb-save{background:rgba(255,255,255,.12);border-color:transparent;font-weight:600;color:rgba(255,255,255,.6)}
+.hb-save.on{background:#e8c77a;color:#1f3d2b}
+.hb-save.on:hover{background:#f0d48f}
+.adm-status{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 10px;border-radius:999px;background:#fbe7c6;color:#8a5a12;white-space:nowrap;min-width:0;overflow:hidden}
+.adm-status-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.adm-status.ok{background:#d9f2e0;color:#1f5f35}
+.ed-float{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #e9c98f;box-shadow:0 10px 30px rgba(0,0,0,.18);border-radius:999px;padding:8px 10px 8px 16px;max-width:calc(100vw - 24px);box-sizing:border-box}
+.ed-float-t{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#8a5a12;white-space:nowrap}
+.ed-float .ab{white-space:nowrap}
+@media (max-width:640px){.ed-float{left:12px;right:12px;transform:none;border-radius:16px;padding:8px;justify-content:space-between}.ed-float-t{display:none}.ed-float .ab{flex:1;justify-content:center;padding-left:6px;padding-right:6px}}
+.adm-status-btn{border:1px solid #e9c98f;cursor:pointer;font:inherit;font-size:12px}
+.adm-status-btn .adm-undo{font-weight:700;border-left:1px solid #e0b878;padding-left:6px}
+.adm-status-btn:hover{background:#f6d49c}
+.adm-status.err{background:#fde2df;color:#a3352a;font-weight:600}
+.adm-errbar{display:none;background:#fde2df;color:#8f2a20;font-size:13px;font-weight:600;line-height:1.4;padding:8px 16px;overflow-wrap:anywhere}
+.up-btn:focus-visible{outline:2px solid #1f3d2b;outline-offset:2px}
+.adm-dot{width:7px;height:7px;border-radius:50%;background:#d97706}
+.adm-tabs{background:#f5f1eb;border-bottom:1px solid #e4dccf}
+.adm-tabs-in{max-width:1200px;margin:0 auto;padding:0 20px;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.adm-tabs-in::-webkit-scrollbar{display:none}
+.tab{display:inline-flex;align-items:center;gap:8px;padding:14px 12px 11px;border:none;border-bottom:3px solid transparent;background:transparent;cursor:pointer;font-family:inherit;font-size:14px;white-space:nowrap;color:#6b5e4b;flex-shrink:0}
+.tab:hover{color:#1f3d2b}
+.tab.on{color:#1f3d2b;font-weight:600;border-bottom-color:#1f3d2b}
+.tab-short{display:none}
+.adm-mark{width:38px;height:38px;border-radius:10px;background:#e8c77a;color:#1f3d2b;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.ab-del{color:#b42318;border-color:#f3d1cc;background:#fff}
+.ab-del:hover:not(:disabled){background:#fdf0ee;border-color:#eeb8b0}
+.ed-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:20px}
+.ed-title{flex:1;min-width:220px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ed-title h1{margin:0;font-size:22px;color:#1f3d2b;line-height:1.25}
+.ed-badge{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:#fbe7c6;color:#8a5a12}
+.ed-actions{display:flex;gap:8px;flex-wrap:wrap}
+/* tablet / desktop: all sections stay visible (they wrap onto a second row instead of scrolling out of sight) */
+@media (min-width:641px){.adm-tabs-in{flex-wrap:wrap;overflow:visible}}
+@media (max-width:900px){.hb-l{display:none}.hb{padding:0;width:36px}.hb-save{width:auto;padding:0 14px}}
+/* phones + tablets: a failed save is shown in full on its own line, so it never pushes Save off the screen */
+@media (max-width:1024px){.adm-status.err{display:none}.adm-errbar{display:block}}
+@media (max-width:640px){
+  .pc-img{height:150px!important}
+  .pc-body{padding:14px!important}
+  .pc-title{font-size:16px!important}
+  .pc-meta{margin-top:6px!important;font-size:13px!important;gap:12px!important}
+  .pc-dates{margin-top:6px!important;font-size:12.5px!important}
+  .pc-row{margin-top:12px!important}
+  .pc-save{display:none!important}
+  .pc-move{margin-top:8px!important}
+  .pc-hint{display:none}
+  .pc-add{width:100%}
+  .kind-tabs > span{font-size:12px!important;margin-left:0!important;flex-basis:100%}
+  .st-ed summary{font-size:14px;padding:12px 14px!important}
+  .adm-top{padding:10px 12px;gap:6px}
+  .adm-brand>span:last-child{display:none!important}
+  .adm-top{min-width:0}
+  .adm-top>*{flex-shrink:0}
+  .adm-mark{width:34px;height:34px}
+  .adm-actions{gap:4px}
+  .hb{width:40px;height:40px}
+  .hb-save{width:auto;padding:0 14px}
+  .ed-head{gap:10px}
+  .ed-title{min-width:100%;order:2}
+  .ed-title h1{font-size:19px}
+  .ed-actions{order:3;width:100%;display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+  .ed-actions>*{grid-column:span 2}
+  .ed-actions>:nth-child(1),.ed-actions>:nth-child(2){grid-column:span 3}
+  .ed-actions .ab{padding:0 8px}
+  .ed-actions .ab-primary{grid-column:1/-1;height:44px}
+  .hide-sm{display:none}
+  .adm-status{padding:4px 7px}
+  .adm-top>.adm-status{flex:0 1 auto;min-width:0}
+  .adm-tabs-in{padding:8px 12px;gap:6px}
+  .tab{padding:0 14px;min-height:40px;border:1px solid #e4dccf;border-radius:999px;background:#fff;font-size:14px}
+  .tab.on{background:#1f3d2b;color:#fff;border-color:#1f3d2b}
+  .tab-full{display:none}.tab-short{display:inline}
+  /* iPhone zooms into inputs smaller than 16px — keep every field at 16px */
+  input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px!important}
+  main{padding:16px 12px 48px!important}
+  main h1{font-size:22px!important}
+}
+/* comfortable touch targets — phones, tablets and any touch screen */
+@media (max-width:1024px),(pointer:coarse){
+  .up-btn{min-height:40px;display:inline-flex!important;align-items:center}
+  .ab{height:42px}
+  .ab-ghost{height:40px}
+  .ab-icon{width:40px}
+  .hb{min-width:40px;min-height:40px}
+  .img-ctl{min-width:36px;min-height:34px;font-size:15px!important}
+  main button:not(.img-ctl):not(.tab){min-height:40px}
+  /* availability calendar: dates are tapped to block/unblock, so make them finger-sized */
+  main button[title="Available"],main button[title="Booked"],main button[title="Past"]{min-height:40px;font-size:14px!important}
+  main button[aria-label^="Prev"],main button[aria-label^="Next"],main button:is([title=""]){min-width:40px}
+}
+@media (max-width:480px){.adm-brand{display:none}}
+`
+
+function reorder<T>(arr: T[], from: number, to: number): T[] {
+  const a = [...arr]; const [x] = a.splice(from, 1); a.splice(to, 0, x); return a
+}
+// Native HTML5 drag & drop: returns props to spread on each draggable item
+/** Cards side by side in a row that scrolls left ↔ right (same as the website Gallery); arrows appear when there is more */
+const HROW_CSS = `
+.adm-row{--n:3;--gap:20px;display:flex;gap:var(--gap);overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;padding:12px 4px 18px;scrollbar-width:thin;scrollbar-color:#c9bfae transparent}
+.adm-row::-webkit-scrollbar{height:8px}.adm-row::-webkit-scrollbar-thumb{background:#c9bfae;border-radius:999px}
+.adm-row > .adm-card{flex:0 0 calc((100% - (var(--n) - 1) * var(--gap)) / var(--n));min-width:0;scroll-snap-align:start;box-sizing:border-box}
+.adm-arrow{position:absolute;top:40%;z-index:5;width:42px;height:42px;border-radius:999px;border:1px solid #e7dfd2;background:#fff;color:#1f3d2b;font-size:26px;line-height:1;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.15);display:flex;align-items:center;justify-content:center;padding:0 0 4px}
+.adm-arrow:hover{background:#1f3d2b;color:#fff}
+@media (min-width:1400px){.adm-row{--n:4}}
+@media (max-width:1023px){.adm-row{--n:2;--gap:16px}}
+@media (max-width:639px){.adm-row{--n:1.15;--gap:12px}}
+@media (hover:none){.adm-arrow{display:none}}
+`
+function HRow({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [can, setCan] = useState({ l: false, r: false })
+  const upd = () => {
+    const el = ref.current
+    if (!el) return
+    const l = el.scrollLeft > 4, r = el.scrollLeft + el.clientWidth < el.scrollWidth - 4
+    setCan(prev => (prev.l === l && prev.r === r ? prev : { l, r })) // no re-render when nothing changed
+  }
+  const count = Children.count(children)
+  useEffect(() => { upd(); window.addEventListener('resize', upd); return () => window.removeEventListener('resize', upd) }, [count]) // eslint-disable-line react-hooks/exhaustive-deps
+  const go = (d: 1 | -1) => ref.current?.scrollBy({ left: d * ref.current.clientWidth, behavior: 'smooth' })
+  return (
+    <div style={{ position: 'relative' }}>
+      <style dangerouslySetInnerHTML={{ __html: HROW_CSS }} />
+      {can.l && <button type="button" className="adm-arrow" style={{ left: -12 }} aria-label="Previous properties" onClick={() => go(-1)}>‹</button>}
+      {can.r && <button type="button" className="adm-arrow" style={{ right: -12 }} aria-label="More properties" onClick={() => go(1)}>›</button>}
+      <div ref={ref} className="adm-row" onScroll={upd}>{children}</div>
+    </div>
+  )
+}
+
+function useDragSortProps<T>(items: T[], onChange: (v: T[]) => void) {
+  const [drag, setDrag] = useState<number | null>(null)
+  const [over, setOver] = useState<number | null>(null)
+  return (i: number) => ({
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => { setDrag(i); e.dataTransfer.effectAllowed = 'move' },
+    onDragOver: (e: React.DragEvent) => { e.preventDefault(); if (over !== i) setOver(i) },
+    onDragEnd: () => { setDrag(null); setOver(null) },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); if (drag !== null && drag !== i) onChange(reorder(items, drag, i)); setDrag(null); setOver(null) },
+    style: { opacity: drag === i ? 0.4 : 1, outline: over === i && drag !== i ? '3px dashed #1f3d2b' : 'none', outlineOffset: 2, cursor: 'grab' } as React.CSSProperties,
+  })
+}
+
+async function upload(files: FileList | null): Promise<string[]> {
+  if (!files?.length) return []
+  const fd = new FormData()
+  Array.from(files).forEach(f => fd.append('files', f))
+  try {
+    const r = await fetch('/api/upload', { method: 'POST', body: fd })
+    const d = await r.json().catch(() => ({}))
+    if (r.status === 401) { alert('Your admin session expired. Please log in again (your unsaved edits are kept).'); return [] }
+    if (!r.ok) { alert(d.error || 'Upload failed'); return [] }
+    return d.urls ?? []
+  } catch { alert('Upload failed — is the server running?'); return [] }
+}
+
+function Field({ label, value, onChange, area, inputProps }: { label: string; value: string | number; onChange: (v: string) => void; area?: boolean; inputProps?: React.InputHTMLAttributes<HTMLInputElement> }) {
+  const id = useId()
+  return (
+    <div>
+      <label style={S.label} htmlFor={id}>{label}</label>
+      {area
+        ? <textarea id={id} style={{ ...S.input, minHeight: 110 }} value={value} onChange={e => onChange(e.target.value)} />
+        : <input id={id} {...inputProps} style={S.input} value={value} onChange={e => onChange(e.target.value)} />}
+    </div>
+  )
+}
+
+// whole number between 0 and max (the server rejects 2.5 or -3)
+const wholeNumber = (v: string, max = 100) => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)))
+
+/** Rating can be cleared and retyped; it is clamped to 1–5 when the field is left */
+function RatingField({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const [t, setT] = useState(String(value))
+  useEffect(() => { setT(String(value)) }, [value])
+  const commit = () => {
+    const n = t.trim() === '' || !Number.isFinite(Number(t)) ? value : Math.min(5, Math.max(1, Math.round(Number(t))))
+    setT(String(n)); if (n !== value) onChange(n)
+  }
+  return <Field label="Rating (1–5)" value={t} inputProps={{ inputMode: 'numeric', maxLength: 3, onBlur: commit }}
+    onChange={v => { setT(v); const n = Number(v); if (v.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= 5 && n !== value) onChange(n) }} />
+}
+
+function UploadButton({ label, accept = 'image/*', multiple, onUrls }: { label: string; accept?: string; multiple?: boolean; onUrls: (u: string[]) => void }) {
+  const [busy, setBusy] = useState(false)
+  const ref = useRef<HTMLInputElement>(null)
+  // a <label> around a hidden file input: make it reachable and usable from the keyboard too
+  return (
+    <label className="up-btn" role="button" tabIndex={0} aria-busy={busy} style={{ ...S.btn, display: 'inline-block' }}
+      onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ref.current?.click() } }}>
+      {busy ? 'Uploading…' : label}
+      <input ref={ref} type="file" hidden accept={accept} multiple={multiple} onChange={async e => { setBusy(true); onUrls(await upload(e.target.files)); setBusy(false); e.target.value = '' }} />
+    </label>
+  )
+}
+
+function SingleMedia({ label, value, onChange, video }: { label: string; value: string; onChange: (v: string) => void; video?: boolean }) {
+  const id = useId()
+  return (
+    <div>
+      <label style={S.label} htmlFor={id}>{label}</label>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+        {value && (video
+          ? <video src={value} style={{ width: 120, height: 160, objectFit: 'cover', borderRadius: 8, background: '#000' }} muted />
+          : <img src={value} alt="" style={{ width: 120, height: 80, objectFit: 'cover', borderRadius: 8 }} />)}
+        <UploadButton label={video ? 'Upload video' : 'Upload image'} accept={video ? 'video/*' : 'image/*'} onUrls={u => u[0] && onChange(u[0])} />
+      </div>
+      <input id={id} style={{ ...S.input, marginTop: 6 }} placeholder="…or paste a URL / path" value={value} onChange={e => onChange(e.target.value)} />
+    </div>
+  )
+}
+
+function ImageList({ label, images, onChange }: { label: string; images: string[]; onChange: (v: string[]) => void }) {
+  const move = (i: number, d: number) => { const a = [...images]; const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; onChange(a) }
+  const dnd = useDragSortProps(images, onChange)
+  return (
+    <div>
+      <div style={S.label}>{label} ({images.length}) — drag photos to reorder, first photo shows first</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 10 }}>
+        {images.map((src, i) => (
+          <div key={src + i} {...dnd(i)} style={{ ...dnd(i).style, border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden', background: '#fafafa', position: 'relative' }}>
+            <span style={{ position: 'absolute', top: 4, left: 4, background: 'rgba(0,0,0,0.6)', color: 'white', fontSize: 11, padding: '1px 6px', borderRadius: 999 }}>{i + 1}</span>
+            <img src={src} alt="" draggable={false} style={{ width: '100%', height: 90, objectFit: 'cover', display: 'block', pointerEvents: 'none' }} />
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: 4 }}>
+              <button className="img-ctl" style={{ ...S.btn, padding: '2px 8px' }} title="Move left" aria-label={`Move photo ${i + 1} left`} onClick={() => move(i, -1)}>←</button>
+              <button className="img-ctl" style={{ ...S.danger, padding: '2px 8px' }} title="Remove" aria-label={`Remove photo ${i + 1}`} onClick={() => onChange(images.filter((_, k) => k !== i))}>✕</button>
+              <button className="img-ctl" style={{ ...S.btn, padding: '2px 8px' }} title="Move right" aria-label={`Move photo ${i + 1} right`} onClick={() => move(i, 1)}>→</button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div style={{ marginTop: 8 }}><UploadButton label="+ Add photos" multiple onUrls={u => onChange([...images, ...u])} /></div>
+    </div>
+  )
+}
+
+function StringList({ label, items, onChange }: { label: string; items: string[]; onChange: (v: string[]) => void }) {
+  return (
+    <div role="group" aria-label={label}>
+      <div style={S.label}>{label}</div>
+      {items.map((it, i) => (
+        <div key={i} style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
+          <input style={S.input} aria-label={`${label} ${i + 1}`} value={it} onChange={e => onChange(items.map((x, k) => k === i ? e.target.value : x))} />
+          <button style={S.danger} aria-label={`Remove ${label} ${i + 1}`} onClick={() => onChange(items.filter((_, k) => k !== i))}>✕</button>
+        </div>
+      ))}
+      <button style={S.btn} onClick={() => onChange([...items, ''])}>+ Add</button>
+    </div>
+  )
+}
+
+/** Farmhouse / Hotel: tag on the cards + section heading on the website — all editable */
+function StayTypesEditor({ value, onChange }: { value: StayTypes; onChange: (v: StayTypes) => void }) {
+  const put = (k: StayKind, patch: Partial<StayKindSettings>) => onChange({ ...value, [k]: { ...value[k], ...patch } })
+  const color = (k: StayKind, field: 'color' | 'soft', label: string) => (
+    <div>
+      <div style={S.label}>{label}</div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <input type="color" aria-label={`${k === 'farm' ? 'Farmhouse' : 'Airbnb'} ${label.toLowerCase()} (picker)`} value={HEX.test(value[k][field]) ? value[k][field] : STAY_DEFAULTS[k][field]} onChange={e => put(k, { [field]: e.target.value })} style={{ width: 44, height: 40, padding: 2, border: '1px solid #e2d8c6', borderRadius: 8, background: 'white', cursor: 'pointer', flexShrink: 0 }} />
+        <input style={S.input} aria-label={`${k === 'farm' ? 'Farmhouse' : 'Airbnb'} ${label.toLowerCase()} (code like #1f6b3a)`} value={value[k][field]} onChange={e => put(k, { [field]: e.target.value.trim() })} />
+      </div>
+      {!HEX.test(value[k][field]) && <p style={{ color: '#b91c1c', fontSize: 12, margin: '4px 0 0' }}>Use a colour like #1f6b3a (default is used until fixed)</p>}
+    </div>
+  )
+  return (
+    <details className="st-ed" style={{ ...S.card, padding: 0, marginBottom: 20 }}>
+      <summary style={{ padding: '14px 18px', cursor: 'pointer', fontWeight: 700, color: G, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', listStyle: 'none' }}>
+        🎨 Farmhouse / Airbnb tags & sections
+        <span style={{ display: 'inline-flex', gap: 6 }}>
+          {(['farm', 'hotel'] as const).map(k => <span key={k} style={{ background: value[k].color, color: 'white', fontSize: 12, padding: '3px 10px', borderRadius: 999 }}>{value[k].icon} {value[k].one}</span>)}
+        </span>
+        <span style={{ marginLeft: 'auto', fontWeight: 400, fontSize: 13, color: '#6b5e4b' }}>Click to customise ▾</span>
+      </summary>
+      <div style={{ padding: '0 18px 18px' }}>
+        <label style={{ ...S.label, display: 'flex', alignItems: 'center', gap: 8, textTransform: 'none', letterSpacing: 0, fontSize: 14, margin: '4px 0 14px' }}>
+          <input type="checkbox" checked={value.splitSections} onChange={e => onChange({ ...value, splitSections: e.target.checked })} />
+          Show separate sections on the Gallery page (when both kinds exist)
+        </label>
+        <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
+          {(['farm', 'hotel'] as const).map(k => {
+            const v = value[k]
+            return (
+              <div key={k} className="st-kind" style={{ border: '1px solid #ece4d6', borderLeft: `5px solid ${v.color}`, borderRadius: 12, padding: 14, background: v.soft }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
+                  <b style={{ fontSize: 15 }}>{k === 'farm' ? 'Farmhouse (all non-Airbnb types)' : 'Airbnb'}</b>
+                  <span style={{ marginLeft: 'auto', background: v.color, color: 'white', fontSize: 13, fontWeight: 700, padding: '5px 12px', borderRadius: 999 }}>{v.icon} {v.one}</span>
+                </div>
+                <div style={{ display: 'grid', gap: 10, gridTemplateColumns: '90px 1fr' }}>
+                  <Field label="Icon" value={v.icon} onChange={x => put(k, { icon: x })} />
+                  <Field label="Tag text (on cards)" value={v.one} onChange={x => put(k, { one: x })} />
+                </div>
+                <div style={{ marginTop: 10 }}><Field label="Section title" value={v.label} onChange={x => put(k, { label: x })} /></div>
+                <div style={{ marginTop: 10 }}><Field label="Section description" value={v.points} onChange={x => put(k, { points: x })} /></div>
+                <div style={{ display: 'grid', gap: 10, gridTemplateColumns: '1fr 1fr', marginTop: 10 }}>
+                  {color(k, 'color', 'Tag colour')}
+                  {color(k, 'soft', 'Section background')}
+                </div>
+                <label style={{ ...S.label, display: 'flex', alignItems: 'center', gap: 8, textTransform: 'none', letterSpacing: 0, fontSize: 14, marginTop: 12 }}>
+                  <input type="checkbox" checked={v.showTag} onChange={e => put(k, { showTag: e.target.checked })} /> Show tag on website cards
+                </label>
+                <button style={{ ...S.btn, marginTop: 8 }} onClick={() => onChange({ ...value, [k]: { ...STAY_DEFAULTS[k] } })}>Reset to default</button>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </details>
+  )
+}
+
+/** "Also on" links: Airbnb, MMT, Booking.com, … — any platform, own name/logo, show/hide, order */
+function ListingsEditor({ p, onChange, onCopyAll }: { p: PropertyItem; onChange: (v: Listing[]) => void; onCopyAll?: (v: Listing[]) => void }) {
+  // older properties stored 3 fixed fields; turn them into list rows the first time
+  const items: Listing[] = Array.isArray(p.listings) ? p.listings
+    : listingsOf({ ...p, listings: undefined }).map(l => ({ ...l }))
+  const put = (i: number, patch: Partial<Listing>) => onChange(items.map((x, k) => k === i ? { ...x, ...patch } : x))
+  const move = (i: number, d: number) => { const j = i + d; if (j < 0 || j >= items.length) return; const a = [...items]; [a[i], a[j]] = [a[j], a[i]]; onChange(a) }
+  const used = new Set(items.map(l => l.platform))
+  const addable = PLATFORM_PRESETS.filter(pr => pr.key === 'custom' || !used.has(pr.key))
+  return (
+    <div>
+      <h3 style={{ marginTop: 0, marginBottom: 4 }}>Also listed on</h3>
+      <p style={{ margin: '0 0 12px', fontSize: 13, color: '#6b7280' }}>Logos shown on this property's card in Gallery. Guests click to open the property on that site (new tab).</p>
+      {items.length === 0 && <p style={{ fontSize: 14, color: '#6b7280', margin: '0 0 10px' }}>No platforms yet. Add one below.</p>}
+      {items.map((l, i) => {
+        const bad = l.url.trim() !== '' && !isLink(l.url)
+        return (
+          <div key={i} style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 12, marginBottom: 10, background: l.hidden ? '#f9fafb' : '#fff', opacity: l.hidden ? 0.75 : 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+              <PlatformLogo l={l} size={28} />
+              <select aria-label="Platform" style={{ ...S.input, width: 'auto', flex: '1 1 140px' }} value={l.platform} onChange={e => put(i, { platform: e.target.value })}>
+                {PLATFORM_PRESETS.map(pr => <option key={pr.key} value={pr.key}>{pr.key === 'custom' ? 'Other (custom)' : pr.name}</option>)}
+              </select>
+              <button style={{ ...S.btn, padding: '6px 10px' }} title="Move up" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+              <button style={{ ...S.btn, padding: '6px 10px' }} title="Move down" aria-label="Move down" disabled={i === items.length - 1} onClick={() => move(i, 1)}>↓</button>
+              <button style={{ ...S.btn, padding: '6px 10px' }} onClick={() => put(i, { hidden: !l.hidden })}>{l.hidden ? 'Show' : 'Hide'}</button>
+              <button style={{ ...S.danger, padding: '6px 10px' }} onClick={() => { if (confirm(`Remove ${l.name || PLATFORM_PRESETS.find(x => x.key === l.platform)?.name || 'this platform'}?`)) onChange(items.filter((_, k) => k !== i)) }}>Remove</button>
+            </div>
+            <div onBlur={() => { const u = l.url.trim(); if (u && !isLink(u) && /^[\w-]+(\.[\w-]+)+/.test(u.replace(/^\/\//, ''))) put(i, { url: 'https://' + u.replace(/^\/\//, '') }) }}>
+              <Field label="Property link (https://…)" value={l.url} onChange={v => put(i, { url: v.trim() })} />
+            </div>
+            {bad && <p style={{ color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>Link must start with https:// — this link is not saved and won't show on the website until fixed (your other changes still save).</p>}
+            {!l.url.trim() && <p style={{ color: '#92400e', fontSize: 13, margin: '4px 0 0' }}>No link yet — not shown on the website.</p>}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginTop: 8 }}>
+              <Field label="Name on button (optional)" value={l.name} onChange={v => put(i, { name: v })} />
+              <div>
+                <div style={S.label}>Own logo (optional)</div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <UploadButton label={l.logo ? 'Change logo' : 'Upload logo'} onUrls={u => u[0] && put(i, { logo: u[0] })} />
+                  {l.logo && <button style={S.danger} onClick={() => put(i, { logo: '' })}>Use default</button>}
+                </div>
+              </div>
+            </div>
+            {isLink(l.url) && <a href={l.url} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginTop: 8, fontSize: 13, color: G }}>Test link ↗</a>}
+          </div>
+        )
+      })}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <select aria-label="Add a platform" style={{ ...S.input, width: 'auto' }} value="" onChange={e => { const k = e.target.value; if (k) onChange([...items, { platform: k, name: '', url: '', logo: '', hidden: false }]) }}>
+          <option value="">+ Add platform…</option>
+          {addable.map(pr => <option key={pr.key} value={pr.key}>{pr.key === 'custom' ? 'Other (custom name + logo)' : pr.name}</option>)}
+        </select>
+        {onCopyAll && items.length > 0 && <button style={S.btn} onClick={() => { if (confirm('Copy these platform links to ALL properties? Their current links will be replaced.')) onCopyAll(items) }}>Copy to all properties</button>}
+      </div>
+    </div>
+  )
+}
+
+function PropertyEditor({ p, set, onCopyAll, stayTypes }: { p: PropertyItem; set: (p: PropertyItem) => void; onCopyAll?: (v: Listing[]) => void; stayTypes?: StayTypes }) {
+  const f = <K extends keyof PropertyItem>(k: K, v: PropertyItem[K]) => set({ ...p, [k]: v })
+  const toggle = (k: string) => f('bookedDates', p.bookedDates.includes(k) ? p.bookedDates.filter(d => d !== k) : [...p.bookedDates, k].sort())
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const uid = useId()
+  const range = () => {
+    if (!from) return []
+    const out: string[] = []; const end = new Date((to || from) + 'T00:00:00'); const d = new Date(from + 'T00:00:00')
+    if (end < d) return []
+    while (d <= end) { out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); d.setDate(d.getDate() + 1) }
+    return out
+  }
+  const blockRange = (block: boolean) => {
+    const days = range(); if (!days.length) return alert('Pick a valid From and To date')
+    const set = new Set(p.bookedDates); days.forEach(d => block ? set.add(d) : set.delete(d))
+    f('bookedDates', Array.from(set).sort()); setFrom(''); setTo('')
+  }
+  return (
+    <div>
+      <div style={S.card}>
+        <h3 style={{ marginTop: 0 }}>Availability</h3>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap', background: '#f7f3ec', padding: 14, borderRadius: 12, marginBottom: 16 }}>
+          <div><label style={{ ...S.label, marginTop: 0 }} htmlFor={uid + 'from'}>From</label><input id={uid + 'from'} type="date" style={S.input} value={from} onChange={e => setFrom(e.target.value)} /></div>
+          <div><label style={{ ...S.label, marginTop: 0 }} htmlFor={uid + 'to'}>To</label><input id={uid + 'to'} type="date" style={S.input} value={to} min={from} onChange={e => setTo(e.target.value)} /></div>
+          <button style={{ ...S.danger, padding: '10px 16px', fontSize: 14 }} onClick={() => blockRange(true)}>🚫 Block these dates</button>
+          <button style={{ ...S.btn, padding: '10px 16px', borderColor: '#9db89f', color: '#1f5f35' }} onClick={() => blockRange(false)}>✅ Make available</button>
+          {p.bookedDates.length > 0 && <button style={{ ...S.btn, padding: '10px 16px' }} onClick={() => confirm('Clear ALL booked dates for this property?') && f('bookedDates', [])}>Clear all</button>}
+        </div>
+        <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 8px' }}>Or click a single date below to switch it between Booked / Available.</p>
+        <AvailabilityCalendar bookedDates={p.bookedDates} onToggle={toggle} months={3} />
+      </div>
+      <div style={S.card}>
+        <h3 style={{ marginTop: 0 }}>Home page card</h3>
+        <Field label="Card title" value={p.cardTitle} onChange={v => f('cardTitle', v)} />
+        <Field label="Card location" value={p.cardLocation} onChange={v => f('cardLocation', v)} />
+        <Field label="Card price" value={p.cardPrice} onChange={v => f('cardPrice', v)} />
+        <SingleMedia label="Cover image" value={p.coverImage} onChange={v => f('coverImage', v)} />
+      </div>
+      <div style={S.card}>
+        <h3 style={{ marginTop: 0 }}>Property page</h3>
+        <Field label="Title" value={p.title} onChange={v => f('title', v)} inputProps={{ maxLength: 200 }} />
+        {!p.title.trim() && <p style={{ color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>A title is needed before this property can be saved.</p>}
+        <Field label="Location" value={p.location} onChange={v => f('location', v)} />
+        <Field label="Price (shown with /night)" value={p.price} onChange={v => f('price', v)} />
+        <div style={{ display: 'flex', gap: 12 }}>
+          <div style={{ flex: 1 }}><Field label="Bedrooms" value={p.bedrooms} onChange={v => f('bedrooms', wholeNumber(v))} inputProps={{ inputMode: 'numeric' }} /></div>
+          <div style={{ flex: 1 }}><Field label="Bathrooms" value={p.bathrooms} onChange={v => f('bathrooms', wholeNumber(v))} inputProps={{ inputMode: 'numeric' }} /></div>
+        </div>
+        <Field label="Description" area value={p.description} onChange={v => f('description', v)} />
+      </div>
+      <div style={S.card}>
+        <h3 style={{ marginTop: 0 }}>Tags under the title</h3>
+        <p style={{ fontSize: 13, color: '#6b5e4b', margin: 0 }}>Shown as: {kindLabel(p, stayTypes)} · {p.bedrooms} Bedrooms · {p.bathrooms} Bathrooms{p.showPool ? ` · ${p.poolLabel || 'Swimming Pool'}` : ''} · {p.guests ?? ''} · {p.price}/night</p>
+        <label style={S.label} htmlFor={uid + 'type'}>Property type</label>
+        <select id={uid + 'type'} style={S.input} value={p.propertyType ?? ''} onChange={e => f('propertyType', e.target.value)}>
+          {p.propertyType && !['Farmhouse', 'Hotel'].includes(p.propertyType) && <option value={p.propertyType}>{p.propertyType} (old type, counts as {kindOptions(stayTypes)[0].label})</option>}
+          {kindOptions(stayTypes).map(t => <option key={t.value} value={t.value}>{t.icon} {t.label}</option>)}
+        </select>
+        <Field label="Guests" value={p.guests ?? ''} onChange={v => f('guests', v)} />
+        <p style={{ fontSize: 13, margin: '-6px 0 0', color: maxGuestsOf(p.guests) ? '#6b5e4b' : '#b91c1c' }}>
+          {maxGuestsOf(p.guests)
+            ? `👥 Max ${maxGuestsOf(p.guests)} guests: the website will not take enquiries for more people`
+            : '⚠ Enter the maximum guests, e.g. “Up to 15 Guests” or “10-15 Guests” (required)'}
+        </p>
+        <label style={{ ...S.label, display: 'flex', alignItems: 'center', gap: 8, textTransform: 'none', letterSpacing: 0, fontSize: 14 }}>
+          <input type="checkbox" checked={!!p.showPool} onChange={e => f('showPool', e.target.checked)} /> Show pool tag
+        </label>
+        {p.showPool && <Field label="Pool tag text" value={p.poolLabel ?? ''} onChange={v => f('poolLabel', v)} />}
+      </div>
+      <div style={S.card}>
+        <h3 style={{ marginTop: 0 }}>Location map</h3>
+        <Field label="Address / place for Google Map (if empty, the Location above is used)" value={p.mapQuery ?? ''} onChange={v => f('mapQuery', v)} />
+        {p.mapQuery && <iframe title="map" src={`https://www.google.com/maps?q=${encodeURIComponent(p.mapQuery)}&output=embed`} style={{ width: '100%', height: 220, border: 0, borderRadius: 10, marginTop: 10 }} />}
+      </div>
+      <div style={S.card}><ListingsEditor p={p} onChange={v => f('listings', v)} onCopyAll={onCopyAll} /></div>
+      <div style={S.card}><StringList label="House rules" items={p.houseRules ?? []} onChange={v => f('houseRules', v)} /></div>
+      <div style={S.card}><ImageList label="Photos" images={p.images} onChange={v => f('images', v)} /></div>
+      <div style={S.card}><StringList label="Amenities" items={p.amenities} onChange={v => f('amenities', v)} /></div>
+      <div style={S.card}>
+        <div style={S.label}>FAQs</div>
+        {p.faqs.map((q, i) => (
+          <div key={i} style={{ borderBottom: '1px solid #eee', paddingBottom: 10, marginBottom: 10 }}>
+            <Field label={`Question ${i + 1}`} value={q.question} onChange={v => f('faqs', p.faqs.map((x, k) => k === i ? { ...x, question: v } : x))} />
+            <Field label="Answer" area value={q.answer} onChange={v => f('faqs', p.faqs.map((x, k) => k === i ? { ...x, answer: v } : x))} />
+            <button style={{ ...S.danger, marginTop: 6 }} onClick={() => f('faqs', p.faqs.filter((_, k) => k !== i))}>Remove FAQ</button>
+          </div>
+        ))}
+        <button style={S.btn} onClick={() => f('faqs', [...p.faqs, { question: '', answer: '' }])}>+ Add FAQ</button>
+      </div>
+    </div>
+  )
+}
+
+const newProperty = (id: string): PropertyItem => ({
+  id, title: 'New Farmhouse', location: '', price: 'Starting From ₹10,000', bedrooms: 2, bathrooms: 2, images: [], description: '',
+  amenities: [], faqs: [], cardTitle: 'New Farmhouse', cardLocation: '', cardPrice: 'Starting From ₹10,000 / night', coverImage: '', bookedDates: [],
+  propertyType: 'Farmhouse', guests: '12-25 Guests', showPool: true, poolLabel: 'Swimming Pool', houseRules: [], mapQuery: '',
+})
+
+// ---- helpers for Save ----
+type Loaded = SiteContent & { nextPropertyId?: string } // nextPropertyId: sent by the server to admins (never reuse a deleted property's id)
+const okContent = (d: unknown): d is SiteContent => !!d && typeof d === 'object' && !!(d as SiteContent).hero && typeof (d as SiteContent).hero === 'object' && Array.isArray((d as SiteContent).properties)
+const maxPropId = (c: SiteContent) => Math.max(0, ...[...c.properties, ...(c.trash ?? [])].map(p => Number(p.id) || 0))
+/** Hero button link: a page on this site ("/Gallery") or a full http(s) link */
+const okButtonLink = (v: string) => { const t = (v ?? '').trim(); return !/[\u0000-\u0020\\]/.test(t) && (/^\/(?!\/)/.test(t) || isLink(t)) }
+const badUrl = (u?: string) => !!(u ?? '').trim() && !isLink(u ?? '')
+/** What is sent to the server: an unfinished "Also listed on" link is sent empty (it stays in the editor to be fixed) so it cannot block the whole save */
+function toPayload(c: SiteContent) {
+  const fix = (p: PropertyItem): PropertyItem => {
+    let q = p
+    if (Array.isArray(p.listings) && p.listings.some(l => badUrl(l?.url))) q = { ...q, listings: p.listings.map(l => (badUrl(l?.url) ? { ...l, url: '' } : l)) }
+    for (const k of ['airbnbUrl', 'mmtUrl', 'bookingUrl'] as const) if (badUrl(q[k])) q = { ...q, [k]: '' }
+    return q
+  }
+  const { nextPropertyId: _skip, ...rest } = c as Loaded
+  return { ...rest, properties: c.properties.map(fix), ...(c.trash ? { trash: c.trash.map(fix) } : {}) }
+}
+const sameContent = (a: SiteContent, b: SiteContent) => a === b || JSON.stringify({ ...a, version: '' }) === JSON.stringify({ ...b, version: '' })
+const FIELD_LABELS: Record<string, string> = {
+  title: 'Title', location: 'Location', price: 'Price', bedrooms: 'Bedrooms', bathrooms: 'Bathrooms', images: 'Photos', description: 'Description',
+  amenities: 'Amenities', faqs: 'FAQs', cardTitle: 'Card title', cardLocation: 'Card location', cardPrice: 'Card price', coverImage: 'Cover image',
+  propertyType: 'Property type', guests: 'Guests', poolLabel: 'Pool tag text', houseRules: 'House rules', mapQuery: 'Map address',
+  listings: 'Also listed on', airbnbUrl: 'Airbnb link', mmtUrl: 'MakeMyTrip link', bookingUrl: 'Booking.com link', bookedDates: 'Booked dates', id: 'ID',
+}
+const SECTION_LABELS: Record<string, string> = { hero: 'Hero / Slideshow', reviews: 'What Our Guests Say', trustedBy: 'Trusted By (Videos)', contact: 'Send Us a Message', stayTypes: 'Farmhouse / Airbnb tags' }
+/** Turns a server reply like "properties.4.bedrooms: …" into words the admin understands */
+function explainSaveError(d: { error?: unknown; details?: unknown }, sent: SiteContent): { text: string; propId?: string; tab?: Tab } {
+  const first = Array.isArray(d?.details) && d.details[0] && typeof d.details[0] === 'object' ? d.details[0] as { field?: unknown; message?: unknown } : null
+  const raw = String(first?.message || d?.error || '').trim()
+  const path = String(first?.field || raw)
+  const strip = (t: string) => t.replace(/^[A-Za-z]+(\.[A-Za-z0-9]+)+:?\s*/, '')
+  const m = /^(properties|trash)\.(\d+)(?:\.([A-Za-z]+))?/.exec(path)
+  if (m) {
+    const n = Number(m[2]); const p = (m[1] === 'properties' ? sent.properties : sent.trash ?? [])[n]
+    const name = (p && (p.cardTitle || p.title).trim()) || `property #${n + 1}`
+    const label = m[3] ? FIELD_LABELS[m[3]] ?? m[3] : ''
+    const what = [label, strip(raw)].filter(Boolean).join(' — ') || 'has a value the server does not accept'
+    return { text: `“${name}”${m[1] === 'trash' ? ' (in Recovery)' : ''}: ${what}`, propId: m[1] === 'properties' ? p?.id : undefined, tab: m[1] === 'trash' ? 'recovery' : 'properties' }
+  }
+  const sec = /^(hero|reviews|trustedBy|contact|stayTypes)\b/.exec(path)
+  if (sec) return { text: `${SECTION_LABELS[sec[1]]}: ${strip(raw) || 'has a value the server does not accept'}` }
+  return { text: raw || 'the server did not accept the changes' }
+}
+
+type Tab = 'overview' | 'properties' | 'hero' | 'reviews' | 'trusted' | 'contact' | 'enquiries' | 'users' | 'recovery'
+
+export default function AdminPage() {
+  const [authed, setAuthed] = useState<boolean | null>(null)
+  const [user, setUser] = useState('')
+  const [pw, setPw] = useState('')
+  const [err, setErr] = useState('')
+  const [showPw, setShowPw] = useState(false)
+  // TEMPORARY (local only): server has ADMIN_OPEN_LOGIN=true → the Log in button needs no ID/password
+  const [openLogin, setOpenLogin] = useState(false)
+  const [caps, setCaps] = useState(false)
+  const [loggingIn, setLoggingIn] = useState(false)
+  const [lockUntil, setLockUntil] = useState(0)
+  const [, tick] = useState(0)
+  const [expired, setExpired] = useState(false)
+  const [c, setC] = useState<SiteContent | null>(null)
+  const [tab, setTab] = useState<Tab>('properties')
+  const [sel, setSel] = useState<string | null>(null)
+  const [kindFilter, setKindFilter] = useState<'all' | StayKind>('all')
+  const [guestFilter, setGuestFilter] = useState('') // same "Number of Guests" filter as the website Gallery
+  const [dirty, setDirty] = useState(false)
+  const [msg, setMsgText] = useState('')
+  const [msgErr, setMsgErr] = useState(false)
+  const msgTimer = useRef<ReturnType<typeof setTimeout>>()
+  // status text next to Save. Errors are red, stay ~8s and are cleared by the next edit; the rest fade after 2.5s
+  const say = (text: string, err = false, ms = err ? 8000 : 2500) => {
+    clearTimeout(msgTimer.current); setMsgText(text); setMsgErr(!!text && err)
+    if (text) msgTimer.current = setTimeout(() => { setMsgText(''); setMsgErr(false) }, ms)
+  }
+  const [loadErr, setLoadErr] = useState('')
+  const [wizard, setWizard] = useState<string | null>(null) // id reserved for the property being added
+  // ids handed out in this session are never handed out again (even if that property is deleted + purged before a save)
+  const idHigh = useRef(0)
+  const delIdx = useRef<Record<string, number>>({}) // where a deleted property was in the list, so Undo / Restore can put it back
+  const dlgRef = useRef<HTMLDivElement>(null)
+  const [deleted, setDeleted] = useState<{ id: string; title: string; at?: number } | null>(null)
+  const [toastHover, setToastHover] = useState(false)
+  // "moved to Recovery" toast disappears after 5 seconds (paused while the mouse is over it)
+  useEffect(() => {
+    if (!deleted || toastHover) return
+    const t = setTimeout(() => setDeleted(null), 5000)
+    return () => clearTimeout(t)
+  }, [deleted, toastHover])
+  type Ask = { title: string; message: string; name: string; image?: string; icon?: string; confirmText: string; permanent?: boolean; onYes: () => void }
+  const [ask, setAsk] = useState<Ask | null>(null)
+  const askOpen = !!ask
+  // remember what had focus outside the dialog (the button that opened it) so focus can go back there when it closes
+  const lastFocus = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    const f = (e: FocusEvent) => { const t = e.target as HTMLElement | null; if (t && t !== document.body && !t.closest?.('[role="dialog"]')) lastFocus.current = t }
+    document.addEventListener('focusin', f); return () => document.removeEventListener('focusin', f)
+  }, [])
+  useEffect(() => {
+    if (!askOpen) return
+    const before = lastFocus.current
+    const k = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setAsk(null); return }
+      if (e.key !== 'Tab') return
+      // keep Tab inside the dialog
+      const box = dlgRef.current; const els = box ? Array.from(box.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')) : []
+      if (!box || !els.length) return
+      const first = els[0], last = els[els.length - 1], a = document.activeElement
+      if (!box.contains(a)) { e.preventDefault(); first.focus() }
+      else if (e.shiftKey && a === first) { e.preventDefault(); last.focus() }
+      else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus() }
+    }
+    window.addEventListener('keydown', k)
+    return () => { window.removeEventListener('keydown', k); if (before && document.contains(before)) before.focus() }
+  }, [askOpen])
+
+  // Always ask for ID + password when the admin page is opened: clear any old session first
+  // Every new visit to /admin asks for ID + password. A refresh in the same tab keeps you logged in
+  // (sessionStorage is per-tab), and other open admin tabs are not logged out.
+  const TAB_KEY = 'fs_admin_tab'
+  const tabFlag = (v?: boolean) => { try { if (v === undefined) return sessionStorage.getItem(TAB_KEY) === '1'; v ? sessionStorage.setItem(TAB_KEY, '1') : sessionStorage.removeItem(TAB_KEY) } catch {} return false }
+  useEffect(() => {
+    const status = fetch('/api/admin/login', { cache: 'no-store' }).then(r => r.json())
+    status.then(d => setOpenLogin(!!d.openLogin)).catch(() => {})
+    if (!tabFlag()) { setAuthed(false); return }
+    status.then(d => setAuthed(!!d.loggedIn)).catch(() => setAuthed(false))
+  }, [])
+  // When coming back to the tab, check the session is still valid (12h expiry / password changed)
+  useEffect(() => {
+    if (!authed) return
+    const check = () => fetch('/api/admin/login', { cache: 'no-store' }).then(r => r.json()).then(d => { if (!d.loggedIn) { setExpired(true); setAuthed(false) } }).catch(() => {})
+    const onVis = () => { if (document.visibilityState === 'visible') check() }
+    document.addEventListener('visibilitychange', onVis)
+    const t = setInterval(check, 5 * 60_000)
+    return () => { document.removeEventListener('visibilitychange', onVis); clearInterval(t) }
+  }, [authed])
+  // countdown while locked out (kept in sessionStorage so a reload does not hide the lock)
+  const LOCK_KEY = 'fs_admin_lock'
+  useEffect(() => {
+    try {
+      const l = JSON.parse(sessionStorage.getItem(LOCK_KEY) || 'null')
+      if (l && Number(l.until) > Date.now()) { setLockUntil(Number(l.until)); setErr(String(l.msg || 'Too many login attempts. Please wait and try again.')) }
+      else sessionStorage.removeItem(LOCK_KEY)
+    } catch {}
+  }, [])
+  useEffect(() => {
+    if (lockUntil <= Date.now()) return
+    const t = setInterval(() => { tick(x => x + 1); if (lockUntil <= Date.now()) { setLockUntil(0); setErr(''); try { sessionStorage.removeItem(LOCK_KEY) } catch {} } }, 1000)
+    return () => clearInterval(t)
+  }, [lockUntil])
+  // Load the whole site content. A failure shows an error card with Retry (never a blank page / endless "Loading…")
+  const loadContent = async () => {
+    setLoadErr('')
+    try {
+      const r = await fetch('/api/content', { cache: 'no-store' })
+      if (r.status === 401) { setExpired(true); setAuthed(false); return }
+      const d = await r.json().catch(() => null)
+      if (!r.ok || !okContent(d)) { setLoadErr(r.ok ? 'The server sent something unexpected.' : `The server answered with an error (${r.status}).`); return }
+      setC(d); saved.current = d; history.current = []; setSel(null)
+    } catch { setLoadErr('The server could not be reached — check your internet connection.') }
+  }
+  useEffect(() => { if (authed && !c) loadContent() }, [authed])
+  // No "Leave site?" warning: refreshing the page simply undoes all unsaved changes (they live only in this page)
+
+  // ---- Undo support ----
+  const saved = useRef<SiteContent | null>(null)       // last version saved on the server
+  const history = useRef<SiteContent[]>([])             // previous states, newest last
+  const lastPush = useRef(0)
+  const [, force] = useState(0)
+  const update = (fn: (c: SiteContent) => SiteContent) => {
+    setC(prev => {
+      if (!prev) return prev
+      // group rapid edits (typing) into one undo step
+      const now = Date.now()
+      // (guard against React dev mode calling this updater twice)
+      if (now - lastPush.current > 800 && history.current[history.current.length - 1] !== prev) { history.current = [...history.current.slice(-99), prev]; force(x => x + 1) }
+      lastPush.current = now
+      return fn(prev)
+    })
+    setDirty(true)
+    if (msgErr) say('') // a "save failed" message goes away as soon as the admin edits again
+  }
+  const undo = () => {
+    const prev = history.current.pop(); if (!prev) return
+    lastPush.current = 0
+    setC(prev); force(x => x + 1)
+    setDirty(JSON.stringify(prev) !== JSON.stringify(saved.current))
+    if (sel && !prev.properties.some(p => p.id === sel)) setSel(null)
+  }
+  // Logo click: reload latest data from the server and go back to the start screen (stays logged in)
+  // keepTab: stay on the current screen (Overview "↻ Refresh" button) instead of going back to Properties
+  const refreshAdmin = (keepTab = false) => {
+    const go = async () => {
+      try {
+        const r = await fetch('/api/content', { cache: 'no-store' })
+        if (r.status === 401) { setExpired(true); setAuthed(false); return }
+        const d = await r.json().catch(() => null)
+        if (!r.ok || !okContent(d)) { say(`Refresh failed — the server answered with an error${r.ok ? '' : ` (${r.status})`}. Nothing was changed.`, true); return }
+        setC(d); saved.current = d; history.current = []; lastPush.current = 0
+        setDirty(false); setSel(null); if (!keepTab) setTab('properties'); setDeleted(null); force(x => x + 1)
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+        say('Refreshed ✓', false, 2000)
+      } catch { say('Refresh failed — is the server running?', true) }
+    }
+    // refresh = undo all unsaved changes and reload the saved data (no confirmation)
+    go()
+  }
+  // Undo all: straight back to the last Save (no confirmation, same as the other undo buttons)
+  const discardAll = () => {
+    if (!saved.current) return
+    setC(saved.current); history.current = []; lastPush.current = 0; setDirty(false); force(x => x + 1)
+    if (sel && !saved.current.properties.some(p => p.id === sel)) setSel(null)
+    say('All changes undone', false, 2000)
+  }
+  // opening a property (or going back to the list) starts at the top of the page
+  useEffect(() => { window.scrollTo({ top: 0 }) }, [sel])
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement
+      if (el && /INPUT|TEXTAREA|SELECT/.test(el.tagName)) return // let text boxes use their own undo
+      if (sel && (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo() }
+    }
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
+  })
+  const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
+  const latest = useRef<SiteContent | null>(null) // always the newest content on screen (edits can arrive while a save is in flight)
+  latest.current = c
+  // Things the server would refuse: say exactly what to fix (and open it) instead of a failed save
+  const checkBeforeSave = (x: SiteContent): string => {
+    const n = x.properties.findIndex(p => !(p.title ?? '').trim())
+    if (n >= 0) {
+      const p = x.properties[n]
+      setTab('properties'); setSel(p.id)
+      return `Not saved — ${p.cardTitle?.trim() ? `“${p.cardTitle.trim()}”` : `property #${n + 1}`} needs a Title (Property page → Title).`
+    }
+    const em = x.contact.email?.trim(), ig = x.contact.instagram?.trim()
+    if ((em && !/^\S+@\S+\.\S+$/.test(em)) || (ig && !/^https:\/\/\S+$/.test(ig))) {
+      setSel(null); setTab('contact')
+      return 'Not saved — fix the Email / Instagram link in “Send Us a Message → Footer & contact details”.'
+    }
+    const g = x.properties.findIndex(p => !maxGuestsOf(p.guests))
+    if (g >= 0) {
+      const p = x.properties[g]
+      setTab('properties'); setSel(p.id)
+      return `Not saved — “${(p.cardTitle || p.title || `property #${g + 1}`).trim()}” needs the maximum number of guests (Guests field, e.g. “Up to 15 Guests”).`
+    }
+    if (!okButtonLink(x.hero.buttonLink)) {
+      setSel(null); setTab('hero')
+      return 'Not saved — Hero “Button link” must start with / (for example /Gallery) or https://'
+    }
+    return ''
+  }
+  const save = async (override?: SiteContent) => {
+    const c2 = override ?? latest.current
+    if (!c2 || savingRef.current) return
+    const problem = checkBeforeSave(c2)
+    if (problem) { say(problem, true); return }
+    savingRef.current = true; setSaving(true); say('')
+    try {
+      const put = (body: unknown) => fetch('/api/content', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      let r = await put(toPayload(c2))
+      let ver = r.ok ? (await r.json().catch(() => ({}))).version as string | undefined : undefined
+      // "Delete, then Delete permanently" before saving: for safety the server never destroys a property that
+      // was live in a single save (it moves it to Recovery). The admin already confirmed "delete forever",
+      // so a second save finishes it; otherwise the property would silently come back after a refresh.
+      const kept = new Set([...c2.properties, ...(c2.trash ?? [])].map(p => p.id))
+      const purgedLive = (saved.current?.properties ?? []).some(p => !kept.has(p.id))
+      if (r.ok && ver && purgedLive) {
+        r = await put({ ...(toPayload(c2) as object), version: ver })
+        if (r.ok) ver = (await r.json().catch(() => ({}))).version as string | undefined
+      }
+      if (r.ok) {
+        // what the server has now = exactly what was sent (+ its new version)
+        saved.current = ver ? { ...c2, version: ver } : c2
+        if (ver) {
+          setC(prev => (prev ? { ...prev, version: ver } : prev))
+          history.current = history.current.map(h => ({ ...h, version: ver })) // an Undo must not bring back the old version (→ false "changed elsewhere")
+        }
+        // edits made while the request was in flight were NOT sent: keep them and keep "unsaved"
+        const cur = latest.current
+        if (cur && !sameContent(cur, c2)) { setDirty(true); say('') }
+        else { setDirty(false); history.current = []; say('Saved ✓') }
+        force(x => x + 1)
+      }
+      else if (r.status === 401) { setExpired(true); setAuthed(false) }
+      else if (r.status === 409) { const d = await r.json().catch(() => ({})); say('Not saved — changed elsewhere', true); alert(d.error || 'The content was changed in another tab. Refresh (click the Basera logo) and save again.') }
+      else {
+        const d = await r.json().catch(() => ({}))
+        const why = r.status === 400 ? explainSaveError(d, c2) : { text: String(d.error || `the server answered with an error (${r.status})`) } as ReturnType<typeof explainSaveError>
+        say('Save failed — ' + why.text, true)
+        if (why.propId) { setTab('properties'); setSel(why.propId) }
+      }
+    } catch { say('Save failed — is the server running?', true) }
+    finally { savingRef.current = false; setSaving(false) }
+  }
+  const login = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (loggingIn || lockUntil > Date.now()) return
+    if (!openLogin) {
+      if (!user.trim() && !pw) return setErr('Please enter your email / username and password.')
+      if (!user.trim()) return setErr('Please enter your email or username.')
+      if (!pw) return setErr('Please enter your password.')
+    }
+    setLoggingIn(true); setErr('')
+    try {
+      const r = await fetch('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: user.trim(), password: pw }) })
+      const d = await r.json().catch(() => ({}))
+      if (r.ok) { tabFlag(true); setPw(''); setShowPw(false); setExpired(false); setAuthed(true); return }
+      if (r.status === 429) {
+        const until = Date.now() + (Number(d.retryAfter) || 900) * 1000
+        setLockUntil(until)
+        try { sessionStorage.setItem(LOCK_KEY, JSON.stringify({ until, msg: d.error || '' })) } catch {}
+      }
+      setErr(d.error || 'Login failed. Please try again.')
+      setPw('')
+    } catch { setErr('Cannot reach the server. Check that the website is running and try again.') }
+    finally { setLoggingIn(false) }
+  }
+  const logout = async () => {
+    if (dirty && !confirm('You have unsaved changes. Log out and lose them?')) return
+    setDirty(false); tabFlag(false); await fetch('/api/admin/login', { method: 'DELETE' }).catch(() => {}); setAuthed(false); setC(null); setLoadErr(''); say(''); setUser(''); setPw('') }
+
+  const page = { minHeight: '100vh', background: '#f5f1eb', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', color: '#2b2b2b' }
+  const Logo = ({ light, onClick }: { light?: boolean; onClick?: () => void }) => (
+    <a href="/admin" title="Refresh admin" onClick={e => { if (onClick) { e.preventDefault(); onClick() } }} style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: light ? 'white' : G }}>
+      {/* same logo as the website header (white + gold, so it sits on the brand green) */}
+      <span style={{ display: 'flex', alignItems: 'center', background: light ? 'transparent' : G, borderRadius: 12, padding: light ? 0 : '8px 14px' }}>
+        <img src="/Images/Basera_logo.png" alt="Basera" style={{ height: light ? 44 : 56, width: 'auto', display: 'block' }} />
+      </span>
+      <span className="adm-brand" style={{ lineHeight: 1.1, borderLeft: `1px solid ${light ? 'rgba(255,255,255,0.35)' : '#d9cdb8'}`, paddingLeft: 10 }}>
+        <span style={{ display: 'block', fontSize: 11, opacity: 0.85, letterSpacing: '0.18em', textTransform: 'uppercase', fontWeight: 600, color: light ? '#d6b26a' : G }}>Admin<br />Portal</span>
+      </span>
+    </a>
+  )
+
+  const cardDnd = useDragSortProps(c?.properties ?? [], v => update(c => ({ ...c, properties: v })))
+
+  if (authed === null) return <div style={page} />
+  const lockLeft = Math.max(0, Math.ceil((lockUntil - Date.now()) / 1000))
+  if (!authed) return (
+    <div style={{ ...page, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: `linear-gradient(rgba(20,35,25,0.55), rgba(20,35,25,0.55)), url('/Images/stock/exterior-3.jpg') center/cover` }}>
+      <style>{ACTION_CSS}</style>
+      <form onSubmit={login} noValidate style={{ ...S.card, width: '100%', maxWidth: 380, padding: 32, borderRadius: 20, boxShadow: '0 20px 50px rgba(0,0,0,0.25)', boxSizing: 'border-box' }}>
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}><Logo /></div>
+        <p style={{ textAlign: 'center', color: '#6b5e4b', fontSize: 14, margin: '4px 0 10px' }}>Sign in to manage your Basera properties</p>
+        {expired && <div role="status" style={{ background: '#fbe7c6', color: '#8a5a12', fontSize: 13, padding: '10px 12px', borderRadius: 10, margin: '8px 0' }}>Your session expired. Please log in again{c && dirty ? ' — your unsaved changes are kept' : ''}.</div>}
+        {openLogin ? (
+          <div role="status" style={{ background: '#e8f3ec', color: '#1f6b3a', fontSize: 13, padding: '10px 12px', borderRadius: 10, margin: '12px 0 0' }}>Quick login is on — just click <b>Log in</b>. (Local only; turn off with ADMIN_OPEN_LOGIN in server/.env)</div>
+        ) : <>
+        <label style={S.label} htmlFor="adm-user">Email or Username</label>
+        <input id="adm-user" style={S.input} placeholder="Email or username" value={user} maxLength={100} disabled={loggingIn || lockLeft > 0}
+          onChange={e => { setUser(e.target.value); setErr('') }} autoFocus autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+        <label style={S.label} htmlFor="adm-pw">Password</label>
+        <div style={{ position: 'relative' }}>
+          <input id="adm-pw" type={showPw ? 'text' : 'password'} style={{ ...S.input, paddingRight: 64 }} placeholder="Password" value={pw} maxLength={200} disabled={loggingIn || lockLeft > 0}
+            onChange={e => { setPw(e.target.value); setErr('') }} autoComplete="current-password"
+            onKeyUp={e => setCaps(e.getModifierState?.('CapsLock') ?? false)} onKeyDown={e => setCaps(e.getModifierState?.('CapsLock') ?? false)} />
+          <button type="button" onClick={() => setShowPw(v => !v)} aria-label={showPw ? 'Hide password' : 'Show password'}
+            style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'transparent', color: G, fontSize: 13, fontWeight: 600, cursor: 'pointer', padding: '10px 12px', minHeight: 40 }}>{showPw ? 'Hide' : 'Show'}</button>
+        </div>
+        </>}
+        {caps && <div style={{ color: '#8a5a12', fontSize: 12, marginTop: 6 }}>⇪ Caps Lock is on</div>}
+        {err && <div role="alert" style={{ color: '#b91c1c', fontSize: 13, marginTop: 10, background: '#fef2f2', border: '1px solid #fecaca', padding: '8px 10px', borderRadius: 8 }}>{err}{lockLeft > 0 && <> ({Math.floor(lockLeft / 60)}:{String(lockLeft % 60).padStart(2, '0')})</>}</div>}
+        <button type="submit" disabled={loggingIn || lockLeft > 0} style={{ ...S.primary, width: '100%', marginTop: 18, padding: '12px 20px', opacity: loggingIn || lockLeft > 0 ? 0.6 : 1, cursor: loggingIn || lockLeft > 0 ? 'default' : 'pointer' }}>
+          {loggingIn ? 'Signing in…' : lockLeft > 0 ? 'Locked — please wait' : 'Log in'}
+        </button>
+        <a href="/" style={{ display: 'block', textAlign: 'center', marginTop: 8, padding: '12px 0', fontSize: 14, color: G, textDecoration: 'none', fontWeight: 500 }}>← Back to website</a>
+      </form>
+    </div>
+  )
+  if (!c) return loadErr ? (
+    <div style={{ ...page, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <style>{ACTION_CSS}</style>
+      <div role="alert" style={{ ...S.card, width: '100%', maxWidth: 440, textAlign: 'center', padding: 32, boxSizing: 'border-box' }}>
+        <div style={{ fontSize: 30, marginBottom: 8 }} aria-hidden="true">⚠️</div>
+        <h1 style={{ margin: '0 0 8px', fontSize: 20, color: G }}>Couldn't load the website content</h1>
+        <p style={{ margin: '0 0 18px', fontSize: 14, color: '#6b5e4b', lineHeight: 1.5 }}>{loadErr} Nothing has been changed. Please try again in a moment.</p>
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+          <button className="ab ab-primary" autoFocus onClick={loadContent}>↻ Retry</button>
+          <button className="ab" onClick={logout}>Log out</button>
+        </div>
+      </div>
+    </div>
+  ) : <div style={{ ...page, padding: 40 }} role="status">Loading…</div>
+
+  // new ids: never below the server's counter, the highest id on screen, or anything already handed out in this session
+  idHigh.current = Math.max(idHigh.current, maxPropId(c))
+  const nextId = () => { const id = Math.max(Number((c as Loaded).nextPropertyId) || 0, idHigh.current + 1); idHigh.current = id; return String(id) }
+
+  const prop = c.properties.find(p => p.id === sel)
+  const setProp = (np: PropertyItem) => update(c => ({ ...c, properties: c.properties.map(p => p.id === np.id ? np : p) }))
+  const addProp = () => {
+    const id = nextId()
+    update(c => ({ ...c, properties: [...c.properties, newProperty(id)] })); setSel(id)
+  }
+  const delProp = (id: string) => {
+    const p = c.properties.find(x => x.id === id); if (!p) return
+    setAsk({
+      title: 'Are you sure you want to delete this property?',
+      name: p.cardTitle || p.title, image: p.coverImage || p.images[0],
+      message: 'It will be removed from the website and moved to the Recovery section. You can restore it from there anytime.',
+      confirmText: '🗑 Yes, delete',
+      onYes: () => {
+        delIdx.current[id] = c.properties.findIndex(x => x.id === id)
+        update(c => ({ ...c, properties: c.properties.filter(x => x.id !== id), trash: [{ ...p, deletedAt: new Date().toISOString() }, ...(c.trash ?? [])] })); setSel(null)
+        setDeleted({ id, title: p.cardTitle || p.title, at: Date.now() }); setToastHover(false)
+      },
+    })
+  }
+  const restoreProp = (id: string) => {
+    const p = (c.trash ?? []).find(x => x.id === id); if (!p) return
+    const { deletedAt, ...rest } = p
+    // if the id got reused meanwhile, give the restored property a fresh one
+    const clash = c.properties.some(x => x.id === rest.id)
+    const newId = clash ? nextId() : rest.id
+    // back to where it was before it was deleted (when known in this session), otherwise at the end
+    const at = delIdx.current[id]; delete delIdx.current[id]
+    update(c => {
+      const list = [...c.properties]
+      list.splice(at === undefined || at < 0 ? list.length : Math.min(at, list.length), 0, { ...rest, id: newId })
+      return { ...c, trash: (c.trash ?? []).filter(x => x.id !== id), properties: list }
+    })
+  }
+  const purgeProp = (id: string) => {
+    const p = (c.trash ?? []).find(x => x.id === id); if (!p) return
+    setAsk({
+      title: 'Delete this property permanently?',
+      name: p.cardTitle || p.title, image: p.coverImage || p.images[0], permanent: true,
+      message: 'This property, its photos list, details and booked dates will be gone forever. This cannot be undone.',
+      confirmText: 'Delete forever',
+      onYes: () => update(c => ({ ...c, trash: (c.trash ?? []).filter(x => x.id !== id) })),
+    })
+  }
+  const toggleHide = (id: string) => update(c => ({ ...c, properties: c.properties.map(p => p.id === id ? { ...p, hidden: !p.hidden } : p) }))
+  const moveProp = (id: string, d: number) => update(c => {
+    const a = [...c.properties]; const i = a.findIndex(p => p.id === id); const j = i + d
+    if (j < 0 || j >= a.length) return c; [a[i], a[j]] = [a[j], a[i]]; return { ...c, properties: a }
+  })
+
+  const trashN = (c.trash ?? []).length
+  const SK = stayTypesOf(c.stayTypes)
+  // [key, full label, short label for phones, icon]
+  const tabs: [Tab, string, string, string][] = [
+    ['overview', 'Overview', 'Overview', IC.chart],
+    ['properties', 'Properties & Availability', 'Properties', IC.home],
+    ['hero', 'Hero / Slideshow', 'Hero', IC.image],
+    ['reviews', 'What Our Guests Say', 'Reviews', IC.star],
+    ['trusted', 'Trusted By (Videos)', 'Videos', IC.video],
+    ['contact', 'Send Us a Message', 'Contact', IC.mail],
+    ['enquiries', 'Enquiries', 'Enquiries', IC.inbox],
+    ['users', 'Admin team', 'Admins', IC.users],
+    ['recovery', `Recovery${trashN ? ` (${trashN})` : ''}`, `Recovery${trashN ? ` (${trashN})` : ''}`, IC.trash],
+  ]
+
+  return (
+    <div style={page}>
+      <header className="adm-header">
+        <div className="adm-top">
+          <Logo light onClick={() => refreshAdmin()} />
+          <div style={{ flex: 1 }} />
+          {saving ? <span className="adm-status" role="status"><span className="adm-status-t">Saving…</span></span>
+            : msg ? <span className={'adm-status ' + (msgErr ? 'err' : 'ok')} role={msgErr ? 'alert' : 'status'} title={msg}><span className="adm-status-t">{msg}</span></span>
+            : dirty ? (
+              // click = undo all unsaved changes (back to what is saved), same as ↻ Refresh
+              <button type="button" className="adm-status adm-status-btn" onClick={() => refreshAdmin(true)} title="Click to undo all unsaved changes" aria-label="Unsaved changes — click to undo all">
+                <span className="adm-dot" /><span className="hide-sm">Unsaved changes</span><span className="adm-undo">↺ Undo all</span>
+              </button>
+            ) : null}
+          <div className="adm-actions">
+            <a className="hb" href="/" target="_blank" title="Open the website in a new tab" aria-label="View site"><Icon d={IC.ext} /><span className="hb-l">View site</span></a>
+            <button className="hb" title="Log out" aria-label="Log out" onClick={logout}><Icon d={IC.logout} /><span className="hb-l">Log out</span></button>
+          </div>
+          <button className={'hb hb-save' + (dirty && !saving ? ' on' : '')} onClick={() => save()} disabled={!dirty || saving}><Icon d={IC.save} /><span>{saving ? 'Saving…' : <>Save<span className="hide-sm"> changes</span></>}</span></button>
+        </div>
+        {msg && msgErr && !saving && <div className="adm-errbar" role="alert">{msg}</div>}
+        {/* Hidden while editing a single property: the page has its own "← All properties" button */}
+        {!(tab === 'properties' && prop) && (
+        <nav className="adm-tabs" aria-label="Admin sections">
+          <div className="adm-tabs-in">
+            {tabs.map(([k, l, short, icon]) => (
+              <button key={k} className={'tab' + (tab === k ? ' on' : '')} aria-current={tab === k ? 'page' : undefined}
+                ref={el => { if (el && tab === k) { const box = el.parentElement!; box.scrollTo({ left: el.offsetLeft - (box.clientWidth - el.clientWidth) / 2, behavior: 'smooth' }) } }}
+                onClick={() => setTab(k)}>
+                <Icon d={icon} /><span className="tab-full">{l}</span><span className="tab-short">{short}</span>
+              </button>
+            ))}
+          </div>
+        </nav>
+        )}
+      </header>
+
+      {ask && (
+        <div onClick={() => setAsk(null)} style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(20,20,20,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div ref={dlgRef} role="dialog" aria-modal="true" aria-labelledby="adm-ask-title" onClick={e => e.stopPropagation()} style={{ background: 'white', borderRadius: 20, width: '100%', maxWidth: 440, overflow: 'hidden', boxShadow: '0 25px 60px rgba(0,0,0,0.3)' }}>
+            <div style={{ padding: '26px 26px 8px', textAlign: 'center' }}>
+              <div style={{ width: 60, height: 60, borderRadius: '50%', background: ask.permanent ? '#fde2df' : '#fbe7c6', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 28, margin: '0 auto 14px' }} aria-hidden="true">{ask.permanent ? '⚠️' : ask.icon ?? '🗑'}</div>
+              <h2 id="adm-ask-title" style={{ margin: 0, fontSize: 20, color: '#1f1f1f' }}>{ask.title}</h2>
+            </div>
+            <div style={{ margin: '14px 26px', display: 'flex', gap: 12, alignItems: 'center', background: '#f7f3ec', borderRadius: 12, padding: 10 }}>
+              {ask.image ? <img src={ask.image} alt="" style={{ width: 64, height: 48, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }} /> : <div style={{ width: 64, height: 48, borderRadius: 8, background: '#e4dccf', flexShrink: 0 }} />}
+              <b style={{ fontSize: 14, lineHeight: 1.35 }}>{ask.name}</b>
+            </div>
+            <p style={{ margin: '0 26px', fontSize: 14, color: '#6b5e4b', lineHeight: 1.5, textAlign: 'center' }}>{ask.message}</p>
+            <div style={{ display: 'flex', gap: 10, padding: 22 }}>
+              <button autoFocus style={{ ...S.btn, flex: 1, padding: '12px', fontSize: 15 }} onClick={() => setAsk(null)}>Cancel</button>
+              <button style={{ ...S.primary, flex: 1, padding: '12px', fontSize: 15, background: ask.permanent ? '#b91c1c' : '#c2410c' }} onClick={() => { ask.onYes(); setAsk(null) }}>{ask.confirmText}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleted && (c.trash ?? []).some(t => t.id === deleted.id) && (
+        <div key={deleted.at} onMouseEnter={() => setToastHover(true)} onMouseLeave={() => setToastHover(false)} role="status" style={{ position: 'fixed', bottom: 24, left: 16, right: 16, margin: '0 auto', width: 'fit-content', maxWidth: 'calc(100vw - 32px)', boxSizing: 'border-box', zIndex: 100, background: '#1f1f1f', color: 'white', borderRadius: 14, padding: '14px 18px', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', boxShadow: '0 10px 30px rgba(0,0,0,0.3)' }}>
+          <span>🗑 <b>{deleted.title}</b> moved to <b>Recovery</b></span>
+          <button style={{ ...S.btn, background: '#e8c77a', border: 'none', fontWeight: 600 }} onClick={() => { restoreProp(deleted.id); setDeleted(null) }}>↩ Undo</button>
+          <button style={{ ...S.btn, background: 'transparent', color: 'white', border: '1px solid rgba(255,255,255,0.4)' }} onClick={() => { setTab('recovery'); setDeleted(null) }}>Open Recovery</button>
+          <button aria-label="Dismiss" title="Dismiss" style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.75)', cursor: 'pointer', fontSize: 18, minWidth: 40, minHeight: 40, marginLeft: 'auto' }} onClick={() => setDeleted(null)}>✕</button>
+        </div>
+      )}
+
+      <style>{ACTION_CSS}</style>
+      {wizard && (
+        <AddPropertyWizard
+          newId={wizard}
+          onCancel={() => setWizard(null)}
+          stayTypes={c.stayTypes}
+          onCreate={p => {
+            const next = { ...c, properties: [...c.properties, p] }
+            history.current = [...history.current.slice(-99), c]; lastPush.current = 0
+            setC(next); setDirty(true); setWizard(null); setTab('properties'); setSel(p.id)
+            save(next) // save straight away so the new property is not lost
+          }}
+        />
+      )}
+      <main style={{ maxWidth: 1200, margin: '0 auto', padding: '24px 20px 60px' }}>
+        {tab === 'properties' && !prop && (
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 20 }}>
+              <div>
+                <h1 style={{ margin: 0, fontSize: 26, color: G }}>All Properties</h1>
+                <p style={{ margin: '4px 0 0', color: '#6b5e4b', fontSize: 14 }}>{c.properties.length} properties{c.properties.some(p => p.hidden) ? ` (${c.properties.filter(p => p.hidden).length} hidden from website)` : ''}<span className="pc-hint"> · Drag cards to change the order on the website · Click a property to edit it</span></p>
+              </div>
+              <button className="pc-add" style={{ ...S.primary, padding: '12px 22px', fontSize: 15 }} onClick={() => setWizard(nextId())}>+ Add New Property</button>
+            </div>
+            {(() => {
+              const n = { farm: c.properties.filter(p => stayKind(p) === 'farm').length, hotel: c.properties.filter(p => stayKind(p) === 'hotel').length }
+              return (
+                <div className="kind-tabs" role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
+                  {([['all', 'All', c.properties.length], ['farm', `${SK.farm.icon} ${SK.farm.label}`, n.farm], ['hotel', `${SK.hotel.icon} ${SK.hotel.label}`, n.hotel]] as const).map(([k, l, cnt]) => (
+                    <button key={k} role="tab" aria-selected={kindFilter === k} onClick={() => setKindFilter(k)}
+                      style={{ border: '1px solid ' + (kindFilter === k ? G : '#e2d8c6'), background: kindFilter === k ? G : 'white', color: kindFilter === k ? 'white' : '#3b3326', borderRadius: 999, padding: '8px 14px', minHeight: 38, fontWeight: 600, fontSize: 14, cursor: 'pointer' }}>
+                      {l} <span style={{ opacity: 0.75, marginLeft: 4 }}>{cnt}</span>
+                    </button>
+                  ))}
+                  <select aria-label="Number of guests" value={guestFilter} onChange={e => setGuestFilter(e.target.value)}
+                    style={{ border: '1px solid ' + (guestFilter ? G : '#e2d8c6'), background: guestFilter ? G : 'white', color: guestFilter ? 'white' : '#3b3326', borderRadius: 999, padding: '8px 14px', minHeight: 38, fontWeight: 600, fontSize: 14, cursor: 'pointer' }}>
+                    <option value="">👥 Any number of guests</option>
+                    {GUEST_OPTIONS.map(o => <option key={o} value={o}>👥 {guestLabel(o)}</option>)}
+                  </select>
+                  <span style={{ fontSize: 13, color: '#6b5e4b', marginLeft: 4 }}>
+                    {n.farm && n.hotel ? 'Website shows Farmhouses and Airbnb as separate sections.' : 'Set a property\'s type to Airbnb to show Farmhouses / Airbnb sections on the website.'}
+                  </span>
+                </div>
+              )
+            })()}
+            {kindFilter !== 'all' && !c.properties.some(p => stayKind(p) === kindFilter) && (
+              <p style={{ background: 'white', border: '1px dashed #d9cdb8', borderRadius: 12, padding: 24, textAlign: 'center', color: '#6b5e4b' }}>
+                No {SK[kindFilter].label.toLowerCase()} yet. Open a property and change its type, or click "Move to {SK[kindFilter].label}" on a card.
+              </p>
+            )}
+            <StayTypesEditor value={stayTypesOf(c.stayTypes, true)} onChange={v => update(x => ({ ...x, stayTypes: v }))} />
+            {(() => {
+              // same layout as the website: one section per type, cards side by side in a row that scrolls left ↔ right
+              const g = guestsLow(guestFilter)
+              const fitsGuests = (p: PropertyItem) => { const cap = maxGuestsOf(p.guests); return !g || cap === null || g <= cap }
+              const card = (p: PropertyItem, idx: number) => {
+                const img = p.coverImage || p.images[0]
+                  const upcomingBooked = p.bookedDates.filter(d => d >= new Date().toISOString().slice(0, 10)).length
+                  return (
+                    <div key={p.id} className="adm-card" {...cardDnd(idx)} style={{ ...cardDnd(idx).style, background: 'white', borderRadius: 16, overflow: 'hidden', border: '1px solid #ece4d6', boxShadow: '0 4px 14px rgba(60,45,20,0.07)', display: 'flex', flexDirection: 'column' }}>
+                      <div className="pc-img" onClick={() => setSel(p.id)} style={{ position: 'relative', height: 190, background: '#eee6d8', cursor: 'pointer' }}>
+                        {img ? <img src={img} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                          : <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6b5e4b' }}>No photo yet</div>}
+                        <span style={{ position: 'absolute', bottom: 12, left: 12, background: 'rgba(0,0,0,0.75)', color: 'white', fontSize: 13, padding: '5px 10px', borderRadius: 6 }}>{p.cardPrice || p.price}</span>
+                        {p.hidden && <div style={{ position: 'absolute', inset: 0, background: 'rgba(40,35,30,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><span style={{ background: 'white', color: '#8a5a12', fontWeight: 700, fontSize: 14, padding: '6px 14px', borderRadius: 999 }}>🙈 Hidden from website</span></div>}
+                      </div>
+                      <div className="pc-body" style={{ padding: 18, flex: 1, display: 'flex', flexDirection: 'column' }}>
+                        <h3 className="pc-title" onClick={() => setSel(p.id)} style={{ margin: 0, fontSize: 17, lineHeight: 1.35, color: '#1f1f1f', cursor: 'pointer' }}>{p.cardTitle || p.title}{(() => { const k = SK[stayKind(p)]; return <span style={{ display: 'inline-block', marginLeft: '0.45em', padding: '0.12em 0.6em', fontSize: '0.72em', fontWeight: 600, lineHeight: 1.5, color: k.color, background: k.soft, border: `1px solid ${k.color}33`, borderRadius: 999, whiteSpace: 'nowrap', verticalAlign: '0.12em' }}>{k.icon}{k.icon && k.one ? ' ' : ''}{k.one}</span> })()}</h3>
+                        <div style={{ color: '#6b5e4b', fontSize: 14, marginTop: 6 }}>📍 {p.cardLocation || p.location || 'No location'}</div>
+                        <div className="pc-meta" style={{ display: 'flex', gap: 14, fontSize: 14, color: '#444', marginTop: 10 }}>
+                          <span>🛏️ {p.bedrooms} Bedrooms</span><span>🛁 {p.bathrooms} Baths</span>
+                        </div>
+                        <div style={{ fontSize: 14, marginTop: 8, color: maxGuestsOf(p.guests) ? '#444' : '#b91c1c' }}>👥 {maxGuestsOf(p.guests) ? `Up to ${maxGuestsOf(p.guests)} guests` : 'Max guests not set'}</div>
+                        <PlatformBadges property={p} title={p.cardTitle || p.title} style={{ marginTop: 10 }} />
+                        <div className="pc-dates" style={{ fontSize: 13, marginTop: 10, color: upcomingBooked ? '#a3352a' : '#1f5f35' }}>📅 {upcomingBooked ? `${upcomingBooked} upcoming dates booked` : 'All upcoming dates available'}</div>
+                        <div style={{ flex: 1 }} />
+                        <div className="pc-row" style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+                          <button className="ab ab-primary" style={{ flex: 1 }} onClick={() => setSel(p.id)}><Icon d={IC.edit} />Edit property</button>
+                          <button className="ab pc-save" disabled={!dirty || saving} onClick={() => save()} title={dirty ? 'Save all changes' : 'No unsaved changes'}><Icon d={IC.save} />{saving ? 'Saving…' : 'Save'}</button>
+                        </div>
+                        <button className="ab pc-move" style={{ marginTop: 10, width: '100%', justifyContent: 'center' }} title={stayKind(p) === 'hotel' ? 'Move to the Farmhouses section on the website' : 'Move to the Airbnb section on the website'}
+                          onClick={() => setProp({ ...p, propertyType: stayKind(p) === 'hotel' ? 'Farmhouse' : 'Hotel' })}>
+                          {stayKind(p) === 'hotel' ? `${SK.farm.icon} Move to ${SK.farm.label}` : `${SK.hotel.icon} Move to ${SK.hotel.label}`}
+                        </button>
+                        <div className="ab-bar">
+                          <button className={'ab ab-ghost' + (p.hidden ? ' ab-on' : '')} onClick={() => toggleHide(p.id)} title={p.hidden ? 'Show this property on the website' : 'Hide from the website without deleting'}>
+                            <Icon d={p.hidden ? IC.eye : IC.eyeOff} />{p.hidden ? 'Unhide' : 'Hide'}
+                          </button>
+                          <a className="ab ab-ghost" href={`/property/${p.id}`} target="_blank" title="Open the property page in a new tab"><Icon d={IC.ext} />View</a>
+                          <span className="ab-sep" />
+                          <button className="ab ab-ghost ab-icon" disabled={idx === 0} onClick={() => moveProp(p.id, -1)} title="Move up" aria-label="Move up"><Icon d={IC.up} /></button>
+                          <button className="ab ab-ghost ab-icon" disabled={idx === c.properties.length - 1} onClick={() => moveProp(p.id, 1)} title="Move down" aria-label="Move down"><Icon d={IC.down} /></button>
+                          <button className="ab ab-ghost ab-icon ab-danger" onClick={() => delProp(p.id)} title="Delete (moves to Recovery)" aria-label="Delete"><Icon d={IC.trash} /></button>
+                        </div>
+                      </div>
+                    </div>
+                  )
+              }
+              return (['farm', 'hotel'] as const).filter(k => kindFilter === 'all' || kindFilter === k).map(k => {
+                const K = SK[k]
+                const all = c.properties.map((p, idx) => ({ p, idx })).filter(x => stayKind(x.p) === k)
+                if (!all.length) return null
+                const list = all.filter(x => fitsGuests(x.p))
+                return (
+                  <section key={k} style={{ marginTop: 18 }}>
+                    <div style={{ display: 'flex', gap: 14, alignItems: 'center', padding: '14px 18px', background: K.soft, borderLeft: `5px solid ${K.color}`, borderRadius: 14 }}>
+                      <span style={{ fontSize: 28 }} aria-hidden="true">{K.icon}</span>
+                      <div>
+                        <h2 style={{ margin: 0, font: "700 1.4rem 'Playfair Display', serif", color: '#111' }}>{K.label} <small style={{ font: '600 13px sans-serif', color: K.color, marginLeft: 8 }}>{list.length}{g ? ` of ${all.length}` : ''} properties</small></h2>
+                        <p style={{ margin: '4px 0 0', color: '#4b5563', fontSize: 14 }}>{K.points}</p>
+                      </div>
+                    </div>
+                    {list.length
+                      ? <HRow>{list.map(x => card(x.p, x.idx))}</HRow>
+                      : <p style={{ background: 'white', border: '1px dashed #d9cdb8', borderRadius: 12, padding: 20, textAlign: 'center', color: '#6b5e4b', marginTop: 10 }}>No {K.label} property takes {guestLabel(guestFilter).toLowerCase()}.</p>}
+                  </section>
+                )
+              })
+            })()}
+          </div>
+        )}
+
+        {tab === 'properties' && prop && (
+          <div>
+            <div className="ed-head">
+              <button className="ab ab-back" onClick={() => setSel(null)}><Icon d={IC.back} />All properties</button>
+              <div className="ed-title">
+                <h1>{prop.cardTitle || prop.title}</h1>
+                {prop.hidden && <span className="ed-badge">Hidden from website</span>}
+              </div>
+              <div className="ed-actions">
+                <button className="ab" title="Undo last change (Ctrl/Cmd + Z)" disabled={!history.current.length} onClick={undo}><Icon d={IC.undo} />Undo</button>
+                <button className="ab" title="Undo all changes since the last Save" disabled={!dirty} onClick={discardAll}><Icon d={IC.undoAll} />Undo all</button>
+                <a className="ab" href={`/property/${prop.id}`} target="_blank" title="Open the property page in a new tab"><Icon d={IC.ext} />View</a>
+                <button className={'ab' + (prop.hidden ? ' ab-on' : '')} onClick={() => toggleHide(prop.id)} title={prop.hidden ? 'Show this property on the website' : 'Hide from the website without deleting'}><Icon d={prop.hidden ? IC.eye : IC.eyeOff} />{prop.hidden ? 'Unhide' : 'Hide'}</button>
+                <button className="ab ab-del" onClick={() => delProp(prop.id)} title="Delete (moves to Recovery)"><Icon d={IC.trash} />Delete</button>
+                <button className="ab ab-primary" disabled={!dirty || saving} onClick={() => save()}><Icon d={IC.save} />{saving ? 'Saving…' : dirty ? 'Save changes' : 'Saved'}</button>
+              </div>
+            </div>
+            {dirty && (
+              <div className="ed-float" role="region" aria-label="Unsaved changes">
+                <span className="ed-float-t"><span className="adm-dot" />Unsaved changes</span>
+                <button className="ab" title="Undo last change (Ctrl/Cmd + Z)" disabled={!history.current.length} onClick={undo}><Icon d={IC.undo} />Undo</button>
+                <button className="ab" title="Undo all changes since the last Save" onClick={discardAll}><Icon d={IC.undoAll} />Undo all</button>
+                <button className="ab ab-primary" disabled={saving} onClick={() => save()}><Icon d={IC.save} />{saving ? 'Saving…' : 'Save changes'}</button>
+              </div>
+            )}
+            <PropertyEditor key={prop.id} p={prop} set={setProp} stayTypes={c.stayTypes} onCopyAll={v => update(c => ({ ...c, properties: c.properties.map(x => ({ ...x, listings: v.map(l => ({ ...l })) })) }))} />
+            {dirty && <div style={{ height: 90 }} aria-hidden="true" />}{/* room so the floating bar never covers the last fields */}
+          </div>
+        )}
+
+        {tab === 'hero' && (
+          <div>
+            <div style={S.card}>
+              <Field label="Hero title" value={c.hero.title} onChange={v => update(c => ({ ...c, hero: { ...c.hero, title: v } }))} />
+              <Field label="Button text" value={c.hero.buttonText} onChange={v => update(c => ({ ...c, hero: { ...c.hero, buttonText: v } }))} />
+              <Field label="Button link" value={c.hero.buttonLink} onChange={v => update(c => ({ ...c, hero: { ...c.hero, buttonLink: v } }))} inputProps={{ maxLength: 500, 'aria-invalid': !okButtonLink(c.hero.buttonLink) }} />
+              {okButtonLink(c.hero.buttonLink)
+                ? <p style={{ color: '#6b5e4b', fontSize: 13, margin: '4px 0 0' }}>A page on this website (starts with /, for example /Gallery) or a full link starting with https://</p>
+                : <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>{c.hero.buttonLink.trim() ? 'This link must start with / (for example /Gallery) or with https://' : 'Enter a link, for example /Gallery'} — changes cannot be saved until this is fixed.</p>}
+            </div>
+            <div style={S.card}>
+              <h3 style={{ marginTop: 0 }}>Small texts on the website</h3>
+              <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 10px' }}>Leave a box empty to use the text shown in grey.</p>
+              {([
+                ['scrollText', 'Homepage: text above the scroll line'],
+                ['galleryTitle', 'Gallery page: big heading'],
+                ['tagline', 'Gallery page + footer: line under the heading'],
+                ['taglineNote', 'Gallery page + footer: note in brackets'],
+              ] as const).map(([k, label]) => (
+                <Field key={k} label={label} value={c.hero[k] ?? ''} onChange={v => update(c => ({ ...c, hero: { ...c.hero, [k]: v } }))} inputProps={{ placeholder: TEXT_DEFAULTS[k], maxLength: 120 }} />
+              ))}
+            </div>
+            {c.hero.slides.length === 0 && <p role="status" style={{ background: '#fbe7c6', color: '#8a5a12', borderRadius: 12, padding: '10px 14px', fontSize: 13, margin: '0 0 16px' }}>No slides — the homepage hero has no photo. Add at least one below.</p>}
+            {c.hero.slides.map((s, i) => {
+              const setS = (ns: Slide) => update(c => ({ ...c, hero: { ...c.hero, slides: c.hero.slides.map((x, k) => k === i ? ns : x) } }))
+              return (
+                <div key={i} style={S.card}>
+                  <strong>Slide {i + 1}</strong>
+                  <SingleMedia label="Image" value={s.image} onChange={v => setS({ ...s, image: v })} />
+                  <Field label="Alt text (SEO)" value={s.alt} onChange={v => setS({ ...s, alt: v })} />
+                  <button style={{ ...S.danger, marginTop: 10 }} onClick={() => {
+                    if (c.hero.slides.length === 1 && !confirm('This is the last slide. Without it the homepage hero will have no photo.\n\nRemove it anyway?')) return
+                    update(c => ({ ...c, hero: { ...c.hero, slides: c.hero.slides.filter((_, k) => k !== i) } }))
+                  }}>Remove slide</button>
+                </div>
+              )
+            })}
+            <UploadButton label="+ Add slides (upload images)" multiple onUrls={u => update(c => ({ ...c, hero: { ...c.hero, slides: [...c.hero.slides, ...u.map(image => ({ image, alt: '' }))] } }))} />
+          </div>
+        )}
+
+        {tab === 'reviews' && (
+          <div>
+            <div style={S.card}><Field label="Section title" value={c.reviews.title} onChange={v => update(c => ({ ...c, reviews: { ...c.reviews, title: v } }))} /></div>
+            {c.reviews.items.map((r, i) => {
+              const setR = (nr: Review) => update(c => ({ ...c, reviews: { ...c.reviews, items: c.reviews.items.map((x, k) => k === i ? nr : x) } }))
+              return (
+                <div key={r.id} style={S.card}>
+                  <strong>Review {i + 1}</strong>
+                  <Field label="Reviewer name" value={r.reviewer} onChange={v => setR({ ...r, reviewer: v })} />
+                  <Field label="Source (Google, Airbnb…)" value={r.source} onChange={v => setR({ ...r, source: v })} />
+                  <RatingField value={r.rating} onChange={v => setR({ ...r, rating: v })} />
+                  <Field label="Review text" area value={r.reviewText} onChange={v => setR({ ...r, reviewText: v })} />
+                  <SingleMedia label="Source logo" value={r.image} onChange={v => setR({ ...r, image: v })} />
+                  <ImageList label="Guest photos" images={r.photos} onChange={v => setR({ ...r, photos: v })} />
+                  <button style={{ ...S.danger, marginTop: 10 }} onClick={() => update(c => ({ ...c, reviews: { ...c.reviews, items: c.reviews.items.filter((_, k) => k !== i) } }))}>Remove review</button>
+                </div>
+              )
+            })}
+            <button style={S.primary} onClick={() => update(c => ({ ...c, reviews: { ...c.reviews, items: [...c.reviews.items, { id: Math.max(0, ...c.reviews.items.map(x => x.id)) + 1, source: 'Google', reviewer: '', reviewText: '', image: '', rating: 5, photos: [] }] } }))}>+ Add review</button>
+          </div>
+        )}
+
+        {tab === 'overview' && <DashboardPanel onGo={t => { setSel(null); setTab(t) }} onOpenProperty={id => { setTab('properties'); setSel(id); window.scrollTo({ top: 0 }) }} unsaved={dirty} stayTypes={c.stayTypes} onDiscard={() => refreshAdmin(true)} />}
+        {tab === 'enquiries' && <EnquiriesPanel />}
+        {tab === 'users' && <UsersPanel />}
+
+        {tab === 'recovery' && (
+          <div>
+            <h1 style={{ margin: 0, fontSize: 26, color: G }}>Recovery</h1>
+            <p style={{ margin: '4px 0 20px', color: '#6b5e4b', fontSize: 14 }}>Deleted properties stay here. Restore them back to the website, or delete them permanently.</p>
+            {(c.trash ?? []).length === 0 && <div style={{ ...S.card, textAlign: 'center', color: '#6b5e4b', padding: 40 }}>Nothing here. Deleted properties will appear in this section.</div>}
+            <div style={{ display: 'grid', gap: 20, gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
+              {(c.trash ?? []).map(p => {
+                const img = p.coverImage || p.images[0]
+                return (
+                  <div key={p.id} style={{ background: 'white', borderRadius: 16, overflow: 'hidden', border: '1px solid #ece4d6', boxShadow: '0 4px 14px rgba(60,45,20,0.07)' }}>
+                    <div style={{ height: 160, background: '#eee6d8', filter: 'grayscale(0.6)' }}>{img && <img src={img} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}</div>
+                    <div style={{ padding: 18 }}>
+                      <h3 style={{ margin: 0, fontSize: 16 }}>{p.cardTitle || p.title}</h3>
+                      <div style={{ color: '#6b5e4b', fontSize: 13, marginTop: 6 }}>Deleted {p.deletedAt ? new Date(p.deletedAt).toLocaleString() : ''}</div>
+                      <button style={{ ...S.primary, width: '100%', marginTop: 14 }} onClick={() => restoreProp(p.id)}>↩ Restore property</button>
+                      <button style={{ ...S.danger, width: '100%', marginTop: 8, padding: '9px 12px', fontSize: 13 }} onClick={() => purgeProp(p.id)}>Delete permanently</button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+            {(c.trash ?? []).length > 0 && <p style={{ fontSize: 13, color: '#8a5a12', marginTop: 16 }}>Remember to click <b>Save changes</b> after restoring or deleting.</p>}
+          </div>
+        )}
+
+        {tab === 'contact' && (() => {
+          const ct: ContactSettings = c.contact
+          const setCt = (n: Partial<ContactSettings>) => update(c => ({ ...c, contact: { ...c.contact, ...n } }))
+          return (
+            <div>
+              <div style={S.card}>
+                <h3 style={{ marginTop: 0 }}>Enquiry form on every property page</h3>
+                <Field label="Form title" value={ct.formTitle} onChange={v => setCt({ formTitle: v })} />
+                <Field label="Form subtitle" value={ct.formSubtitle} onChange={v => setCt({ formSubtitle: v })} />
+                <Field label="Submit button text" value={ct.buttonText} onChange={v => setCt({ buttonText: v })} />
+              </div>
+              <div style={S.card}>
+                <h3 style={{ marginTop: 0 }}>Footer & contact details</h3>
+                <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 10px' }}>Leave a box empty to use the value shown in grey.</p>
+                <Field label="Brand name in footer" value={ct.footerBrand ?? ''} onChange={v => setCt({ footerBrand: v })} inputProps={{ placeholder: SITE_DEFAULTS.footerBrand, maxLength: 80 }} />
+                <Field label="Email (footer + contact page)" value={ct.email ?? ''} onChange={v => setCt({ email: v })} inputProps={{ placeholder: SITE_DEFAULTS.email, type: 'email', maxLength: 120 }} />
+                {!!ct.email?.trim() && !/^\S+@\S+\.\S+$/.test(ct.email.trim()) && <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '-6px 0 8px' }}>Enter a valid email address</p>}
+                <Field label="Instagram link" value={ct.instagram ?? ''} onChange={v => setCt({ instagram: v })} inputProps={{ placeholder: SITE_DEFAULTS.instagram, maxLength: 300 }} />
+                {!!ct.instagram?.trim() && !/^https:\/\/\S+$/.test(ct.instagram.trim()) && <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '-6px 0 8px' }}>Instagram link must start with https://</p>}
+                <Field label="Copyright line (bottom of footer)" value={ct.copyright ?? ''} onChange={v => setCt({ copyright: v })} inputProps={{ placeholder: SITE_DEFAULTS.copyright, maxLength: 200 }} />
+              </div>
+              <div style={S.card}>
+                <h3 style={{ marginTop: 0 }}>After the message is sent</h3>
+                <Field label="Success title" value={ct.successTitle} onChange={v => setCt({ successTitle: v })} />
+                <Field label="Success message" area value={ct.successMessage} onChange={v => setCt({ successMessage: v })} />
+                <div style={S.label}>Phone / WhatsApp numbers</div>
+                {ct.phones.map((ph, i) => (
+                  <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                    <input style={{ ...S.input, flex: 1, minWidth: 160 }} aria-label={`Phone ${i + 1}: number shown to guests`} maxLength={30} placeholder="Shown number e.g. +91 92112 55393" value={ph.number} onChange={e => setCt({ phones: ct.phones.map((x, k) => k === i ? { ...x, number: e.target.value } : x) })} />
+                    <input style={{ ...S.input, flex: 1, minWidth: 160 }} aria-label={`Phone ${i + 1}: WhatsApp number, digits with country code`} inputMode="numeric" placeholder="WhatsApp e.g. 919211255393" value={ph.whatsapp} onChange={e => setCt({ phones: ct.phones.map((x, k) => k === i ? { ...x, whatsapp: e.target.value.replace(/\D/g, '').slice(0, 15) } : x) })} />
+                    <button style={S.danger} aria-label={`Remove phone ${i + 1}`} onClick={() => setCt({ phones: ct.phones.filter((_, k) => k !== i) })}>✕</button>
+                    {!ph.whatsapp && <p style={{ flexBasis: '100%', color: '#92400e', fontSize: 13, margin: 0 }}>No WhatsApp number — the WhatsApp button will be hidden for this number. Add it with the country code (e.g. 919211255393) to show the button.</p>}
+                  </div>
+                ))}
+                <button style={S.btn} onClick={() => setCt({ phones: [...ct.phones, { number: '', whatsapp: '' }] })}>+ Add number</button>
+              </div>
+            </div>
+          )
+        })()}
+
+        {tab === 'trusted' && (
+          <div>
+            <div style={S.card}><Field label="Section title" value={c.trustedBy.title} onChange={v => update(c => ({ ...c, trustedBy: { ...c.trustedBy, title: v } }))} /></div>
+            {c.trustedBy.reels.map((r, i) => {
+              const setR = (nr: Reel) => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: c.trustedBy.reels.map((x, k) => k === i ? nr : x) } }))
+              return (
+                <div key={r.id} style={S.card}>
+                  <strong>Video {i + 1}</strong>
+                  <SingleMedia video label="Video" value={r.videoUrl} onChange={v => setR({ ...r, videoUrl: v })} />
+                  <Field label="Title" value={r.title} onChange={v => setR({ ...r, title: v })} />
+                  <Field label="Subtitle" value={r.subtitle} onChange={v => setR({ ...r, subtitle: v })} />
+                  <button style={{ ...S.danger, marginTop: 10 }} onClick={() => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: c.trustedBy.reels.filter((_, k) => k !== i) } }))}>Remove video</button>
+                </div>
+              )
+            })}
+            <UploadButton label="+ Add videos (upload)" accept="video/*" multiple onUrls={u => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: [...c.trustedBy.reels, ...u.map((videoUrl, k) => ({ id: Date.now() + k, title: 'Guest reel', subtitle: 'Guest moment', videoUrl }))] } }))} />
+          </div>
+        )}
+      </main>
+    </div>
+  )
+}
