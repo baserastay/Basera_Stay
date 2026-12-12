@@ -196,8 +196,9 @@ html {
     padding-left: 0 !important;
   }
   nav .nav-inner .nav-logo img {
-    width: 80px !important;
+    width: 62px !important;
     height: auto !important;
+    margin-top: 0 !important;
   }
 
   /* Hamburger white on transparent/dark background */

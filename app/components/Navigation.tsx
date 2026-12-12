@@ -84,7 +84,7 @@ const Navigation = ({}: NavigationProps) => {
                 src="/unnamed-removebg-preview.png"
                 alt="Aravali Farm Logo"
                 style={{
-                  width: '120px',
+                  width: '110px',
                   height: 'auto',
                   objectFit: 'contain',
                 }}
@@ -100,12 +100,14 @@ const Navigation = ({}: NavigationProps) => {
           }}>
             <Link href="/" style={{ display: 'flex', alignItems: 'center' }}>
               <img
-                src="/Images/Basera_logo.png"
-                alt="Basera Logo"
+                src="/Images/basera-stays-logo-white-v2.png"
+                alt="Basera Stay's — Farm | Villa | Airbnb"
                 style={{
-                  width: '130px',
+                  width: '110px',
                   height: 'auto',
                   objectFit: 'contain',
+                  marginTop: '22px',
+                  filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.35))',
                   transition: 'transform 0.3s ease',
                 }}
                 onMouseEnter={(e) => (e.currentTarget.style.transform = 'scale(1.1)')}

@@ -22,6 +22,9 @@ const Footer = () => {
             padding: 2rem 1rem !important;
             text-align: center !important;
           }
+          .footer-logo img {
+            margin: 0 auto;
+          }
           .footer-links,
           .footer-actions {
             align-items: center !important;
@@ -52,16 +55,14 @@ const Footer = () => {
         >
           {/* Brand */}
  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-  <h2
-    style={{
-      fontSize: '2.35rem',
-      fontWeight: '700',
-      color: '#111',
-      margin: 0,
-      fontFamily: "'Playfair Display', serif",
-    }}
-  >
-    {site.footerBrand}
+  <h2 className="footer-logo" style={{ margin: 0 }}>
+    <Link href="/" style={{ display: 'inline-block' }}>
+      <img
+        src="/Images/basera-stays-logo-dark.png"
+        alt={site.footerBrand || "Basera Stay's"}
+        style={{ width: '110px', height: 'auto', display: 'block' }}
+      />
+    </Link>
   </h2>
 
   <p

@@ -42,6 +42,16 @@ export function stayNights(checkIn: string, checkOut: string): string[] {
   return out
 }
 
+/** Booked nights as a Set of YYYY-MM-DD; tolerates "2026-12-01T00:00:00Z", spaces, duplicates, junk */
+export function bookedSet(dates?: unknown): Set<string> {
+  const out = new Set<string>()
+  if (Array.isArray(dates)) for (const d of dates) {
+    const k = String(d ?? '').trim().slice(0, 10)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k)) out.add(k)
+  }
+  return out
+}
+
 /** Max guests a property takes, read from its "12-25 Guests" text (largest number). null = unknown */
 export function capacityOf(guests?: string): number | null {
   const nums = (guests ?? '').match(/\d+/g)?.map(Number) ?? []
@@ -59,7 +69,7 @@ const showPlaceholder = (img: HTMLImageElement) => {
   img.style.objectFit = 'contain'
 }
 
-export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: string; checkOut: string; guestsMin?: number } | null; ids?: string[] }) {
+export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: string; checkOut: string; guestsMin?: number; guests?: string } | null; ids?: string[] }) {
   const router = useRouter()
   const content = useContent()
   const nights = stay ? stayNights(stay.checkIn, stay.checkOut) : []
@@ -67,17 +77,17 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
   const properties = (Array.isArray(content?.properties) ? content.properties : [])
     .filter(p => !ids || ids.includes(p.id))
     .map(p => {
-      const booked = new Set(p.bookedDates ?? [])
+      const booked = bookedSet(p.bookedDates)
       const clash = nights.filter(n => booked.has(n))
       const cap = capacityOf(p.guests)
       const tooSmall = !!stay?.guestsMin && cap !== null && stay.guestsMin > cap
       return { tooSmall, cap, id: p.id, title: p.cardTitle || p.title, location: p.cardLocation || p.location, price: p.cardPrice || p.price, bedrooms: p.bedrooms, bathrooms: p.bathrooms, image: p.coverImage || p.images?.[0] || NO_PHOTO, noPhoto: !(p.coverImage || p.images?.[0]), raw: p, unavailable: (nights.length > 0 && clash.length > 0) || tooSmall, clash }
     })
-    // guest-count filter: a property that cannot take the group is not listed at all
-    .filter(p => !p.tooSmall)
     // when searching, show available farmhouses first
     .sort((a, b) => Number(a.unavailable) - Number(b.unavailable))
   const fmt = (k: string) => new Date(k + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+  // "11-15" → "11–15 guests", "70+" → "70+ guests"
+  const groupText = stay?.guests ? `${stay.guests.replace('-', '–')} guest${stay.guests === '1' ? '' : 's'}` : `${stay?.guestsMin ?? ''} guests`
 
   const contact = usePrimaryContact()
 
@@ -101,7 +111,11 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
   }
 
   const handleCheckAvailability = (propertyId: string) => {
-    router.push(`/property/${propertyId}`)
+    // carry the searched dates / group size so the property's enquiry form is pre-filled
+    const q = new URLSearchParams()
+    if (stay?.checkIn && stay.checkOut) { q.set('checkIn', stay.checkIn); q.set('checkOut', stay.checkOut) }
+    if (stay?.guests) q.set('guests', stay.guests)
+    router.push(`/property/${propertyId}${q.size ? `?${q}` : ''}`)
   }
 
   return (
@@ -191,9 +205,12 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
               )}
               {property.unavailable && (
                 <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, color: 'white', textAlign: 'center', padding: 16, fontFamily: 'sans-serif', zIndex: 2 }}>
-                  <span style={{ background: 'rgba(185,28,28,0.95)', padding: '7px 16px', borderRadius: 999, fontWeight: 700, fontSize: '0.95rem', letterSpacing: '0.02em' }}>{property.clash.length ? 'Not available for these dates' : 'Not suitable for your group'}</span>
-                  {property.clash.length > 0 && <span style={{ fontSize: '0.8rem', opacity: 0.9 }}>Booked: {property.clash.slice(0, 4).map(fmt).join(', ')}{property.clash.length > 4 ? ` +${property.clash.length - 4} more` : ''}</span>}
-                  {property.tooSmall && <span style={{ fontSize: '0.8rem', opacity: 0.9 }}>Fits up to {property.cap} guests</span>}
+                  <span style={{ background: 'rgba(185,28,28,0.95)', padding: '7px 16px', borderRadius: 999, fontWeight: 700, fontSize: '0.95rem', letterSpacing: '0.02em' }}>{property.tooSmall ? `Not available for ${groupText}` : 'Not available for these dates'}</span>
+                  {!property.tooSmall && property.clash.length > 0 && <span style={{ fontSize: '0.8rem', opacity: 0.9 }}>Booked: {property.clash.slice(0, 4).map(fmt).join(', ')}{property.clash.length > 4 ? ` +${property.clash.length - 4} more` : ''}</span>}
+                  {property.tooSmall && <>
+                    <span style={{ fontSize: '0.85rem', lineHeight: 1.45, maxWidth: 280 }}>This property does not accept bookings for {groupText}. Please connect with us for a better deal!</span>
+                    <a href={`tel:${contact.tel}`} onClick={e => e.stopPropagation()} style={{ marginTop: 4, background: '#15803d', color: 'white', padding: '7px 18px', borderRadius: 999, fontWeight: 700, fontSize: '0.9rem', textDecoration: 'none' }}>📞 Call us</a>
+                  </>}
                 </div>
               )}
               <div 
@@ -282,6 +299,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
             <button className="pg-cta" 
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (property.tooSmall) { window.location.href = `tel:${contact.tel}`; return }
                   handleCheckAvailability(property.id);
                 }}
                 style={{
@@ -306,7 +324,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
                 e.currentTarget.style.color = '#111111';
                 }}
               >
-                {property.unavailable ? 'Not Available · See other dates' : 'Check Availability'}
+                {property.tooSmall ? '📞 Call us for a better deal' : property.unavailable ? 'Not Available · See other dates' : 'Check Availability'}
               </button>
             </div>
           </div>

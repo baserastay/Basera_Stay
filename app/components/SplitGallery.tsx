@@ -3,11 +3,11 @@
 // Gallery listing split into Farmhouses and Hotels (by the admin "Property type").
 // Hotel = propertyType "Hotel"; everything else counts as Farmhouse.
 import { useState, useEffect } from 'react'
-import PropertyGallery, { capacityOf } from '@/app/components/PropertyGallery'
+import PropertyGallery from '@/app/components/PropertyGallery'
 import { useContent } from '@/lib/useContent'
 import { stayKind, stayTypesOf } from '@/lib/propertyTypes'
 
-type Stay = { checkIn: string; checkOut: string; guestsMin?: number } | null
+type Stay = { checkIn: string; checkOut: string; guestsMin?: number; guests?: string } | null
 export type View = 'all' | 'farm' | 'hotel'
 
 /** `view` / `onViewChange` let the page control the tab (Gallery's "Property Type" search field); without them the tabs manage themselves */
@@ -25,11 +25,10 @@ export default function SplitGallery({ stay, view: viewProp, onViewChange }: { s
   const props = content?.properties ?? []
   const KINDS = stayTypesOf(content?.stayTypes)
   const isHotel = (p: any) => stayKind(p) === 'hotel'
-  // guest-count filter: only properties that can take the searched group size are counted and listed
-  const fits = (p: any) => { const cap = capacityOf(p.guests); return !stay?.guestsMin || cap === null || stay.guestsMin <= cap }
   const groups = {
-    farm: props.filter(p => !isHotel(p) && fits(p)).map(p => p.id),
-    hotel: props.filter(p => isHotel(p) && fits(p)).map(p => p.id),
+    // every property stays listed; ones too small for the group are greyed out with a "Call us" note
+    farm: props.filter(p => !isHotel(p)).map(p => p.id),
+    hotel: props.filter(p => isHotel(p)).map(p => p.id),
   }
 
   // Only one kind on the site → plain listing, exactly like before

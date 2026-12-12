@@ -1378,7 +1378,7 @@ export default function ContactPage() {
                     <option value="">Select guests</option>
                     {guestOptionsFor(maxGuests).map(g => <option key={g} value={g}>{guestLabel(g)}</option>)}
                   </select>
-                  {maxGuests && !errors.numberOfGuests && <div style={{ color: '#6b7280', fontSize: '0.8rem', marginTop: '0.4rem' }}>Maximum {maxGuests} guests allowed at this property</div>}
+                  {maxGuests && !errors.numberOfGuests && <div style={{ color: '#6b7280', fontSize: '0.8rem', marginTop: '0.4rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', textTransform: 'none', letterSpacing: 'normal', fontWeight: 400 }}>Maximum {maxGuests} guests allowed at this property</div>}
                   {errors.numberOfGuests && (
                     <div id="contact-numberOfGuests-error" role="alert" style={{ color: '#dc2626', fontSize: '0.875rem', marginTop: '0.5rem' }}>{errors.numberOfGuests}</div>
                   )}

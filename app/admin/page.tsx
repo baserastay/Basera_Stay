@@ -863,7 +863,7 @@ export default function AdminPage() {
     <a href="/admin" title="Refresh admin" onClick={e => { if (onClick) { e.preventDefault(); onClick() } }} style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: light ? 'white' : G }}>
       {/* same logo as the website header (white + gold, so it sits on the brand green) */}
       <span style={{ display: 'flex', alignItems: 'center', background: light ? 'transparent' : G, borderRadius: 12, padding: light ? 0 : '8px 14px' }}>
-        <img src="/Images/Basera_logo.png" alt="Basera" style={{ height: light ? 44 : 56, width: 'auto', display: 'block' }} />
+        <img src="/Images/basera-stays-logo-white-v2.png" alt="Basera Stay's" style={{ height: light ? 54 : 64, width: 'auto', display: 'block' }} />
       </span>
       <span className="adm-brand" style={{ lineHeight: 1.1, borderLeft: `1px solid ${light ? 'rgba(255,255,255,0.35)' : '#d9cdb8'}`, paddingLeft: 10 }}>
         <span style={{ display: 'block', fontSize: 11, opacity: 0.85, letterSpacing: '0.18em', textTransform: 'uppercase', fontWeight: 600, color: light ? '#d6b26a' : G }}>Admin<br />Portal</span>

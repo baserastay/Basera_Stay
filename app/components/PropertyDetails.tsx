@@ -11,8 +11,8 @@ import { useDialog } from '@/app/components/useDialog'
 import { PlatformBadges } from '@/lib/platforms'
 import { kindLabel, stayKind, stayTypesOf } from '@/lib/propertyTypes'
 import { saveEnquiry, sendEnquiryEmail, validPhone, todayKey } from '@/lib/saveEnquiry'
-import { stayNights, NO_PHOTO } from '@/app/components/PropertyGallery'
-import { guestLabel, guestOptionsFor, guestLimitError, maxGuestsOf } from '@/lib/guestOptions'
+import { bookedSet, stayNights, NO_PHOTO } from '@/app/components/PropertyGallery'
+import { GUEST_OPTIONS, guestLabel, guestLimitError, maxGuestsOf } from '@/lib/guestOptions'
 
 interface PropertyDetailsProps {
   propertyId: string
@@ -452,9 +452,30 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
   // Same rule as the Gallery search: nights from check-in up to (not including) check-out.
   // Booked nights only warn — this is an enquiry, the guest may still send it.
   const bookedClash = property && inquiryForm.checkInDate && inquiryForm.checkOutDate > inquiryForm.checkInDate
-    ? stayNights(inquiryForm.checkInDate, inquiryForm.checkOutDate).filter(n => property.bookedDates.includes(n))
+    ? stayNights(inquiryForm.checkInDate, inquiryForm.checkOutDate).filter(n => bookedSet(property.bookedDates).has(n))
     : []
   const fmtDay = (k: string) => new Date(k + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+
+  // Arriving from a Gallery search (?checkIn=&checkOut=&guests=): pre-fill the enquiry.
+  // Anything stale or invalid (past dates, check-out not after check-in, a group above this
+  // property's limit) is dropped instead of pre-filled.
+  const prefilled = useRef(false)
+  useEffect(() => {
+    if (prefilled.current || !loaded) return
+    prefilled.current = true
+    const q = new URLSearchParams(window.location.search)
+    const DATE = /^\d{4}-\d{2}-\d{2}$/
+    const ci = q.get('checkIn') ?? '', co = q.get('checkOut') ?? '', g = q.get('guests') ?? ''
+    const datesOk = DATE.test(ci) && DATE.test(co) && ci >= today && co > ci
+    // a group above the limit is kept too: the "does not accept bookings" note + Call us then shows
+    const guestsOk = (GUEST_OPTIONS as readonly string[]).includes(g)
+    if (!datesOk && !guestsOk) return
+    setInquiryForm(prev => ({
+      ...prev,
+      ...(datesOk ? { checkInDate: ci, checkOutDate: co } : {}),
+      ...(guestsOk ? { numberOfGuests: g } : {}),
+    }))
+  }, [loaded, today])
 
   // Set the selected property title when component loads or property changes
   useEffect(() => {
@@ -1667,10 +1688,17 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   }}
                 >
                   <option value="">Select guests</option>
-                  {guestOptionsFor(maxGuests).map(g => <option key={g} value={g}>{guestLabel(g)}</option>)}
+                  {GUEST_OPTIONS.map(g => <option key={g} value={g}>{guestLabel(g)}</option>)}
                 </select>
-                <small style={{ display: 'block', marginTop: 4, color: '#6b7280', fontSize: '0.8rem' }}>{maxGuests ? `Maximum ${maxGuests} guests allowed at this property` : null}</small>
-                {fieldErrors.numberOfGuests && (
+                <small style={{ display: 'block', marginTop: 4, color: '#6b7280', fontSize: '0.8rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', textTransform: 'none', letterSpacing: 'normal', fontWeight: 400 }}>{maxGuests ? `Maximum ${maxGuests} guests allowed at this property` : null}</small>
+                {guestLimitError(inquiryForm.numberOfGuests, maxGuests) ? (
+                  // same note as the greyed-out card in the Gallery search
+                  <div id="enquiry-numberOfGuests-error" role="alert" style={{ marginTop: 8, background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 10, padding: '12px 14px', fontFamily: 'sans-serif' }}>
+                    <div style={{ display: 'inline-block', background: '#b91c1c', color: 'white', padding: '4px 12px', borderRadius: 999, fontWeight: 700, fontSize: '0.85rem', marginBottom: 6 }}>Not available for {inquiryForm.numberOfGuests.replace('-', '–')} guests</div>
+                    <p style={{ margin: '0 0 10px', color: '#7f1d1d', fontSize: '0.88rem', lineHeight: 1.45 }}>This property does not accept bookings for {inquiryForm.numberOfGuests.replace('-', '–')} guests. Please connect with us for a better deal!</p>
+                    <a href={`tel:${contact.tel}`} style={{ display: 'inline-block', background: '#15803d', color: 'white', padding: '8px 18px', borderRadius: 999, fontWeight: 700, fontSize: '0.9rem', textDecoration: 'none' }}>📞 Call us</a>
+                  </div>
+                ) : fieldErrors.numberOfGuests && (
                   <div id="enquiry-numberOfGuests-error" role="alert" style={errorText}>{fieldErrors.numberOfGuests}</div>
                 )}
               </div>

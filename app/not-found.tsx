@@ -7,7 +7,7 @@ export default function NotFound() {
     <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f5f1eb', padding: 24, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif', textTransform: 'none' }}>
       <div style={{ textAlign: 'center', maxWidth: 460 }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/Images/Basera_logo.png" alt="Basera" style={{ width: 170, height: 'auto', marginBottom: 24, background: '#1f3d2b', padding: '12px 18px', borderRadius: 12, boxSizing: 'border-box' }} />
+        <img src="/Images/basera-stays-logo-white-v2.png" alt="Basera Stay's" style={{ width: 150, height: 'auto', marginBottom: 24, background: '#1f3d2b', padding: '14px 20px', borderRadius: 12, boxSizing: 'border-box' }} />
         <h1 style={{ fontSize: '1.6rem', color: '#1f3d2b', margin: '0 0 10px' }}>We couldn&apos;t find that page</h1>
         <p style={{ color: '#5a5a5a', lineHeight: 1.6, margin: '0 0 24px' }}>
           The page or stay you are looking for may have been moved or is no longer available.

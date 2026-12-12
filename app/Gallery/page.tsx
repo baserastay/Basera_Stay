@@ -1,10 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { View } from '@/app/components/SplitGallery'
 import { stayKind, stayTypesOf } from '@/lib/propertyTypes'
 import Navigationforgallery from '@/app/components/Navigationforgallery'
-import { stayNights, capacityOf } from '@/app/components/PropertyGallery'
+import { stayNights, capacityOf, bookedSet } from '@/app/components/PropertyGallery'
 import SplitGallery from '@/app/components/SplitGallery'
 import { useContent } from '@/lib/useContent'
 import HeroBackdrop from '@/app/components/HeroBackdrop'
@@ -25,7 +25,7 @@ export default function GalleryPage() {
     if (t === 'hotel' || t === 'farm') setStayType(t)
   }, [])
 
-  const [stay, setStay] = useState<{ checkIn: string; checkOut: string; guestsMin?: number } | null>(null)
+  const [stay, setStay] = useState<{ checkIn: string; checkOut: string; guestsMin?: number; guests?: string } | null>(null)
 
   const [error, setError] = useState('')
   const content = useContent()
@@ -33,37 +33,56 @@ export default function GalleryPage() {
   const d = new Date()
   const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
+  const nextDay = (k: string) => { const t = new Date(k + 'T00:00:00'); if (isNaN(t.getTime())) return today; t.setDate(t.getDate() + 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}` }
+  const scrollToResults = () => setTimeout(() => document.getElementById('search-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    runSearch(true)
+  }
+
+  // A search is showing and the visitor edits a field: update the results live, so the
+  // "Not available" badges / counts never describe the old dates or group size.
+  // Half-filled edits (e.g. check-out just cleared) quietly hide the results instead of erroring.
+  const searched = useRef(false)
+  useEffect(() => {
+    if (searched.current) runSearch(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkInDate, checkOutDate, numberOfGuests])
+
+  function runSearch(explicit: boolean) {
+    const fail = (msg: string) => { setStay(null); if (explicit) setError(msg); else setError('') }
     setStay(null) // never show stale results next to an error
     const DATE = /^\d{4}-\d{2}-\d{2}$/
     const max = new Date(); max.setFullYear(max.getFullYear() + 2)
     const maxKey = `${max.getFullYear()}-${String(max.getMonth() + 1).padStart(2, '0')}-${String(max.getDate()).padStart(2, '0')}`
     const guestsMin = Number(numberOfGuests.match(/\d+/)?.[0]) || undefined
+    const guests = numberOfGuests || undefined
+    if (explicit) searched.current = true
     // only the group size chosen: show which properties fit, without a date check
     if (!checkInDate && !checkOutDate && guestsMin) {
       setError('')
-      setStay({ checkIn: '', checkOut: '', guestsMin })
-      setTimeout(() => document.getElementById('search-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+      setStay({ checkIn: '', checkOut: '', guestsMin, guests })
+      if (explicit) scrollToResults()
       return
     }
     // only the property type chosen: the listing is already filtered, just take the visitor there
     if (!checkInDate && !checkOutDate && stayType !== 'all') {
       setError('')
-      setTimeout(() => document.getElementById('search-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+      if (explicit) scrollToResults()
       return
     }
-    if (!checkInDate && !checkOutDate) return setError('Please select your dates, number of guests or property type.')
-    if (!checkInDate) return setError('Please select a check-in date.')
-    if (!checkOutDate) return setError('Please select a check-out date.')
-    if (!DATE.test(checkInDate) || !DATE.test(checkOutDate)) return setError('Please enter valid dates.')
-    if (checkInDate < today) return setError('Check-in date cannot be in the past.')
-    if (checkOutDate <= checkInDate) return setError('Check-out date must be after the check-in date.')
-    if (checkInDate > maxKey) return setError('Bookings can be made up to 2 years in advance only.')
-    if (stayNights(checkInDate, checkOutDate).length > 60) return setError('Maximum stay is 60 nights. For longer stays please contact us.')
+    if (!checkInDate && !checkOutDate) return fail('Please select your dates, number of guests or property type.')
+    if (!checkInDate) return fail('Please select a check-in date.')
+    if (!checkOutDate) return fail('Please select a check-out date.')
+    if (!DATE.test(checkInDate) || !DATE.test(checkOutDate)) return fail('Please enter valid dates.')
+    if (checkInDate < today) return fail('Check-in date cannot be in the past.')
+    if (checkOutDate <= checkInDate) return fail('Check-out date must be after the check-in date.')
+    if (checkInDate > maxKey) return fail('Bookings can be made up to 2 years in advance only.')
+    if (stayNights(checkInDate, checkOutDate).length > 60) return fail('Maximum stay is 60 nights. For longer stays please contact us.')
     setError('')
-    setStay({ checkIn: checkInDate, checkOut: checkOutDate, guestsMin })
-    setTimeout(() => document.getElementById('search-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+    setStay({ checkIn: checkInDate, checkOut: checkOutDate, guestsMin, guests })
+    if (explicit) scrollToResults()
   }
 
   // Summary for the search result banner
@@ -72,7 +91,7 @@ export default function GalleryPage() {
   const KINDS = stayTypesOf(content?.stayTypes)
   const kindWord = stayType === 'all' ? 'properties' : KINDS[stayType].label.toLowerCase()
   const fits = (p: { guests?: string }) => { const cap = capacityOf(p.guests); return !stay?.guestsMin || cap === null || stay.guestsMin <= cap }
-  const availableCount = all.filter(p => fits(p) && !nights.some(n => (p.bookedDates ?? []).includes(n))).length
+  const availableCount = all.filter(p => fits(p) && !nights.some(n => bookedSet(p.bookedDates).has(n))).length
   const fmt = (k: string) => new Date(k + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
   return (
@@ -184,7 +203,7 @@ export default function GalleryPage() {
                     id="gallery-check-out"
                     type="date"
                     value={checkOutDate}
-                    min={checkInDate || today}
+                    min={checkInDate ? nextDay(checkInDate) : nextDay(today)}
                     onChange={(e) => { setCheckOutDate(e.target.value); setError('') }}
                     required
                     className="form-input date-input"
@@ -203,7 +222,7 @@ export default function GalleryPage() {
                   <select
                     id="gallery-guests"
                     value={numberOfGuests}
-                    onChange={(e) => setNumberOfGuests(e.target.value)}
+                    onChange={(e) => { setNumberOfGuests(e.target.value); setError('') }}
                     className="form-input form-select"
                   >
                     <option value="">Select guests</option>
@@ -261,14 +280,15 @@ export default function GalleryPage() {
           {stay && !error && content && (
             <div style={{ maxWidth: 1400, margin: '0 auto 1rem', background: 'white', border: '1px solid #e7dfd2', padding: '14px 18px', borderRadius: 12, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 15 }}>
               {stay.checkIn
-                ? <span>📅 <b>{fmt(stay.checkIn)}</b> → <b>{fmt(stay.checkOut)}</b> · {nights.length} night{nights.length > 1 ? 's' : ''}</span>
-                : <span>👥 <b>{guestLabel(numberOfGuests)}</b></span>}
+                ? <span>📅 <b>{fmt(stay.checkIn)}</b> → <b>{fmt(stay.checkOut)}</b> · {nights.length} night{nights.length > 1 ? 's' : ''}{stay.guests ? <> · 👥 <b>{guestLabel(stay.guests)}</b></> : null}</span>
+                : <span>👥 <b>{guestLabel(stay.guests ?? '')}</b></span>}
               <span style={{ color: availableCount ? '#15803d' : '#b91c1c', fontWeight: 600 }}>
                 {availableCount
-                  ? `${availableCount} of ${all.length} ${kindWord} ${stay.checkIn ? 'available' : 'fit'}${stay.guestsMin ? ` for ${guestLabel(numberOfGuests).toLowerCase()}` : ''}`
-                  : stay.checkIn ? `No property is available for these dates${stay.guestsMin ? ' and group size' : ''} — try other dates` : 'No property takes this many guests — please contact us'}
+                  ? `${availableCount} of ${all.length} ${kindWord} ${stay.checkIn ? 'available' : 'fit'}${stay.guestsMin ? ` for ${guestLabel(stay.guests ?? '').toLowerCase()}` : ''}`
+                  : !all.some(fits) ? `No ${kindWord === 'properties' ? 'property' : kindWord} takes ${guestLabel(stay.guests ?? '').toLowerCase()} — please choose fewer guests or contact us`
+                  : `No ${kindWord === 'properties' ? 'property' : kindWord} is available for these dates${stay.guestsMin ? ' and group size' : ''} — try other dates`}
               </span>
-              <button type="button" onClick={() => { setStay(null); setCheckInDate(''); setCheckOutDate(''); setNumberOfGuests(''); setStayType('all') }} style={{ marginLeft: 'auto', border: '1px solid #d1d5db', background: 'white', borderRadius: 999, padding: '6px 14px', cursor: 'pointer' }}>Clear search</button>
+              <button type="button" onClick={() => { searched.current = false; setStay(null); setError(''); setCheckInDate(''); setCheckOutDate(''); setNumberOfGuests(''); setStayType('all') }} style={{ marginLeft: 'auto', border: '1px solid #d1d5db', background: 'white', borderRadius: 999, padding: '6px 14px', cursor: 'pointer' }}>Clear search</button>
             </div>
           )}
           <SplitGallery stay={stay} view={stayType} onViewChange={setStayType} />
