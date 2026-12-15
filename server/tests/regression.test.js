@@ -642,3 +642,82 @@ test('N4-04: an anonymous caller cannot make the server parse a multi-megabyte b
   const c = await getContent(a); c.properties[0].description = 'y'.repeat(9000); c.pad = 'x'.repeat(600_000)
   assert.equal((await a.put('/api/content').send(c)).status, 200, 'a logged-in admin can still save a large site')
 })
+
+test('Website texts: saved by the admin, public on /api/content, cleared keys fall back, bad keys refused', async () => {
+  const a = await adminAgent()
+  let r = await save(a, c => { c.texts = { 'contact.heroTitle': 'Get in touch', 'site.navHome': 'Start' } })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  const pub = (await request(app).get('/api/content')).body
+  assert.equal(pub.texts['contact.heroTitle'], 'Get in touch')
+  // a full save without texts leaves them alone
+  const { texts, ...rest } = await getContent(a)
+  assert.equal((await a.put('/api/content').send(rest)).status, 200)
+  assert.equal((await getContent(a)).texts['site.navHome'], 'Start')
+  // removing a key (admin emptied the box) removes it
+  r = await save(a, c => { delete c.texts['site.navHome'] }); assert.equal(r.status, 200)
+  assert.equal((await getContent(a)).texts['site.navHome'], undefined)
+  r = await save(a, c => { c.texts = { 'bad key!': 'x' } }); assert.equal(r.status, 400)
+  r = await a.patch('/api/v1/settings').send({ texts: { 'home.title': 'Hi' } }); assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.equal((await getContent(a)).texts['home.title'], 'Hi')
+})
+
+test('Custom tags: admin adds a tag, assigns a property, website + dashboard group it; deleted tag falls back to farm', async () => {
+  const a = await adminAgent()
+  let r = await a.patch('/api/v1/settings').send({ stayTypes: { extra: [{ id: 'tag:villa', label: 'Villas', one: 'Villa', icon: '🏠', points: 'Private villas', color: '#7c3aed', soft: '#f3eefe', showTag: true }] } })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  const v = (await a.post('/api/v1/admin/properties').send({ title: 'Tag Villa', propertyType: 'tag:villa' })).body.data
+  const pub = (await request(app).get('/api/content')).body
+  assert.equal(pub.stayTypes.extra[0].id, 'tag:villa'); assert.equal(pub.stayTypes.extra[0].label, 'Villas')
+  assert.equal(pub.properties.find(p => p.id === v.id).propertyType, 'tag:villa')
+  let d = (await a.get('/api/v1/admin/dashboard')).body.data
+  assert.equal(d.propertyStats.find(p => p.id === v.id).kind, 'tag:villa')
+  assert.ok(d.kinds['tag:villa'], 'dashboard has the tag'); assert.ok(d.kinds['tag:villa'].properties.live >= 1)
+  // a full save keeps the tags
+  r = await save(a); assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.equal((await getContent(a)).stayTypes.extra.length, 1)
+  // bad id / duplicate ids refused
+  assert.equal((await a.patch('/api/v1/settings').send({ stayTypes: { extra: [{ id: 'Villa!' }] } })).status, 400)
+  assert.equal((await a.patch('/api/v1/settings').send({ stayTypes: { extra: [{ id: 'tag:x' }, { id: 'tag:x' }] } })).status, 400)
+  // tag deleted → property counts as farm
+  r = await a.patch('/api/v1/settings').send({ stayTypes: { extra: [] } }); assert.equal(r.status, 200)
+  d = (await a.get('/api/v1/admin/dashboard')).body.data
+  assert.equal(d.propertyStats.find(p => p.id === v.id).kind, 'farm')
+})
+
+test('Property map link: saved and returned, non-https refused, kept by a full save', async () => {
+  const a = await adminAgent()
+  const p = (await a.post('/api/v1/admin/properties').send({ title: 'Map Link Farm', mapUrl: 'https://maps.app.goo.gl/abc123', listings: [{ platform: 'airbnb', url: 'https://airbnb.com/rooms/1' }] })).body.data
+  assert.equal(p.mapUrl, 'https://maps.app.goo.gl/abc123')
+  assert.equal(p.listings[0].url, 'https://airbnb.com/rooms/1')
+  assert.equal((await a.post('/api/v1/admin/properties').send({ title: 'Bad Map', mapUrl: 'javascript:alert(1)' })).status, 400)
+  const r = await save(a); assert.equal(r.status, 200, JSON.stringify(r.body))
+  const pub = (await request(app).get('/api/content')).body
+  assert.equal(pub.properties.find(x => x.id === p.id).mapUrl, 'https://maps.app.goo.gl/abc123')
+})
+
+test('Property codes: own code saved (upper-cased), duplicates refused everywhere', async () => {
+  const a = await adminAgent()
+  const x = (await a.post('/api/v1/admin/properties').send({ title: 'Code X', code: 'res-01' })).body.data
+  assert.equal(x.code, 'RES-01')
+  let r = await a.post('/api/v1/admin/properties').send({ title: 'Code Y', code: 'RES-01' })
+  assert.equal(r.status, 400); assert.match(r.body.error ?? r.body.message ?? JSON.stringify(r.body), /RES-01/)
+  // own code equal to another property's automatic code
+  const y = (await a.post('/api/v1/admin/properties').send({ title: 'Code Z' })).body.data
+  const s = (await getContent(a)).contact.codePrefix || 'BAS'
+  const autoY = `${s}${String(y.id).padStart(3, '0')}`
+  r = await a.patch(`/api/v1/admin/properties/${x.id}`).send({ code: autoY }); assert.equal(r.status, 400)
+  assert.equal((await a.post('/api/v1/admin/properties').send({ title: 'bad', code: 'no spaces!' })).status, 400)
+  // full save with a clash refused, nothing changed
+  r = await save(a, c => { c.properties.find(p => p.id === y.id).code = 'RES-01' }); assert.equal(r.status, 400)
+  assert.equal((await getContent(a)).properties.find(p => p.id === y.id).code ?? '', '')
+  // a code in Recovery still counts
+  await a.delete(`/api/v1/admin/properties/${x.id}`)
+  assert.equal((await a.post('/api/v1/admin/properties').send({ title: 'Code W', code: 'RES-01' })).status, 400)
+  // new code letters that would clash are refused: give a property the code PQ00<id of y> then switch prefix to PQ
+  r = await a.patch(`/api/v1/admin/properties/${y.id}`).send({ code: 'ZZ-1' }); assert.equal(r.status, 200)
+  const w = (await a.post('/api/v1/admin/properties').send({ title: 'Code V', code: `PQ${String(y.id).padStart(3, '0')}` })).body.data
+  assert.ok(w.id)
+  const z = (await a.post('/api/v1/admin/properties').send({ title: 'Code U' })).body.data
+  await a.patch(`/api/v1/admin/properties/${w.id}`).send({ code: `PQ${String(z.id).padStart(3, '0')}` })
+  assert.equal((await a.patch('/api/v1/settings').send({ contact: { codePrefix: 'PQ' } })).status, 400)
+})

@@ -6,16 +6,18 @@ import { useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useDialog } from '@/app/components/useDialog'
 import { usePrimaryContact } from '@/lib/contactInfo'
+import { useT } from '@/lib/texts'
 
 const LINKS = [
-  { name: 'Home', href: '/', icon: '🏠' },
-  { name: 'Farmhouses', href: '/Gallery', icon: '🏡' },
-  { name: 'Contact Us', href: '/contact', icon: '✉️' },
+  { key: 'site.menuHome', href: '/', icon: '🏠' },
+  { key: 'site.menuFarmhouses', href: '/Gallery', icon: '🏡' },
+  { key: 'site.menuContact', href: '/contact', icon: '✉️' },
 ]
 
 export default function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   const path = usePathname()
   const contact = usePrimaryContact()
+  const t = useT()
 
   // lock page scroll (html + body), keep focus inside, close with Escape, restore focus on close
   const rootRef = useRef<HTMLDivElement>(null)
@@ -25,25 +27,25 @@ export default function MobileMenu({ open, onClose }: { open: boolean; onClose: 
   // Rendered on <body>: the nav gets a backdrop-filter once the page is scrolled, which would
   // otherwise turn it into the containing block and let this fixed menu scroll away with it.
   return createPortal(
-    <div ref={rootRef} tabIndex={-1} className="mm-root" role="dialog" aria-modal="true" aria-label="Menu" style={{ outline: 'none' }}>
+    <div ref={rootRef} tabIndex={-1} className="mm-root" role="dialog" aria-modal="true" aria-label={t('site.menuTitle')} style={{ outline: 'none' }}>
       <div className="mm-backdrop" onClick={onClose} />
       <nav className="mm-panel">
         <div className="mm-head">
-          <span>Menu</span>
-          <button type="button" className="mm-close" onClick={onClose} aria-label="Close menu">✕</button>
+          <span>{t('site.menuTitle')}</span>
+          <button type="button" className="mm-close" onClick={onClose} aria-label={t('site.closeMenu')}>✕</button>
         </div>
         <ul>
           {LINKS.map(l => (
             <li key={l.href}>
               <Link href={l.href} onClick={onClose} className={'mm-link' + (path === l.href ? ' on' : '')} aria-current={path === l.href ? 'page' : undefined}>
-                <span aria-hidden="true">{l.icon}</span>{l.name}<span className="mm-arrow" aria-hidden="true">›</span>
+                <span aria-hidden="true">{l.icon}</span>{t(l.key)}<span className="mm-arrow" aria-hidden="true">›</span>
               </Link>
             </li>
           ))}
         </ul>
         <div className="mm-cta">
-          <a href={`tel:${contact.tel}`} className="mm-btn call">📞 Call</a>
-          <a href={contact.whatsapp} target="_blank" rel="noopener noreferrer" className="mm-btn wa">💬 WhatsApp</a>
+          <a href={`tel:${contact.tel}`} className="mm-btn call">{t('site.menuCall')}</a>
+          <a href={contact.whatsapp} target="_blank" rel="noopener noreferrer" className="mm-btn wa">{t('site.menuWhatsapp')}</a>
         </div>
         <p className="mm-phone">{contact.display}</p>
       </nav>

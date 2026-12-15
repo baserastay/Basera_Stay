@@ -5,7 +5,7 @@
 export const PROPERTY_DEFAULTS = {
   title: '', location: '', price: '', bedrooms: 0, bathrooms: 0, images: [], description: '', amenities: [], faqs: [],
   cardTitle: '', cardLocation: '', cardPrice: '', coverImage: '',
-  propertyType: 'Farmhouse', guests: '', showPool: false, poolLabel: 'Swimming Pool', houseRules: [], mapQuery: '',
+  propertyType: 'Farmhouse', guests: '', showPool: false, poolLabel: 'Swimming Pool', houseRules: [], mapQuery: '', mapUrl: '', code: '',
   airbnbUrl: '', mmtUrl: '', bookingUrl: '', listings: null,
   bookedDates: [], hidden: false, order: 0, deletedAt: null,
 }

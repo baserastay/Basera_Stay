@@ -1,6 +1,10 @@
 'use client'
 import { useEffect, useState } from 'react'
-import type { PropertyItem, Faq } from '@/lib/types'
+import type { PropertyItem, Faq, Listing } from '@/lib/types'
+import type { ReactNode } from 'react'
+import { isMapLink } from '@/lib/mapLink'
+import { propertyCode, codeTakenBy } from '@/lib/contactInfo'
+import { isLink, PLATFORM_PRESETS } from '@/lib/platforms'
 import { DEFAULT_PROPERTY_TYPE, kindOptions } from '@/lib/propertyTypes'
 import type { StayTypes } from '@/lib/types'
 
@@ -50,27 +54,37 @@ async function upload(files: FileList | null): Promise<string[]> {
 }
 
 type Draft = {
-  title: string; propertyType: string; location: string; mapQuery: string
+  title: string; propertyType: string; location: string; mapQuery: string; mapUrl: string; code: string; cardTitle: string
   price: string; bedrooms: string; bathrooms: string; guestsMin: string; guestsMax: string; pool: boolean
   images: string[]; description: string; amenities: string[]; houseRules: string[]; faqs: Faq[]; faqsTouched: boolean
+  listings: Listing[]
   publish: boolean
 }
 const EMPTY: Draft = {
-  title: '', propertyType: DEFAULT_PROPERTY_TYPE, location: '', mapQuery: '',
+  title: '', propertyType: DEFAULT_PROPERTY_TYPE, location: '', mapQuery: '', mapUrl: '', code: '', cardTitle: '',
   price: '', bedrooms: '2', bathrooms: '2', guestsMin: '', guestsMax: '', pool: true,
   images: [], description: '', amenities: [], houseRules: DEFAULT_RULES, faqs: [], faqsTouched: false,
+  listings: [],
   publish: true,
 }
 
-const STEPS = ['Basics', 'Photos', 'Details', 'Rules & FAQs', 'Review'] as const
+const STEPS = ['Basics', 'Photos', 'Details', 'Rules & FAQs', 'Listed on', 'Review'] as const
 
-export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes }: {
+export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes, renderListings, existing = [], codePrefix }: {
   newId: string
+  /** all properties (live + Recovery) and the code letters, to check the property code is unique */
+  existing?: PropertyItem[]
+  codePrefix?: string
+  /** the admin's "Also listed on" editor (same one as on the property edit screen) */
+  renderListings?: (items: Listing[], onChange: (v: Listing[]) => void) => ReactNode
   stayTypes?: StayTypes
   onCancel: () => void
   onCreate: (p: PropertyItem) => void
 }) {
   const [d, setD] = useState<Draft>(EMPTY)
+  const autoCode = propertyCode(newId, codePrefix?.trim() || undefined)
+  const codeShown = d.code.trim() || autoCode
+  const codeTakenNow = codeTakenBy(codeShown, { id: newId }, existing, codePrefix)
   const [step, setStep] = useState(0)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
@@ -112,6 +126,8 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
       const gMin = Number(d.guestsMin), gMax = Number(d.guestsMax)
       if (!d.guestsMax || !Number.isInteger(gMax) || gMax < 1) e.guests = 'Enter the maximum number of guests'
       else if (d.guestsMin && (!Number.isInteger(gMin) || gMin < 1 || gMin > gMax)) e.guests = 'Minimum must be between 1 and the maximum'
+      if (d.mapUrl.trim() && !isMapLink(d.mapUrl)) e.mapUrl = 'Map link must start with https://'
+      { const taken = codeTakenBy(codeShown, { id: newId }, existing, codePrefix); if (taken) e.code = `${codeShown} is already used by “${taken}”. Choose a different code.` }
     }
     if (s === 1 && d.images.length === 0) e.images = 'Add at least one photo — the first photo is the cover shown on the website'
     if (s === 2 && d.description.trim().length < 30) e.description = 'Write a short description (at least 30 characters)'
@@ -137,12 +153,13 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
       images: d.images, description: d.description.trim(),
       amenities: d.amenities.filter(a => a.trim()),
       faqs: d.faqs.filter(f => f.question.trim() && f.answer.trim()),
-      cardTitle: d.title.trim(), cardLocation: d.location.trim(), cardPrice: `${priceText} / night`, coverImage: d.images[0],
+      cardTitle: d.cardTitle.trim() || d.title.trim(), cardLocation: d.location.trim(), cardPrice: `${priceText} / night`, coverImage: d.images[0],
       bookedDates: [],
       propertyType: d.propertyType.trim() || DEFAULT_PROPERTY_TYPE, guests: guestsText,
       showPool: d.pool, poolLabel: 'Swimming Pool',
       houseRules: d.houseRules.filter(r => r.trim()),
-      mapQuery: d.mapQuery.trim(),
+      mapQuery: d.mapQuery.trim(), mapUrl: d.mapUrl.trim(), code: d.code.trim(),
+      listings: d.listings.map(l => ({ ...l, url: l.url.trim() })),
       hidden: !d.publish,
     }
     onCreate(p)
@@ -181,9 +198,13 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
         <div className="wz-body">
           {step === 0 && (
             <div className="wz-grid">
-              <label className="full">Property name *
-                <input value={d.title} placeholder="e.g. 3 BHK Farmhouse With Swimming Pool In Gurgaon" onChange={e => set({ title: e.target.value })} className={errors.title ? 'bad' : ''} maxLength={200} autoFocus />
+              <label className="full">Property name (on the property page) *
+                <input value={d.title} placeholder="e.g. Aravali Farm – A Unit of Basera Stay's" onChange={e => set({ title: e.target.value })} className={errors.title ? 'bad' : ''} maxLength={200} autoFocus />
                 <Err k="title" />
+              </label>
+              <label className="full">Card name (on the Home page &amp; Gallery) <span className="opt">optional</span>
+                <input value={d.cardTitle} placeholder={d.title.trim() || 'e.g. 3 BHK Farmhouse With Swimming Pool In Gurgaon'} onChange={e => set({ cardTitle: e.target.value })} maxLength={200} />
+                <small>Leave empty to use the property name.</small>
               </label>
               <div style={{ marginBottom: 14 }}>
                 <div className="wz-label" style={{ marginBottom: 6 }}>Property type *</div>
@@ -226,9 +247,20 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
               <label className="wz-check full">
                 <input type="checkbox" checked={d.pool} onChange={e => set({ pool: e.target.checked })} /> Has a swimming pool (shows the “Swimming Pool” tag)
               </label>
+              <label className="full">Property code <span className="opt">optional</span>
+                <input value={d.code} placeholder={`${autoCode} (automatic)`} maxLength={20} className={errors.code ? 'bad' : ''}
+                  onChange={e => set({ code: e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20) })} />
+                <small>{codeTakenNow ? <span style={{ color: '#b91c1c' }}>⚠ {codeShown} is already used by “{codeTakenNow}”</span> : <>Shown on the property page as <b>{codeShown}</b>. Leave empty for the automatic code.</>}</small>
+                <Err k="code" />
+              </label>
               <label className="full">Address for Google Map <span className="opt">optional</span>
                 <input value={d.mapQuery} placeholder="e.g. Sector 135, Noida, Uttar Pradesh" onChange={e => set({ mapQuery: e.target.value })} />
                 <small>Leave empty to hide the map on the property page</small>
+              </label>
+              <label className="full">Google Maps link <span className="opt">optional</span>
+                <input value={d.mapUrl} placeholder="https://maps.app.goo.gl/… (Google Maps → Share → Copy link)" onChange={e => set({ mapUrl: e.target.value.trim() })} className={errors.mapUrl ? 'bad' : ''} maxLength={1000} />
+                <small>Guests clicking “Open in Google Maps” go to this exact spot.{isMapLink(d.mapUrl) && <> <a href={d.mapUrl} target="_blank" rel="noopener noreferrer">Test link ↗</a></>}</small>
+                <Err k="mapUrl" />
               </label>
             </div>
           )}
@@ -311,21 +343,33 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
           )}
 
           {step === 4 && (
+            <div>
+              {renderListings
+                ? renderListings(d.listings, v => set({ listings: v }))
+                : <p className="wz-hint">You can add platform links after creating the property.</p>}
+              <p className="wz-hint" style={{ marginTop: 12 }}>Optional — skip this step if the property is not listed anywhere else.</p>
+            </div>
+          )}
+
+          {step === 5 && (
             <div className="wz-review">
               <p className="wz-hint">This is how the property card will look on the website:</p>
               <div className="wz-card">
                 <div className="img">{d.images[0] && <img src={d.images[0]} alt="" />}<span>{priceText} / night</span></div>
                 <div className="body">
-                  <h3>{d.title}</h3>
+                  <h3>{d.cardTitle.trim() || d.title}</h3>
                   <p>{d.location}</p>
                   <div className="tags"><span>{d.bedrooms} bedrooms</span><span>{d.bathrooms} bathrooms</span></div>
                 </div>
               </div>
               <ul className="wz-sum">
                 <li><b>Tags:</b> {kindOptions(stayTypes).find(o => o.value === d.propertyType)?.label ?? d.propertyType} · {d.bedrooms} Bedrooms · {d.bathrooms} Bathrooms{d.pool ? ' · Swimming Pool' : ''} · {guestsText}</li>
+                <li><b>Property page name:</b> {d.title}</li>
+                <li><b>Property code:</b> {codeShown}</li>
                 <li><b>Photos:</b> {d.images.length}</li>
                 <li><b>Amenities:</b> {d.amenities.length} · <b>House rules:</b> {d.houseRules.filter(r => r.trim()).length} · <b>FAQs:</b> {d.faqs.filter(f => f.question.trim() && f.answer.trim()).length}</li>
-                <li><b>Map:</b> {d.mapQuery ? d.mapQuery : 'not shown'}</li>
+                <li><b>Map:</b> {d.mapQuery || d.mapUrl ? [d.mapQuery, d.mapUrl && 'Google Maps link added'].filter(Boolean).join(' · ') : 'not shown'}</li>
+                <li><b>Also listed on:</b> {d.listings.filter(l => isLink(l.url) && !l.hidden).length ? d.listings.filter(l => isLink(l.url) && !l.hidden).map(l => l.name || PLATFORM_PRESETS.find(x => x.key === l.platform)?.name || l.platform).join(', ') : 'none'}</li>
                 <li><b>Availability:</b> all dates open — block dates after creating</li>
               </ul>
               <div className="wz-pub">

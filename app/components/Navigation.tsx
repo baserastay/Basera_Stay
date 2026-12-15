@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePrimaryContact } from '@/lib/contactInfo'
 import { usePathname, useRouter } from 'next/navigation'
+import { useT } from '@/lib/texts'
 
 interface NavigationProps {
   // No location props needed anymore
@@ -20,13 +21,14 @@ const Navigation = ({}: NavigationProps) => {
   const router = useRouter()
 
   const contact = usePrimaryContact()
+  const t = useT()
 
   const navItems = [
     // { name: 'Blogs', href: '#blogs' },
-    { name: 'Farmhouse', href: '/Gallery?type=farm' },
-    { name: 'Airbnb', href: '/Gallery?type=hotel' },
+    { name: t('site.navFarmhouse'), href: '/Gallery?type=farm' },
+    { name: t('site.navAirbnb'), href: '/Gallery?type=hotel' },
     // number comes from Admin → "Send Us a Message" (first phone); tapping it starts a call
-    { name: `Call us - ${contact.display}`, href: '/contact' },
+    { name: t('site.navCall', { phone: contact.display }), href: '/contact' },
     
   ]
 
@@ -101,7 +103,7 @@ const Navigation = ({}: NavigationProps) => {
             <Link href="/" style={{ display: 'flex', alignItems: 'center' }}>
               <img
                 src="/Images/basera-stays-logo-white-v2.png"
-                alt="Basera Stay's — Farm | Villa | Airbnb"
+                alt={t('site.logoAlt')}
                 style={{
                   width: '110px',
                   height: 'auto',
@@ -170,7 +172,7 @@ const Navigation = ({}: NavigationProps) => {
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
               type="button"
-              aria-label="Open menu"
+              aria-label={t('site.openMenu')}
               aria-haspopup="dialog"
               aria-expanded={isMobileMenuOpen}
               style={{

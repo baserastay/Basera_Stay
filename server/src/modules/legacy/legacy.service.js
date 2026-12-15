@@ -6,6 +6,7 @@ import { tx } from '../../config/db.js'
 import { propertyRepository } from '../properties/property.repository.js'
 import { settingsRepository } from '../settings/settings.repository.js'
 import { ApiError } from '../../utils/ApiError.js'
+import { duplicateCodeMessage } from '../../utils/propertyCode.js'
 import { snapshotRepository } from './snapshot.model.js'
 import { contentBody } from './legacy.validation.js'
 
@@ -34,7 +35,7 @@ export const legacyService = {
     ])
     const s = settings.toJSON()
     return {
-      version: String(s.contentVersion ?? 0), hero: s.hero, trustedBy: s.trustedBy, reviews: s.reviews, contact: s.contact, stayTypes: stayTypesSchema.parse(s.stayTypes ?? {}),
+      version: String(s.contentVersion ?? 0), hero: s.hero, trustedBy: s.trustedBy, reviews: s.reviews, contact: s.contact, stayTypes: stayTypesSchema.parse(s.stayTypes ?? {}), texts: s.texts ?? {},
       properties: live.map(p => p.toJSON()), trash: trash.map(p => p.toJSON()),
       // id a new property must get: one that was never used, even by a permanently deleted property
       ...(isAdmin && { nextPropertyId: String(Math.max(settings.propertySeq ?? 0, ...[...live, ...trash].map(p => propertyRepository.numericId(p.publicId))) + 1) }),
@@ -47,8 +48,14 @@ export const legacyService = {
     c.properties.forEach((p, i) => add(p, { order: i + 1, deletedAt: null }))
     c.trash.forEach(p => add(p, { order: 0, deletedAt: p.deletedAt && !Number.isNaN(Date.parse(p.deletedAt)) ? new Date(p.deletedAt) : new Date() }))
     if (new Set(docs.map(d => d.publicId)).size !== docs.length) throw ApiError.badRequest('Two properties have the same id')
+    {
+      const prefix = c.contact?.codePrefix ?? (await settingsRepository.get()).contact?.codePrefix
+      const kept = keepOtherTrash ? [...docs, ...(await propertyRepository.listTrash()).filter(t => !docs.some(d => d.publicId === t.publicId))] : docs
+      const dup = duplicateCodeMessage(kept, prefix)
+      if (dup) throw ApiError.badRequest(dup)
+    }
     // only the sections that were sent are written
-    const sections = Object.fromEntries(['hero', 'trustedBy', 'reviews', 'contact', 'stayTypes'].filter(k => c[k] !== undefined).map(k => [k, c[k]]))
+    const sections = Object.fromEntries(['hero', 'trustedBy', 'reviews', 'contact', 'stayTypes', 'texts'].filter(k => c[k] !== undefined).map(k => [k, c[k]]))
     return inTransaction(async session => {
       // Optimistic lock: refuse to overwrite changes saved from another tab/device in the meantime
       const current = await settingsRepository.get()

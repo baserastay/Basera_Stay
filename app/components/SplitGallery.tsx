@@ -1,18 +1,20 @@
 'use client'
 
-// Gallery listing split into Farmhouses and Hotels (by the admin "Property type").
-// Hotel = propertyType "Hotel"; everything else counts as Farmhouse.
+// Gallery listing split into sections by tag: Farmhouses, Airbnb and any tag the admin added
+// (Admin → Properties → tags & sections). Each property belongs to one tag via its "Property type".
 import { useState, useEffect } from 'react'
 import PropertyGallery from '@/app/components/PropertyGallery'
 import { useContent } from '@/lib/useContent'
 import { stayKind, stayTypesOf } from '@/lib/propertyTypes'
+import { useT } from '@/lib/texts'
 
 type Stay = { checkIn: string; checkOut: string; guestsMin?: number; guests?: string } | null
-export type View = 'all' | 'farm' | 'hotel'
+export type View = string // 'all' | 'farm' | 'hotel' | 'tag:…'
 
 /** `view` / `onViewChange` let the page control the tab (Gallery's "Property Type" search field); without them the tabs manage themselves */
 export default function SplitGallery({ stay, view: viewProp, onViewChange }: { stay?: Stay; view?: View; onViewChange?: (v: View) => void }) {
   const content = useContent()
+  const t = useT()
   const [ownView, setOwnView] = useState<View>('all')
   const view = viewProp ?? ownView
   const setView = (v: View) => { setOwnView(v); onViewChange?.(v) }
@@ -20,26 +22,24 @@ export default function SplitGallery({ stay, view: viewProp, onViewChange }: { s
   useEffect(() => {
     if (viewProp !== undefined) return // the page reads the link itself
     const t = new URLSearchParams(window.location.search).get('type')
-    if (t === 'hotel' || t === 'farm') setOwnView(t)
+    if (t) setOwnView(t)
   }, [viewProp])
   const props = content?.properties ?? []
   const KINDS = stayTypesOf(content?.stayTypes)
-  const isHotel = (p: any) => stayKind(p) === 'hotel'
-  const groups = {
-    // every property stays listed; ones too small for the group are greyed out with a "Call us" note
-    farm: props.filter(p => !isHotel(p)).map(p => p.id),
-    hotel: props.filter(p => isHotel(p)).map(p => p.id),
-  }
+  // every property stays listed; ones too small for the group are greyed out with a "Call us" note
+  const groups: Record<string, string[]> = Object.fromEntries(KINDS.list.map(k => [k.key, props.filter(p => stayKind(p, content?.stayTypes ?? null) === k.key).map(p => p.id)]))
+  // tags that have properties, in the admin's order
+  const used = KINDS.list.filter(k => groups[k.key].length)
 
   // Only one kind on the site → plain listing, exactly like before
-  if (!KINDS.splitSections || !props.some(p => !isHotel(p)) || !props.some(isHotel)) return <PropertyGallery stay={stay} />
+  if (!KINDS.splitSections || used.length < 2) return <PropertyGallery stay={stay} />
 
   return (
     <div>
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
       <div className="sg-tabs-wrap">
         <div className="sg-tabs" role="tablist">
-          {([['all', '', 'All', ' stays', groups.farm.length + groups.hotel.length], ['farm', KINDS.farm.icon, KINDS.farm.label, '', groups.farm.length], ['hotel', KINDS.hotel.icon, KINDS.hotel.label, '', groups.hotel.length]] as const).map(([k, icon, l, extra, n]) => (
+          {([['all', '', t('gallery.tabAll'), ' ' + t('gallery.tabAllSuffix'), props.length], ...used.map(k => [k.key, k.icon, k.label, '', groups[k.key].length])] as [string, string, string, string, number][]).map(([k, icon, l, extra, n]) => (
             <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>
               {icon && <span className="sg-ti" aria-hidden="true">{icon}</span>}
               <span className="sg-tl">{l}{extra && <span className="sg-tx">{extra}</span>}</span> <b>{n}</b>
@@ -47,20 +47,20 @@ export default function SplitGallery({ stay, view: viewProp, onViewChange }: { s
           ))}
         </div>
       </div>
-      {(['farm', 'hotel'] as const).filter(k => view === 'all' || view === k).map(k => {
-        const K = KINDS[k]
+      {used.filter(K => view === 'all' || view === K.key).map(K => {
+        const k = K.key
         return (
           <section key={k} className="sg-sec" style={{ ['--ac' as any]: K.color, ['--soft' as any]: K.soft }}>
             <div className="sg-head">
               <span className="sg-icon">{K.icon}</span>
               <div>
-                <h2>{K.label} <small>{groups[k].length} properties</small></h2>
+                <h2>{K.label} <small>{t('gallery.sectionCount', { n: groups[k].length })}</small></h2>
                 <p>{K.points}</p>
               </div>
             </div>
             {groups[k].length
               ? <PropertyGallery stay={stay} ids={groups[k]} />
-              : <p style={{ textAlign: 'center', color: '#6b5e4b', padding: '24px 16px', margin: 0 }}>No {K.label} property takes {stay?.guestsMin} or more guests. Please contact us for bigger groups.</p>}
+              : <p style={{ textAlign: 'center', color: '#6b5e4b', padding: '24px 16px', margin: 0 }}>{t('gallery.sectionNoneFit', { kind: K.label, n: stay?.guestsMin ?? '' })}</p>}
           </section>
         )
       })}
@@ -70,8 +70,10 @@ export default function SplitGallery({ stay, view: viewProp, onViewChange }: { s
 
 const CSS = `
 .sg-tabs-wrap{position:sticky;top:0;z-index:40;background:rgba(246,242,236,.92);backdrop-filter:blur(8px);padding:14px 16px}
-.sg-tabs{max-width:520px;margin:0 auto;display:flex;background:#fff;border:1px solid #e7e0d6;border-radius:999px;padding:4px;gap:4px}
-.sg-tabs button{flex:1;border:0;background:transparent;border-radius:999px;padding:10px 8px;min-height:42px;font:600 14px sans-serif;color:#374151;cursor:pointer;white-space:nowrap}
+.sg-tabs{width:fit-content;min-width:min(520px,100%);max-width:100%;overflow-x:auto;scrollbar-width:none;margin:0 auto;display:flex;background:#fff;border:1px solid #e7e0d6;border-radius:999px;padding:4px;gap:4px}
+.sg-tabs::-webkit-scrollbar{display:none}
+.sg-tabs button{flex:1 0 auto;padding-left:14px!important;padding-right:14px!important;border:0;background:transparent;border-radius:999px;padding:10px 8px;min-height:42px;font:600 14px sans-serif;color:#374151;cursor:pointer;white-space:nowrap}
+.sg-ti{margin-right:6px}
 .sg-tabs button b{display:inline-block;margin-left:4px;background:#f3f4f6;border-radius:999px;padding:1px 8px;font-size:12px}
 .sg-tabs button.on{background:#1f3d2b;color:#fff}
 .sg-tabs button.on b{background:rgba(255,255,255,.2)}
@@ -83,8 +85,9 @@ const CSS = `
 .sg-head p{margin:4px 0 0;color:#4b5563;font-size:14px}
 @media (max-width:640px){
   .sg-tabs-wrap{padding:10px 12px}
-  .sg-tabs{max-width:none;padding:3px;gap:2px}
-  .sg-tabs button{flex:1 1 auto;min-width:0;font-size:13px;padding:8px 6px;min-height:40px;display:flex;align-items:center;justify-content:center;gap:4px}
+  .sg-tabs{min-width:100%;padding:3px;gap:2px}
+  .sg-ti{margin-right:0}
+  .sg-tabs button{flex:1 0 auto;font-size:13px;padding:8px 6px;min-height:40px;display:flex;align-items:center;justify-content:center;gap:4px}
   .sg-tabs button:first-child{flex:0 0 auto;padding:8px 12px}
   .sg-tx{display:none}
   .sg-tl{min-width:0;overflow:hidden;text-overflow:ellipsis}

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react'
 import { usePrimaryContact, useSiteDetails } from '@/lib/contactInfo'
+import { useT } from '@/lib/texts'
 
 const SCROLL_THRESHOLD = 400 // px scrolled before showing icons (past hero)
 
@@ -26,6 +27,7 @@ export default function WhatsAppButton() {
   const whatsappUrl = usePrimaryContact().whatsapp
   const INSTAGRAM_URL = useSiteDetails().instagram
   const [showFloats, setShowFloats] = useState(false)
+  const t = useT()
 
   useEffect(() => {
     const onScroll = () => setShowFloats(typeof window !== 'undefined' && window.scrollY > SCROLL_THRESHOLD)
@@ -45,7 +47,7 @@ export default function WhatsAppButton() {
         href={INSTAGRAM_URL}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Follow us on Instagram (opens in a new tab)"
+        aria-label={t('site.floatInstagram')}
         className="instagram-float"
         style={{
           ...floatStyle,
@@ -70,7 +72,7 @@ export default function WhatsAppButton() {
         href={whatsappUrl}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Chat with us on WhatsApp (opens in a new tab)"
+        aria-label={t('site.floatWhatsapp')}
         className="whatsapp-float"
         style={{
           ...floatStyle,

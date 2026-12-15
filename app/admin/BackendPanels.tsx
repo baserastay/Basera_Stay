@@ -72,7 +72,7 @@ const STATUS_TONE = { new: 'blue', contacted: 'amber', closed: 'gray' } as const
 type EnqRecent = { id: string; name: string; status: 'new' | 'contacted' | 'closed'; createdAt: string; checkIn?: string; checkOut?: string; guests?: string; propertyTitle?: string; source: string }
 type EnqStats = { total: number; new: number; contacted: number; closed: number; last7Days: number; prev7Days: number; daily: { date: string; count: number }[]; recent: EnqRecent[] }
 type PropStat = {
-  kind: 'farm' | 'hotel'; propertyType: string
+  kind: string; propertyType: string // kind: 'farm' | 'hotel' | 'tag:…'
   id: string; title: string; location: string; price: string; coverImage: string; hidden: boolean; photos: number
   occupancy: { next7: number; next30: number; thisMonth: number; bookedNext7: number; bookedNext30: number; bookedToday: boolean }
   nextFreeDate: string | null; upcomingStays: { from: string; to: string; nights: number }[]
@@ -85,7 +85,7 @@ type Summary = {
   properties: { live: number; visible: number; hidden: number; inRecovery: number; bookedNightsNext30Days: number; bookedNightsNext7Days: number; occupancyNext30Days: number; occupancyNext7Days: number; occupiedToday: number; needAttention: number }
   enquiries: EnqStats & { unassigned: number }
   propertyStats: PropStat[]
-  kinds?: Record<'farm' | 'hotel', { properties: Summary['properties']; enquiries: Summary['enquiries'] }>
+  kinds?: Record<string, { properties: Summary['properties']; enquiries: Summary['enquiries'] }>
 }
 
 const ACCENT = '#2e8540'         // validated chart green (data marks)
@@ -213,7 +213,7 @@ function RecentEnquiries({ list, onAll }: { list: EnqRecent[]; onAll: () => void
 
 export function DashboardPanel({ onGo, onOpenProperty, unsaved = false, stayTypes, onDiscard }: { onGo: (tab: 'enquiries' | 'users' | 'properties') => void; onOpenProperty: (id: string) => void; unsaved?: boolean; stayTypes?: StayTypes; onDiscard?: () => void }) {
   const SK = stayTypesOf(stayTypes)
-  const chip = (k: 'farm' | 'hotel', small = false) => <span style={{ background: SK[k].color, color: 'white', fontSize: small ? 11 : 12, fontWeight: 700, padding: small ? '1px 8px' : '3px 10px', borderRadius: 999, whiteSpace: 'nowrap' }}>{SK[k].icon} {SK[k].one}</span>
+  const chip = (k: string, small = false) => <span style={{ background: SK.get(k).color, color: 'white', fontSize: small ? 11 : 12, fontWeight: 700, padding: small ? '1px 8px' : '3px 10px', borderRadius: 999, whiteSpace: 'nowrap' }}>{SK.get(k).icon} {SK.get(k).one}</span>
   const [res, setRes] = useState<ApiResult<Summary> | null>(null)
   const [scope, setScope] = useState<string>('all')
   const [loading, setLoading] = useState(false)
@@ -242,12 +242,13 @@ export function DashboardPanel({ onGo, onOpenProperty, unsaved = false, stayType
   if (!res.ok) return <Notice {...res} onRetry={() => load()} />
   const s0 = res.data
   // scope: 'all' | 'kind:farm' | 'kind:hotel' | a property id
-  const kindScope = scope === 'kind:farm' ? 'farm' : scope === 'kind:hotel' ? 'hotel' : null
+  const kindScope: string | null = scope.startsWith('kind:') && s0.kinds?.[scope.slice(5)] ? scope.slice(5) : null
   const s: Summary = kindScope && s0.kinds
     ? { ...s0, properties: { ...s0.kinds[kindScope].properties, inRecovery: s0.properties.inRecovery }, enquiries: { ...s0.kinds[kindScope].enquiries, unassigned: s0.enquiries.unassigned }, propertyStats: s0.propertyStats.filter(p => p.kind === kindScope) }
     : s0
   const prop = scope === 'all' || kindScope ? null : s0.propertyStats.find(p => p.id === scope) ?? null
-  const kn = { farm: s0.propertyStats.filter(p => p.kind === 'farm').length, hotel: s0.propertyStats.filter(p => p.kind === 'hotel').length }
+  const kn: Record<string, number> = Object.fromEntries(SK.list.map(k => [k.key, s0.propertyStats.filter(p => p.kind === k.key).length]))
+  const usedKinds = SK.list.filter(k => kn[k.key] > 0 && s0.kinds?.[k.key]).map(k => k.key)
   const grid = (min: number): React.CSSProperties => ({ display: 'grid', gap: 16, gridTemplateColumns: `repeat(auto-fit, minmax(min(${min}px, 100%), 1fr))` })
 
   return (
@@ -268,7 +269,7 @@ export function DashboardPanel({ onGo, onOpenProperty, unsaved = false, stayType
 
       {/* scope switcher — row 1: All / Farmhouses / Hotels · row 2: the properties of the chosen kind */}
       {(() => {
-        const activeKind: 'farm' | 'hotel' | null = kindScope ?? (prop ? prop.kind : null)
+        const activeKind: string | null = kindScope ?? (prop ? prop.kind : null)
         const pill = (key: string, on: boolean, onClick: () => void, icon: React.ReactNode, label: string, badge: number) => (
           <button key={key} role="tab" aria-selected={on} onClick={onClick}
             style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 12px 6px 6px', borderRadius: 999, border: `1px solid ${on ? '#1f3d2b' : '#e4dccf'}`, background: on ? '#1f3d2b' : 'white', color: on ? 'white' : '#3b3328', cursor: 'pointer', flexShrink: 0, fontFamily: 'inherit', fontSize: 13, maxWidth: 260 }}>
@@ -283,12 +284,12 @@ export function DashboardPanel({ onGo, onOpenProperty, unsaved = false, stayType
           <>
             <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 6, marginBottom: activeKind ? 10 : 18, scrollbarWidth: 'thin' }} role="tablist" aria-label="Choose property type">
               {pill('all', scope === 'all', () => setScope('all'), dot(scope === 'all', '#f3efe7', '▦'), 'All properties', s0.enquiries.new)}
-              {s0.kinds && (['farm', 'hotel'] as const).filter(k => kn[k] > 0).map(k =>
-                pill(k, activeKind === k, () => setScope(`kind:${k}`), dot(activeKind === k, SK[k].soft, SK[k].icon || '•'), `${SK[k].label} (${kn[k]})`, s0.kinds![k].enquiries.new))}
+              {s0.kinds && usedKinds.map(k =>
+                pill(k, activeKind === k, () => setScope(`kind:${k}`), dot(activeKind === k, SK.get(k).soft, SK.get(k).icon || '•'), `${SK.get(k).label} (${kn[k]})`, s0.kinds![k].enquiries.new))}
             </div>
             {activeKind && (
-              <div style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '10px', marginBottom: 18, scrollbarWidth: 'thin', background: SK[activeKind].soft, borderRadius: 14, borderLeft: `4px solid ${SK[activeKind].color}` }} role="tablist" aria-label="Choose property">
-                {pill(`kind:${activeKind}`, scope === `kind:${activeKind}`, () => setScope(`kind:${activeKind}`), dot(scope === `kind:${activeKind}`, 'white', '▦'), `All ${SK[activeKind].label.toLowerCase()}`, 0)}
+              <div style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '10px', marginBottom: 18, scrollbarWidth: 'thin', background: SK.get(activeKind).soft, borderRadius: 14, borderLeft: `4px solid ${SK.get(activeKind).color}` }} role="tablist" aria-label="Choose property">
+                {pill(`kind:${activeKind}`, scope === `kind:${activeKind}`, () => setScope(`kind:${activeKind}`), dot(scope === `kind:${activeKind}`, 'white', '▦'), `All ${SK.get(activeKind).label.toLowerCase()}`, 0)}
                 {list.map(p => pill(p.id, scope === p.id, () => setScope(p.id),
                   <span style={{ width: 28, height: 28, borderRadius: '50%', background: `#eee6d8 center/cover url("${p.coverImage}")`, flexShrink: 0, opacity: p.hidden ? 0.5 : 1 }} />, p.title, p.enquiries.new))}
               </div>
@@ -301,20 +302,20 @@ export function DashboardPanel({ onGo, onOpenProperty, unsaved = false, stayType
         /* ------------------------- ALL ------------------------- */
         <div style={{ display: 'grid', gap: 16 }}>
           {kindScope && (
-            <div style={{ ...card, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: SK[kindScope].soft, borderLeft: `5px solid ${SK[kindScope].color}` }}>
-              {chip(kindScope)} <span style={{ fontSize: 14, color: INK2 }}>Showing only {SK[kindScope].label.toLowerCase()}: numbers, enquiries and bookings below are for these {s.propertyStats.length} properties.</span>
+            <div style={{ ...card, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: SK.get(kindScope).soft, borderLeft: `5px solid ${SK.get(kindScope).color}` }}>
+              {chip(kindScope)} <span style={{ fontSize: 14, color: INK2 }}>Showing only {SK.get(kindScope).label.toLowerCase()}: numbers, enquiries and bookings below are for these {s.propertyStats.length} properties.</span>
               <button className="ab" style={{ marginLeft: 'auto' }} onClick={() => setScope('all')}>Show all</button>
             </div>
           )}
-          {!kindScope && s0.kinds && kn.farm > 0 && kn.hotel > 0 && (
+          {!kindScope && s0.kinds && usedKinds.length > 1 && (
             <div style={grid(280)}>
-              {(['farm', 'hotel'] as const).map(k => {
+              {usedKinds.map(k => {
                 const t = s0.kinds![k]
                 return (
                   <div key={k} role="button" tabIndex={0} onClick={() => setScope(`kind:${k}`)} onKeyDown={e => { if (e.key === 'Enter') setScope(`kind:${k}`) }}
-                    style={{ ...card, cursor: 'pointer', borderTop: `4px solid ${SK[k].color}` }}>
+                    style={{ ...card, cursor: 'pointer', borderTop: `4px solid ${SK.get(k).color}` }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                      {chip(k)}<b style={{ fontSize: 15 }}>{SK[k].label}</b>
+                      {chip(k)}<b style={{ fontSize: 15 }}>{SK.get(k).label}</b>
                       <span style={{ marginLeft: 'auto', fontSize: 12, color: INK3 }}>Details →</span>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8, fontSize: 12, color: INK2 }}>
@@ -322,7 +323,7 @@ export function DashboardPanel({ onGo, onOpenProperty, unsaved = false, stayType
                         <div key={l}><div style={{ fontSize: 22, fontWeight: 600, color: '#1f1f1f', fontVariantNumeric: 'tabular-nums' }}>{v}</div>{l}</div>
                       ))}
                     </div>
-                    <div style={{ marginTop: 10 }}><Meter pct={t.properties.occupancyNext30Days} label={`${SK[k].label} occupancy next 30 days`} /></div>
+                    <div style={{ marginTop: 10 }}><Meter pct={t.properties.occupancyNext30Days} label={`${SK.get(k).label} occupancy next 30 days`} /></div>
                   </div>
                 )
               })}

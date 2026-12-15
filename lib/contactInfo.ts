@@ -50,6 +50,46 @@ export function useSiteDetails() {
   return { email: pick('email'), instagram: pick('instagram'), footerBrand: pick('footerBrand'), copyright: pick('copyright') }
 }
 
+// Contact page "About Our Properties" + cancellation policy (Admin → Contact); used when a box is left empty
+export const CONTACT_PAGE_DEFAULTS = {
+  aboutTitle: 'About Our Properties',
+  aboutText: 'Basera Stays operates through a network of owned, leased, managed, and partner-associated properties under a unified hospitality brand.\nEvery property under Basera Stays is completely managed by the Basera team. There are no third-party vendors involved.',
+  propertiesHeading: 'The following properties are associated with Basera Stays:',
+  propertiesList: 'Aravali Farm\nRaj Residency (Standard, Deluxe, Super Deluxe)\nHotel ShivAura (Deluxe, Super Deluxe)\nHero Farm\nAravali Farm Noida',
+  unitSuffix: "A Unit of Basera Stay's",
+  cancelTitle: 'Free Cancellation',
+  cancelText: 'Guests will receive a 100% refund on full Payment',
+  cancelHeading: 'Cancellation Policy',
+  notesTitle: 'Important Notes',
+  notesText: 'After receiving your query, we will call you to take confirmation. Once the token amount is received, we will share an official booking confirmation with all the details through our official email ID: {email}.',
+  codePrefix: 'BAS',
+  codeLabel: 'Property Code',
+}
+
+export function useContactPageTexts() {
+  const c = useContent()?.contact
+  const pick = (k: keyof typeof CONTACT_PAGE_DEFAULTS) => c?.[k]?.trim() || CONTACT_PAGE_DEFAULTS[k]
+  const lines = (s: string) => s.split('\n').map(l => l.trim()).filter(Boolean)
+  return {
+    aboutTitle: pick('aboutTitle'),
+    aboutParagraphs: lines(pick('aboutText')),
+    propertiesHeading: pick('propertiesHeading'),
+    // one property per line; room types optional in brackets: "Raj Residency (Standard, Deluxe)"
+    properties: lines(pick('propertiesList')).map(l => {
+      const m = /^(.*?)\s*\(([^)]*)\)\s*$/.exec(l)
+      return m ? { name: m[1], rooms: m[2].trim() } : { name: l, rooms: '' }
+    }),
+    unitSuffix: pick('unitSuffix'),
+    cancelTitle: pick('cancelTitle'),
+    cancelText: pick('cancelText'),
+    cancelHeading: pick('cancelHeading'),
+    notesTitle: pick('notesTitle'),
+    notesText: pick('notesText'),
+    codeLabel: pick('codeLabel'),
+    code: (p: { id: string | number; code?: string }) => codeOfProperty(p, pick('codePrefix')),
+  }
+}
+
 // Small texts around the website (Admin → Hero / Slideshow → "Small texts on the website"); used when left empty
 export const TEXT_DEFAULTS = {
   scrollText: 'Scroll Down to explore',
@@ -61,4 +101,16 @@ export function useSiteText() {
   const h = useContent()?.hero
   const pick = (k: keyof typeof TEXT_DEFAULTS) => h?.[k]?.trim() || TEXT_DEFAULTS[k]
   return { scrollText: pick('scrollText'), galleryTitle: pick('galleryTitle'), tagline: pick('tagline'), taglineNote: pick('taglineNote') }
+}
+
+/** Property code shown to guests and in admin: id 1 → BAS001, id 12 → BAS012 (unique because ids are never reused) */
+export const propertyCode = (id: string | number, prefix = CONTACT_PAGE_DEFAULTS.codePrefix) => `${prefix}${String(id).padStart(3, '0')}`
+/** Code of a property: its own code if the admin set one, else automatic (prefix + id). Same rule as the server. */
+export const codeOfProperty = (p: { id: string | number; code?: string }, prefix?: string) =>
+  p.code?.trim() ? p.code.trim().toUpperCase() : propertyCode(p.id, prefix?.trim() || undefined)
+/** Name of the first other property already using this code, or '' */
+export function codeTakenBy(code: string, self: { id: string }, all: { id: string; code?: string; title?: string; cardTitle?: string }[], prefix?: string) {
+  const c = code.trim().toUpperCase()
+  const other = c ? all.find(p => p.id !== self.id && codeOfProperty(p, prefix) === c) : undefined
+  return other ? (other.title || other.cardTitle || `property #${other.id}`) : ''
 }

@@ -3,6 +3,7 @@ import { img } from '@/lib/img'
 
 import { useState, useEffect, useRef } from 'react'
 import { useContent } from '@/lib/useContent'
+import { useT } from '@/lib/texts'
 
 // Guest photo slideshow for a single review card
 const CardPhotoSlideshow = ({
@@ -18,6 +19,7 @@ const CardPhotoSlideshow = ({
   onPhotoChange: (reviewId: number, index: number) => void
   isCenter: boolean
 }) => {
+  const t = useT()
   if (!photos?.length) return null
   const index = currentPhotoIndex % photos.length
   const size = isCenter ? { height: '200px' } : { height: '160px' }
@@ -36,7 +38,7 @@ const CardPhotoSlideshow = ({
           <div
             key={i}
             role="img"
-            aria-label={`Guest photo ${i + 1} of ${photos.length}`}
+            aria-label={t('reviews.photoLabel', { number: i + 1, total: photos.length })}
             style={{
               position: 'absolute',
               top: 0,
@@ -63,7 +65,7 @@ const CardPhotoSlideshow = ({
           <button
             key={i}
             type="button"
-            aria-label={`Go to photo ${i + 1}`}
+            aria-label={t('reviews.goToPhoto', { number: i + 1 })}
             onClick={(e) => { e.stopPropagation(); onPhotoChange(reviewId, i); }}
             style={{
               width: i === index ? 20 : 8,
@@ -88,6 +90,7 @@ const ClientReview = () => {
   const scrollContainerRef = useRef<HTMLDivElement>(null)
 
   const content = useContent()
+  const t = useT()
   const reviews = content?.reviews?.items ?? []
 
   // Star component for better visual appeal
@@ -206,7 +209,7 @@ const ClientReview = () => {
   return (
     <section 
       id="client-reviews" 
-      aria-label="Customer reviews and testimonials for Aravali Farm"
+      aria-label={t('reviews.sectionLabel')}
       style={{
         padding: '5rem 0',
         background: '#f5f1eb',
@@ -287,8 +290,7 @@ const ClientReview = () => {
       padding: '0 1rem',
     }}
   >
-    Hear authentic stories and experiences shared by our happy guests.
-    Their words reflect the memorable moments we strive to create every day.
+    {t('reviews.subtitle')}
   </p>
 </header>
 
@@ -296,7 +298,7 @@ const ClientReview = () => {
         {/* Horizontal Carousel */}
         <div 
           role="region" 
-          aria-label="Customer reviews carousel"
+          aria-label={t('reviews.carouselLabel')}
           className="carousel-wrapper"
           style={{
             position: 'relative',
@@ -311,7 +313,7 @@ const ClientReview = () => {
             onMouseEnter={() => setIsAutoPlay(false)}
             onMouseLeave={() => setTimeout(() => setIsAutoPlay(true), 2000)}
             className="carousel-arrow carousel-arrow-prev"
-            aria-label="Previous review"
+            aria-label={t('reviews.prevReview')}
             type="button"
             style={{
               position: 'absolute',
@@ -343,7 +345,7 @@ const ClientReview = () => {
             onMouseEnter={() => setIsAutoPlay(false)}
             onMouseLeave={() => setTimeout(() => setIsAutoPlay(true), 2000)}
             className="carousel-arrow carousel-arrow-next"
-            aria-label="Next review"
+            aria-label={t('reviews.nextReview')}
             type="button"
             style={{
               position: 'absolute',
@@ -467,7 +469,7 @@ const ClientReview = () => {
                       {review.image ? (
                       <img 
                         src={img(review.image, 828)} 
-                        alt={`${review.source} review for Aravali Farm - Luxury Farmhouse in Gurgaon`}
+                        alt={t('reviews.sourceLogoAlt', { source: review.source })}
                         itemProp="publisher"
                         style={{
                           width: '80%',
@@ -495,7 +497,7 @@ const ClientReview = () => {
                         marginBottom: '1.25rem',
                         transition: 'all 0.5s ease'
                       }}
-                      aria-label={`${review.rating} out of 5 stars`}
+                      aria-label={t('reviews.starsLabel', { rating: review.rating })}
                     >
                       <meta itemProp="ratingValue" content={review.rating.toString()} />
                       <meta itemProp="bestRating" content="5" />
@@ -561,9 +563,9 @@ const ClientReview = () => {
                           transition: 'all 0.5s ease',
                           fontFamily: '"Poppins", "Helvetica Neue", Arial, sans-serif',
                         }}
-                        aria-label={`Review from ${review.source}`}
+                        aria-label={t('reviews.reviewFromLabel', { source: review.source })}
                       >
-                        via {review.source}
+                        {t('reviews.via', { source: review.source })}
                       </p>
                     </footer>
                   </div>
@@ -575,7 +577,7 @@ const ClientReview = () => {
 
           {/* Dots Navigation */}
           <nav 
-            aria-label="Review pagination"
+            aria-label={t('reviews.paginationLabel')}
             className="dots-navigation"
             style={{
               display: 'flex',
@@ -589,7 +591,7 @@ const ClientReview = () => {
               <button
                 key={index}
                 onClick={() => goToSlide(index)}
-                aria-label={`Go to review ${index + 1} of ${reviews.length}`}
+                aria-label={t('reviews.goToReview', { number: index + 1, total: reviews.length })}
                 aria-current={currentIndex === index ? 'true' : 'false'}
                 type="button"
                 style={{

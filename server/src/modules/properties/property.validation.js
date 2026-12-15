@@ -26,6 +26,8 @@ export const propertyFields = z.object({
   poolLabel: str(60, 'Swimming Pool'),
   houseRules: z.array(z.string().trim().max(500)).max(50).default([]),
   mapQuery: str(300),
+  code: z.string().trim().max(20).regex(/^[A-Za-z0-9-]*$/, 'Property code: letters, numbers and - only').transform(s => s.toUpperCase()).default(''),
+  mapUrl: platformUrl, // Google Maps link the admin pasted ("Open in Google Maps" goes here)
   airbnbUrl: platformUrl,
   mmtUrl: platformUrl,
   bookingUrl: platformUrl,

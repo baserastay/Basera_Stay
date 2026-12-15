@@ -27,6 +27,7 @@ import { useContent } from '@/lib/useContent'
 import { usePrimaryContact } from '@/lib/contactInfo'
 import { PlatformBadges } from '@/lib/platforms'
 import { stayKind, stayTypesOf } from '@/lib/propertyTypes'
+import { useT } from '@/lib/texts'
 
 export type { Property } from '@/app/data/properties'
 
@@ -72,6 +73,7 @@ const showPlaceholder = (img: HTMLImageElement) => {
 export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: string; checkOut: string; guestsMin?: number; guests?: string } | null; ids?: string[] }) {
   const router = useRouter()
   const content = useContent()
+  const t = useT()
   const nights = stay ? stayNights(stay.checkIn, stay.checkOut) : []
   const SK = stayTypesOf(content?.stayTypes)
   const properties = (Array.isArray(content?.properties) ? content.properties : [])
@@ -87,7 +89,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
     .sort((a, b) => Number(a.unavailable) - Number(b.unavailable))
   const fmt = (k: string) => new Date(k + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
   // "11-15" → "11–15 guests", "70+" → "70+ guests"
-  const groupText = stay?.guests ? `${stay.guests.replace('-', '–')} guest${stay.guests === '1' ? '' : 's'}` : `${stay?.guestsMin ?? ''} guests`
+  const groupText = stay?.guests ? `${stay.guests.replace('-', '–')} ${stay.guests === '1' ? t('gallery.wordGuest') : t('gallery.wordGuests')}` : `${stay?.guestsMin ?? ''} ${t('gallery.wordGuests')}`
 
   const contact = usePrimaryContact()
 
@@ -133,15 +135,15 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
       <style dangerouslySetInnerHTML={{ __html: ROW_CSS }} />
       <div className="pg-wrap">
       {/* arrows only when the row is wider than the screen (hidden on touch screens, where swiping is natural) */}
-      {canScroll.left && <button type="button" className="pg-arrow pg-left" aria-label="Previous properties" onClick={() => scrollByPage(-1)}>‹</button>}
-      {canScroll.right && <button type="button" className="pg-arrow pg-right" aria-label="More properties" onClick={() => scrollByPage(1)}>›</button>}
+      {canScroll.left && <button type="button" className="pg-arrow pg-left" aria-label={t('gallery.ariaPrevProps')} onClick={() => scrollByPage(-1)}>‹</button>}
+      {canScroll.right && <button type="button" className="pg-arrow pg-right" aria-label={t('gallery.ariaMoreProps')} onClick={() => scrollByPage(1)}>›</button>}
       <div ref={rowRef} className="pg-row" onScroll={updateArrows}>
         {/* content loaded but nothing to list: say so instead of leaving a blank gap */}
         {Array.isArray(content?.properties) && properties.length === 0 && (
           <div style={{ flex: '1 1 100%', textAlign: 'center', padding: '2.5rem 1rem', background: '#ffffff', border: '1px solid rgba(0, 0, 0, 0.08)', borderRadius: '16px', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', color: '#374151' }}>
-            <p style={{ margin: '0 0 0.4rem', fontSize: '1.125rem', fontWeight: 600, color: '#111827' }}>No stays are listed right now</p>
+            <p style={{ margin: '0 0 0.4rem', fontSize: '1.125rem', fontWeight: 600, color: '#111827' }}>{t('gallery.emptyTitle')}</p>
             <p style={{ margin: 0, fontSize: '0.95rem', lineHeight: 1.6 }}>
-              Please check back soon, or call <a href={`tel:${contact.tel}`} style={{ color: '#15803d', fontWeight: 600, whiteSpace: 'nowrap' }}>{contact.display}</a> / <a href={contact.whatsapp} target="_blank" rel="noopener noreferrer" style={{ color: '#15803d', fontWeight: 600 }}>WhatsApp us</a> and we will help you find a place.
+              {t('gallery.emptyBefore')} <a href={`tel:${contact.tel}`} style={{ color: '#15803d', fontWeight: 600, whiteSpace: 'nowrap' }}>{contact.display}</a> / <a href={contact.whatsapp} target="_blank" rel="noopener noreferrer" style={{ color: '#15803d', fontWeight: 600 }}>{t('gallery.emptyWhatsapp')}</a> {t('gallery.emptyAfter')}
             </p>
           </div>
         )}
@@ -200,16 +202,16 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
               />
               {nights.length > 0 && !property.unavailable && (
                 <div style={{ position: 'absolute', top: 12, right: 12, background: '#15803d', color: 'white', padding: '5px 12px', borderRadius: 999, fontSize: '0.8rem', fontWeight: 600, fontFamily: 'sans-serif', zIndex: 2 }}>
-                  ✓ Available for your dates
+                  {t('gallery.badgeAvailable')}
                 </div>
               )}
               {property.unavailable && (
                 <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, color: 'white', textAlign: 'center', padding: 16, fontFamily: 'sans-serif', zIndex: 2 }}>
-                  <span style={{ background: 'rgba(185,28,28,0.95)', padding: '7px 16px', borderRadius: 999, fontWeight: 700, fontSize: '0.95rem', letterSpacing: '0.02em' }}>{property.tooSmall ? `Not available for ${groupText}` : 'Not available for these dates'}</span>
-                  {!property.tooSmall && property.clash.length > 0 && <span style={{ fontSize: '0.8rem', opacity: 0.9 }}>Booked: {property.clash.slice(0, 4).map(fmt).join(', ')}{property.clash.length > 4 ? ` +${property.clash.length - 4} more` : ''}</span>}
+                  <span style={{ background: 'rgba(185,28,28,0.95)', padding: '7px 16px', borderRadius: 999, fontWeight: 700, fontSize: '0.95rem', letterSpacing: '0.02em' }}>{property.tooSmall ? t('gallery.badgeTooSmall', { group: groupText }) : t('gallery.badgeUnavailable')}</span>
+                  {!property.tooSmall && property.clash.length > 0 && <span style={{ fontSize: '0.8rem', opacity: 0.9 }}>{t('gallery.bookedPrefix')} {property.clash.slice(0, 4).map(fmt).join(', ')}{property.clash.length > 4 ? ' ' + t('gallery.bookedMore', { n: property.clash.length - 4 }) : ''}</span>}
                   {property.tooSmall && <>
-                    <span style={{ fontSize: '0.85rem', lineHeight: 1.45, maxWidth: 280 }}>This property does not accept bookings for {groupText}. Please connect with us for a better deal!</span>
-                    <a href={`tel:${contact.tel}`} onClick={e => e.stopPropagation()} style={{ marginTop: 4, background: '#15803d', color: 'white', padding: '7px 18px', borderRadius: 999, fontWeight: 700, fontSize: '0.9rem', textDecoration: 'none' }}>📞 Call us</a>
+                    <span style={{ fontSize: '0.85rem', lineHeight: 1.45, maxWidth: 280 }}>{t('gallery.tooSmallNote', { group: groupText })}</span>
+                    <a href={`tel:${contact.tel}`} onClick={e => e.stopPropagation()} style={{ marginTop: 4, background: '#15803d', color: 'white', padding: '7px 18px', borderRadius: 999, fontWeight: 700, fontSize: '0.9rem', textDecoration: 'none' }}>{t('gallery.callUs')}</a>
                   </>}
                 </div>
               )}
@@ -245,7 +247,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
                   fontFamily: 'sans-serif'
                 }}
               >
-                {property.title}{(() => { const k = stayTypesOf(content?.stayTypes)[stayKind(property.raw)]; return k.showTag && (k.icon || k.one) ? <span style={{ display: 'inline-block', marginLeft: '0.45em', padding: '0.12em 0.6em', fontSize: '0.72em', fontWeight: 600, lineHeight: 1.5, color: k.color, background: k.soft, border: `1px solid ${k.color}33`, borderRadius: 999, whiteSpace: 'nowrap', verticalAlign: '0.12em' }}>{k.icon}{k.icon && k.one ? ' ' : ''}{k.one}</span> : null })()}
+                {property.title}{(() => { const k = stayTypesOf(content?.stayTypes).get(stayKind(property.raw, content?.stayTypes ?? null)); return k.showTag && (k.icon || k.one) ? <span style={{ display: 'inline-block', marginLeft: '0.45em', padding: '0.12em 0.6em', fontSize: '0.72em', fontWeight: 600, lineHeight: 1.5, color: k.color, background: k.soft, border: `1px solid ${k.color}33`, borderRadius: 999, whiteSpace: 'nowrap', verticalAlign: '0.12em' }}>{k.icon}{k.icon && k.one ? ' ' : ''}{k.one}</span> : null })()}
               </h3>
               <p 
                 style={{
@@ -277,7 +279,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
                     fontFamily: 'sans-serif'
                   }}
                 >
-                  {property.bedrooms} bedrooms
+                  {property.bedrooms} {t('gallery.wordBedrooms')}
                 </span>
                 <span 
                   style={{
@@ -290,7 +292,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
                     fontFamily: 'sans-serif'
                   }}
                 >
-                  {property.bathrooms} bathrooms
+                  {property.bathrooms} {t('gallery.wordBathrooms')}
                 </span>
               </div>
 
@@ -324,7 +326,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
                 e.currentTarget.style.color = '#111111';
                 }}
               >
-                {property.tooSmall ? '📞 Call us for a better deal' : property.unavailable ? 'Not Available · See other dates' : 'Check Availability'}
+                {property.tooSmall ? t('gallery.ctaTooSmall') : property.unavailable ? t('gallery.ctaUnavailable') : t('gallery.ctaCheck')}
               </button>
             </div>
           </div>

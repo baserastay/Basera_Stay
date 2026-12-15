@@ -6,12 +6,14 @@ export const SECTION_DEFAULTS = {
   hero: { title: '', buttonText: 'Explore Farmhouse', buttonLink: '/Gallery', scrollText: '', galleryTitle: '', tagline: '', taglineNote: '', slides: [] },
   trustedBy: { title: '', reels: [] },
   reviews: { title: 'What Our Guests Say', items: [] },
+  texts: {},
   contact: {
     formTitle: 'Send Us a Message', formSubtitle: '', buttonText: 'Send Us a Message', successTitle: 'Message Sent Successfully!', successMessage: '',
     phones: [], email: '', instagram: '', footerBrand: '', copyright: '',
+    aboutTitle: '', aboutText: '', propertiesHeading: '', propertiesList: '', unitSuffix: '', cancelTitle: '', cancelText: '', cancelHeading: '', notesTitle: '', notesText: '', codePrefix: '', codeLabel: '',
   },
 }
-export const SECTIONS = ['hero', 'trustedBy', 'reviews', 'contact', 'stayTypes']
+export const SECTIONS = ['hero', 'trustedBy', 'reviews', 'contact', 'stayTypes', 'texts']
 
 export function toSettings(row) {
   const s = { ...row }

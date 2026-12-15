@@ -6,13 +6,16 @@ import Link from 'next/link'
 import ImageModal from '@/app/components/ImageModal'
 import AvailabilityCalendar from '@/app/components/AvailabilityCalendar'
 import { useContent } from '@/lib/useContent'
-import { phoneLinks, usePrimaryContact } from '@/lib/contactInfo'
+import { phoneLinks, usePrimaryContact, useContactPageTexts } from '@/lib/contactInfo'
 import { useDialog } from '@/app/components/useDialog'
 import { PlatformBadges } from '@/lib/platforms'
 import { kindLabel, stayKind, stayTypesOf } from '@/lib/propertyTypes'
 import { saveEnquiry, sendEnquiryEmail, validPhone, todayKey } from '@/lib/saveEnquiry'
 import { bookedSet, stayNights, NO_PHOTO } from '@/app/components/PropertyGallery'
-import { GUEST_OPTIONS, guestLabel, guestLimitError, maxGuestsOf } from '@/lib/guestOptions'
+import { maxGuestsOf } from '@/lib/guestOptions'
+import { isMapLink, placeFromMapLink } from '@/lib/mapLink'
+import { useGuestText } from '@/lib/guestText'
+import { useT } from '@/lib/texts'
 
 interface PropertyDetailsProps {
   propertyId: string
@@ -137,6 +140,7 @@ function FAQItem({ question, answer }: { question: string; answer: string }) {
 // Success Modal Component
 function SuccessModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const contact = useContent()?.contact
+  const t = useT()
   // Numbers come from Admin → "Send Us a Message"; rows without a usable number are skipped,
   // and the main number is shown when the list is empty.
   const primary = usePrimaryContact()
@@ -196,7 +200,7 @@ function SuccessModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
         {/* Close Button Icon - Top Right */}
         <button
           type="button"
-          aria-label="Close"
+          aria-label={t('property.closeAria')}
           onClick={onClose}
           style={{
             position: 'absolute',
@@ -349,7 +353,7 @@ function SuccessModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
                 }}
               >
                 <span aria-hidden="true" style={{ marginRight: '0.4rem', fontSize: '0.95rem' }}>💬</span>
-                WhatsApp
+                {t('property.successWhatsapp')}
               </a>}
             </div>
           ))}
@@ -380,7 +384,7 @@ function SuccessModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
             e.currentTarget.style.boxShadow = 'none'
           }}
         >
-          Close
+          {t('property.successClose')}
         </button>
       </div>
 
@@ -417,6 +421,9 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
   })
 
   const content = useContent()
+  const t = useT()
+  const G = useGuestText()
+  const { unitSuffix, codeLabel, code } = useContactPageTexts()
   const contact = usePrimaryContact()
   // "loaded" = real content arrived (an error body or half an object does not count)
   const loaded = Array.isArray(content?.properties)
@@ -425,8 +432,8 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
   const [slow, setSlow] = useState(false)
   useEffect(() => {
     if (loaded) return
-    const t = setTimeout(() => setSlow(true), 8000)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => setSlow(true), 8000)
+    return () => clearTimeout(timer)
   }, [loaded])
   const couldNotLoad = !loaded && (slow || !!content)
   // Fallbacks so a half-filled property (no photos, no amenities…) still renders
@@ -468,7 +475,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
     const ci = q.get('checkIn') ?? '', co = q.get('checkOut') ?? '', g = q.get('guests') ?? ''
     const datesOk = DATE.test(ci) && DATE.test(co) && ci >= today && co > ci
     // a group above the limit is kept too: the "does not accept bookings" note + Call us then shows
-    const guestsOk = (GUEST_OPTIONS as readonly string[]).includes(g)
+    const guestsOk = G.options.includes(g)
     if (!datesOk && !guestsOk) return
     setInquiryForm(prev => ({
       ...prev,
@@ -506,16 +513,16 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
     const name = inquiryForm.fullName.trim()
     const email = inquiryForm.email.trim()
     const phone = validPhone(inquiryForm.phoneNumber)
-    if (!name) errs.fullName = 'Please enter your name'
-    if (!inquiryForm.phoneNumber.trim()) errs.phoneNumber = 'Phone number is required'
-    else if (!phone) errs.phoneNumber = 'Phone number must be exactly 10 digits'
-    if (!email) errs.email = 'Email is required'
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errs.email = 'Please enter a valid email address'
-    if (!inquiryForm.checkInDate) errs.checkInDate = 'Check-in date is required'
-    else if (inquiryForm.checkInDate < today) errs.checkInDate = 'Check-in date cannot be in the past'
-    if (!inquiryForm.checkOutDate) errs.checkOutDate = 'Check-out date is required'
-    else if (inquiryForm.checkInDate && inquiryForm.checkOutDate <= inquiryForm.checkInDate) errs.checkOutDate = 'Check-out date must be after check-in date'
-    const tooMany = guestLimitError(inquiryForm.numberOfGuests, maxGuests)
+    if (!name) errs.fullName = t('property.errName')
+    if (!inquiryForm.phoneNumber.trim()) errs.phoneNumber = t('property.errPhoneRequired')
+    else if (!phone) errs.phoneNumber = t('property.errPhoneDigits')
+    if (!email) errs.email = t('property.errEmailRequired')
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errs.email = t('property.errEmailInvalid')
+    if (!inquiryForm.checkInDate) errs.checkInDate = t('property.errCheckInRequired')
+    else if (inquiryForm.checkInDate < today) errs.checkInDate = t('property.errCheckInPast')
+    if (!inquiryForm.checkOutDate) errs.checkOutDate = t('property.errCheckOutRequired')
+    else if (inquiryForm.checkInDate && inquiryForm.checkOutDate <= inquiryForm.checkInDate) errs.checkOutDate = t('property.errCheckOutOrder')
+    const tooMany = G.limitError(inquiryForm.numberOfGuests, maxGuests)
     if (tooMany) errs.numberOfGuests = tooMany
     setFieldErrors(errs)
     const firstInvalid = ['fullName', 'phoneNumber', 'email', 'numberOfGuests', 'checkInDate', 'checkOutDate'].find(k => errs[k])
@@ -607,9 +614,9 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
     if (loaded) {
       return (
         <div style={box}>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#1f2937', marginBottom: '0.5rem' }}>Property not found</h2>
-          <p style={{ margin: '0 0 1.5rem', lineHeight: 1.6 }}>This stay is no longer listed. Have a look at our other properties.</p>
-          <Link href="/Gallery" style={btn}>See all properties</Link>
+          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#1f2937', marginBottom: '0.5rem' }}>{t('property.notFoundTitle')}</h2>
+          <p style={{ margin: '0 0 1.5rem', lineHeight: 1.6 }}>{t('property.notFoundText')}</p>
+          <Link href="/Gallery" style={btn}>{t('property.notFoundButton')}</Link>
         </div>
       )
     }
@@ -617,12 +624,12 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
     if (couldNotLoad) {
       return (
         <div style={box} role="alert">
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#1f2937', marginBottom: '0.5rem' }}>We couldn&apos;t load this right now</h2>
-          <p style={{ margin: '0 0 1.5rem', lineHeight: 1.6 }}>Please check your connection and try again. You can also call or WhatsApp us and we will share the details.</p>
+          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#1f2937', marginBottom: '0.5rem' }}>{t('property.loadErrorTitle')}</h2>
+          <p style={{ margin: '0 0 1.5rem', lineHeight: 1.6 }}>{t('property.loadErrorText')}</p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', justifyContent: 'center' }}>
-            <button type="button" onClick={() => window.location.reload()} style={{ ...btn, background: '#111111', color: 'white' }}>Retry</button>
-            <a href={`tel:${contact.tel}`} style={btn}>Call {contact.display}</a>
-            <a href={contact.whatsapp} target="_blank" rel="noopener noreferrer" style={{ ...btn, borderColor: '#15803d', color: '#15803d' }}>WhatsApp</a>
+            <button type="button" onClick={() => window.location.reload()} style={{ ...btn, background: '#111111', color: 'white' }}>{t('property.retry')}</button>
+            <a href={`tel:${contact.tel}`} style={btn}>{t('property.loadErrorCall', { phone: contact.display })}</a>
+            <a href={contact.whatsapp} target="_blank" rel="noopener noreferrer" style={{ ...btn, borderColor: '#15803d', color: '#15803d' }}>{t('property.loadErrorWhatsapp')}</a>
           </div>
         </div>
       )
@@ -630,7 +637,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
     // 3) still loading
     return (
       <div style={{ padding: '2rem', textAlign: 'center' }} role="status">
-        <h2>Loading…</h2>
+        <h2>{t('property.loading')}</h2>
       </div>
     )
   }
@@ -700,7 +707,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
           >
             <path d="M19 12H5M12 19l-7-7 7-7"/>
           </svg>
-          Back to Properties
+          {t('property.back')}
         </Link>
 
       
@@ -717,8 +724,16 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
           fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
           lineHeight: '1.2'
         }}>
-          {property.title}{(() => { const k = stayTypesOf(content?.stayTypes)[stayKind(property)]; return k.showTag && (k.icon || k.one) ? <span style={{ display: 'inline-block', marginLeft: '0.45em', padding: '0.12em 0.6em', fontSize: '0.72em', fontWeight: 600, lineHeight: 1.5, color: k.color, background: k.soft, border: `1px solid ${k.color}33`, borderRadius: 999, whiteSpace: 'nowrap', verticalAlign: '0.12em' }}>{k.icon}{k.icon && k.one ? ' ' : ''}{k.one}</span> : null })()}
+          {property.title}{(() => { const k = stayTypesOf(content?.stayTypes).get(stayKind(property, content?.stayTypes ?? null)); return k.showTag && (k.icon || k.one) ? <span style={{ display: 'inline-block', marginLeft: '0.45em', padding: '0.12em 0.6em', fontSize: '0.72em', fontWeight: 600, lineHeight: 1.5, color: k.color, background: k.soft, border: `1px solid ${k.color}33`, borderRadius: 999, whiteSpace: 'nowrap', verticalAlign: '0.12em' }}>{k.icon}{k.icon && k.one ? ' ' : ''}{k.one}</span> : null })()}
         </h1>
+        {!(property.title || '').toLowerCase().includes(unitSuffix.toLowerCase()) && (
+          <p style={{ fontSize: '0.95rem', fontWeight: 500, color: '#6b7280', margin: '-0.4rem 0 0.75rem 0' }}>
+            – {unitSuffix}
+          </p>
+        )}
+        <p style={{ fontSize: '0.95rem', fontWeight: 500, color: '#6b7280', margin: '0 0 0.75rem 0', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' }}>
+          {codeLabel}: <span style={{ fontWeight: 600, color: '#1f2937' }}>{code(property)}</span>
+        </p>
 
         {/* Location */}
         <div style={{
@@ -790,7 +805,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
               <line x1="9" y1="3" x2="9" y2="21"></line>
             </svg>
-            {property.bedrooms} Bedrooms
+            {t('property.bedrooms', { n: property.bedrooms })}
           </div>
 
           {/* Bathrooms Tag */}
@@ -810,7 +825,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               <line x1="9" y1="3" x2="9" y2="21"></line>
               <line x1="3" y1="9" x2="21" y2="9"></line>
             </svg>
-            {property.bathrooms} Bathrooms
+            {t('property.bathrooms', { n: property.bathrooms })}
           </div>
 
           {/* Swimming Pool Tag (if in amenities) */}
@@ -830,7 +845,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                 <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"></path>
                 <circle cx="12" cy="12" r="3"></circle>
               </svg>
-              {property.poolLabel || 'Swimming Pool'}
+              {property.poolLabel || t('property.poolTag')}
             </div>
           )}
 
@@ -852,7 +867,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
               <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
             </svg>
-            {property.guests ?? '12-25 Guests'}
+            {property.guests ?? t('property.guestsTag')}
           </div>
 
           {/* Price Tag */}
@@ -868,7 +883,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
             fontWeight: '600',
             fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
           }}>
-            {property.price}/night
+            {t('property.perNight', { price: property.price })}
           </div>
         </div>
       </div>
@@ -908,7 +923,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
           >
             <img
               src={img(property.images[0], 1200)}
-              alt="Main property image"
+              alt={t('property.altMain')}
               style={{
                 width: '100%',
                 height: '100%',
@@ -948,7 +963,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               >
                 <img
                   src={img(property.images[1], 828)}
-                  alt="Property image 2"
+                  alt={t('property.altPhoto', { n: 2 })}
                   style={{
                     width: '100%',
                     height: '100%',
@@ -982,7 +997,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               >
                 <img
                   src={img(property.images[2], 828)}
-                  alt="Property image 3"
+                  alt={t('property.altPhoto', { n: 3 })}
                   style={{
                     width: '100%',
                     height: '100%',
@@ -1013,7 +1028,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                       fontWeight: 'bold',
                       marginBottom: '1rem'
                     }}>
-                      +{property.images.length - 3} More
+                      {t('property.morePhotos', { n: property.images.length - 3 })}
                     </div>
                   </div>
                 )}
@@ -1053,7 +1068,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                       e.currentTarget.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.2)';
                     }}
                   >
-                    View photos
+                    {t('property.viewPhotos')}
                   </button>
                 )}
               </div>
@@ -1093,7 +1108,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
           >
             <img
               src={img(property.images[0], 1200)}
-              alt="Main property image"
+              alt={t('property.altMain')}
               style={{
                 width: '100%',
                 height: '100%',
@@ -1132,7 +1147,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               >
                 <img
                   src={img(property.images[1], 828)}
-                  alt="Property image 2"
+                  alt={t('property.altPhoto', { n: 2 })}
                   style={{
                     width: '100%',
                     height: '100%',
@@ -1165,7 +1180,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               >
                 <img
                   src={img(property.images[2], 828)}
-                  alt="Property image 3"
+                  alt={t('property.altPhoto', { n: 3 })}
                   style={{
                     width: '100%',
                     height: '100%',
@@ -1196,7 +1211,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                       fontWeight: 'bold',
                       marginBottom: '0.75rem'
                     }}>
-                      +{property.images.length - 3} More
+                      {t('property.morePhotos', { n: property.images.length - 3 })}
                     </div>
                   </div>
                 )}
@@ -1236,7 +1251,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                       e.currentTarget.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.2)';
                     }}
                   >
-                    View photos
+                    {t('property.viewPhotos')}
                   </button>
                 )}
               </div>
@@ -1273,7 +1288,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               fontWeight: '600',
               fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
             }}>
-              About This Venue
+              {t('property.aboutTitle')}
             </h2>
             <p style={{
               fontSize: '1rem',
@@ -1302,7 +1317,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               fontWeight: '600',
               fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
             }}>
-              Amenities & Features
+              {t('property.amenitiesTitle')}
             </h2>
             <div style={{
               display: 'grid',
@@ -1349,7 +1364,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               fontWeight: '600',
               fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
             }}>
-              House Rules
+              {t('property.houseRulesTitle')}
             </h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               {(property.houseRules ?? []).map((rule, i) => (
@@ -1365,16 +1380,22 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
           <div className="avail-map-row">
             <AvailabilityCalendar bookedDates={property.bookedDates ?? []} months={2} fill />
             <div style={{ background: 'white', borderRadius: '12px', padding: '2rem', boxShadow: '0 2px 10px rgba(0, 0, 0, 0.05)', border: '1px solid #f0f0f0', display: 'flex', flexDirection: 'column', boxSizing: 'border-box', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', textTransform: 'none' }}>
-              <h2 style={{ fontSize: '1.8rem', color: '#333', margin: '0 0 0.5rem', fontWeight: 600, fontFamily: 'inherit' }}>Location</h2>
-              <p style={{ color: '#666', margin: '0 0 1rem', fontSize: '0.95rem' }}>📍 {property.location || 'Location on request'}</p>
-              {(property.mapQuery || property.location) ? (
-                <>
-                  <iframe title="Map" src={`https://www.google.com/maps?q=${encodeURIComponent(property.mapQuery || property.location)}&output=embed`}
-                    style={{ width: '100%', flex: 1, minHeight: 260, border: 0, borderRadius: 10 }} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
-                  <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(property.mapQuery || property.location)}`} target="_blank" rel="noopener noreferrer"
-                    style={{ marginTop: 12, fontSize: '0.9rem', color: '#1a73e8', textDecoration: 'none', fontWeight: 500 }}>Open in Google Maps ↗</a>
-                </>
-              ) : <div style={{ flex: 1, minHeight: 200, borderRadius: 10, background: '#f5f5f5', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999', fontSize: '0.9rem' }}>Map coming soon</div>}
+              <h2 style={{ fontSize: '1.8rem', color: '#333', margin: '0 0 0.5rem', fontWeight: 600, fontFamily: 'inherit' }}>{t('property.locationTitle')}</h2>
+              <p style={{ color: '#666', margin: '0 0 1rem', fontSize: '0.95rem' }}>📍 {property.location || t('property.locationFallback')}</p>
+              {(() => {
+                // exact link from admin wins for "Open in Google Maps"; the embedded map needs a place/address
+                const linkOk = isMapLink(property.mapUrl)
+                const place = property.mapQuery || placeFromMapLink(property.mapUrl) || property.location
+                if (!place && !linkOk) return <div style={{ flex: 1, minHeight: 200, borderRadius: 10, background: '#f5f5f5', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999', fontSize: '0.9rem' }}>{t('property.mapSoon')}</div>
+                return (
+                  <>
+                    {place && <iframe title={t('property.mapTitle')} src={`https://www.google.com/maps?q=${encodeURIComponent(place)}&output=embed`}
+                      style={{ width: '100%', flex: 1, minHeight: 260, border: 0, borderRadius: 10 }} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />}
+                    <a href={linkOk ? property.mapUrl!.trim() : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`} target="_blank" rel="noopener noreferrer"
+                      style={{ marginTop: 12, fontSize: '0.9rem', color: '#1a73e8', textDecoration: 'none', fontWeight: 500 }}>{t('property.openMaps')}</a>
+                  </>
+                )
+              })()}
             </div>
           </div>
           <style>{`
@@ -1404,7 +1425,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                 fontWeight: '600',
                 fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
               }}>
-                Frequently Asked Questions
+                {t('property.faqTitle')}
               </h2>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                 {property.faqs.map((faq, index) => (
@@ -1506,7 +1527,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                 marginBottom: '0.25rem',
                 fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
               }}>
-                SELECTED
+                {t('property.selectedBadge')}
               </div>
               <div style={{
                 fontSize: '0.95rem',
@@ -1539,7 +1560,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   color: '#333',
                   marginBottom: '0.5rem',
                   fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
-                }}>Selected Property</label>
+                }}>{t('property.labelProperty')}</label>
                 <input
                   id="enquiry-selectedProperty"
                   type="text"
@@ -1569,7 +1590,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   color: '#333',
                   marginBottom: '0.5rem',
                   fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
-                }}>Full Name *</label>
+                }}>{t('property.labelName')}</label>
                 <input
                   id="enquiry-fullName"
                   type="text"
@@ -1579,7 +1600,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   value={inquiryForm.fullName}
                   onChange={handleInquiryChange}
                   required
-                  placeholder="Enter your full name"
+                  placeholder={t('property.phName')}
                   style={{
                     width: '100%',
                     padding: '0.75rem',
@@ -1602,7 +1623,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   color: '#333',
                   marginBottom: '0.5rem',
                   fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
-                }}>Phone Number *</label>
+                }}>{t('property.labelPhone')}</label>
                 <input
                   id="enquiry-phoneNumber"
                   type="tel"
@@ -1612,7 +1633,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   value={inquiryForm.phoneNumber}
                   onChange={handleInquiryChange}
                   required
-                  placeholder="Enter 10-digit phone number"
+                  placeholder={t('property.phPhone')}
                   maxLength={16}
                   inputMode="tel"
                   autoComplete="tel"
@@ -1638,7 +1659,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   color: '#333',
                   marginBottom: '0.5rem',
                   fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
-                }}>Email Address *</label>
+                }}>{t('property.labelEmail')}</label>
                 <input
                   id="enquiry-email"
                   type="email"
@@ -1648,7 +1669,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   value={inquiryForm.email}
                   onChange={handleInquiryChange}
                   required
-                  placeholder="Enter your email address"
+                  placeholder={t('property.phEmail')}
                   style={{
                     width: '100%',
                     padding: '0.75rem',
@@ -1671,7 +1692,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   color: '#333',
                   marginBottom: '0.5rem',
                   fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
-                }}>Number of Guests</label>
+                }}>{t('property.labelGuests')}</label>
                 <select
                   id="enquiry-numberOfGuests"
                   name="numberOfGuests"
@@ -1687,16 +1708,16 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
                   }}
                 >
-                  <option value="">Select guests</option>
-                  {GUEST_OPTIONS.map(g => <option key={g} value={g}>{guestLabel(g)}</option>)}
+                  <option value="">{t('property.selectGuests')}</option>
+                  {G.options.map(g => <option key={g} value={g}>{G.label(g)}</option>)}
                 </select>
-                <small style={{ display: 'block', marginTop: 4, color: '#6b7280', fontSize: '0.8rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', textTransform: 'none', letterSpacing: 'normal', fontWeight: 400 }}>{maxGuests ? `Maximum ${maxGuests} guests allowed at this property` : null}</small>
-                {guestLimitError(inquiryForm.numberOfGuests, maxGuests) ? (
+                <small style={{ display: 'block', marginTop: 4, color: '#6b7280', fontSize: '0.8rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', textTransform: 'none', letterSpacing: 'normal', fontWeight: 400 }}>{maxGuests ? t('property.maxGuests', { n: maxGuests }) : null}</small>
+                {G.limitError(inquiryForm.numberOfGuests, maxGuests) ? (
                   // same note as the greyed-out card in the Gallery search
                   <div id="enquiry-numberOfGuests-error" role="alert" style={{ marginTop: 8, background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 10, padding: '12px 14px', fontFamily: 'sans-serif' }}>
-                    <div style={{ display: 'inline-block', background: '#b91c1c', color: 'white', padding: '4px 12px', borderRadius: 999, fontWeight: 700, fontSize: '0.85rem', marginBottom: 6 }}>Not available for {inquiryForm.numberOfGuests.replace('-', '–')} guests</div>
-                    <p style={{ margin: '0 0 10px', color: '#7f1d1d', fontSize: '0.88rem', lineHeight: 1.45 }}>This property does not accept bookings for {inquiryForm.numberOfGuests.replace('-', '–')} guests. Please connect with us for a better deal!</p>
-                    <a href={`tel:${contact.tel}`} style={{ display: 'inline-block', background: '#15803d', color: 'white', padding: '8px 18px', borderRadius: 999, fontWeight: 700, fontSize: '0.9rem', textDecoration: 'none' }}>📞 Call us</a>
+                    <div style={{ display: 'inline-block', background: '#b91c1c', color: 'white', padding: '4px 12px', borderRadius: 999, fontWeight: 700, fontSize: '0.85rem', marginBottom: 6 }}>{t('property.notAvailableBadge', { guests: inquiryForm.numberOfGuests.replace('-', '–') })}</div>
+                    <p style={{ margin: '0 0 10px', color: '#7f1d1d', fontSize: '0.88rem', lineHeight: 1.45 }}>{t('property.notAvailableText', { guests: inquiryForm.numberOfGuests.replace('-', '–') })}</p>
+                    <a href={`tel:${contact.tel}`} style={{ display: 'inline-block', background: '#15803d', color: 'white', padding: '8px 18px', borderRadius: 999, fontWeight: 700, fontSize: '0.9rem', textDecoration: 'none' }}>{t('property.callUs')}</a>
                   </div>
                 ) : fieldErrors.numberOfGuests && (
                   <div id="enquiry-numberOfGuests-error" role="alert" style={errorText}>{fieldErrors.numberOfGuests}</div>
@@ -1711,7 +1732,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   color: '#333',
                   marginBottom: '0.5rem',
                   fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
-                }}>Check-in Date *</label>
+                }}>{t('property.labelCheckIn')}</label>
                 <input
                   id="enquiry-checkInDate"
                   type="date"
@@ -1721,7 +1742,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   value={inquiryForm.checkInDate}
                   onChange={handleInquiryChange}
                   required
-                  placeholder="dd/mm/yyyy"
+                  placeholder={t('property.phDate')}
                   min={today}
                   style={{
                     width: '100%',
@@ -1745,7 +1766,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   color: '#333',
                   marginBottom: '0.5rem',
                   fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
-                }}>Check-out Date *</label>
+                }}>{t('property.labelCheckOut')}</label>
                 <input
                   id="enquiry-checkOutDate"
                   type="date"
@@ -1755,7 +1776,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   value={inquiryForm.checkOutDate}
                   onChange={handleInquiryChange}
                   required
-                  placeholder="dd/mm/yyyy"
+                  placeholder={t('property.phDate')}
                   min={inquiryForm.checkInDate ? nextDay(inquiryForm.checkInDate) : nextDay(today)}
                   style={{
                     width: '100%',
@@ -1771,7 +1792,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                 )}
                 {bookedClash.length > 0 && (
                   <div role="status" style={{ ...errorText, color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '6px', padding: '0.5rem 0.75rem' }}>
-                    These dates look unavailable (booked: {bookedClash.slice(0, 4).map(fmtDay).join(', ')}{bookedClash.length > 4 ? ` +${bookedClash.length - 4} more` : ''}). You can still send your enquiry and we will suggest the closest free dates.
+                    {t('property.bookedWarning', { dates: bookedClash.slice(0, 4).map(fmtDay).join(', ') + (bookedClash.length > 4 ? t('property.bookedMore', { n: bookedClash.length - 4 }) : '') })}
                   </div>
                 )}
               </div>
@@ -1784,14 +1805,14 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   color: '#333',
                   marginBottom: '0.5rem',
                   fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
-                }}>Message</label>
+                }}>{t('property.labelMessage')}</label>
                 <textarea
                   id="enquiry-message"
                   name="message"
                   value={inquiryForm.message}
                   onChange={handleInquiryChange}
                   rows={4}
-                  placeholder="Tell us about your requirements..."
+                  placeholder={t('property.phMessage')}
                   style={{
                     width: '100%',
                     padding: '0.75rem',
@@ -1807,10 +1828,10 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
 
               {sendFailed && (
                 <div role="alert" style={{ ...errorText, marginTop: 0, lineHeight: 1.5 }}>
-                  Sorry, we couldn&apos;t send your message right now. Please try again, or reach us directly: call{' '}
+                  {t('property.sendFailedText')}{' '}
                   <a href={`tel:${contact.tel}`} style={{ color: '#b91c1c', fontWeight: 600, whiteSpace: 'nowrap' }}>{contact.display}</a>
-                  {' '}or{' '}
-                  <a href={contact.whatsapp} target="_blank" rel="noopener noreferrer" style={{ color: '#b91c1c', fontWeight: 600 }}>WhatsApp us</a>.
+                  {' '}{t('property.sendFailedOr')}{' '}
+                  <a href={contact.whatsapp} target="_blank" rel="noopener noreferrer" style={{ color: '#b91c1c', fontWeight: 600 }}>{t('property.sendFailedWhatsapp')}</a>.
                 </div>
               )}
 
@@ -1837,7 +1858,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   e.currentTarget.style.background = isSubmitting ? '#a0aec0' : '#4A5568'
                 }}
               >
-                {isSubmitting ? 'Sending…' : (content?.contact?.buttonText ?? 'Send Us a Message')}
+                {isSubmitting ? t('property.sending') : (content?.contact?.buttonText ?? 'Send Us a Message')}
               </button>
             </form>
           </div>

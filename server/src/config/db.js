@@ -129,6 +129,12 @@ CREATE TABLE IF NOT EXISTS settings (
   "createdAt" timestamptz NOT NULL DEFAULT now(),
   "updatedAt" timestamptz NOT NULL DEFAULT now()
 );
+-- Own property code (empty = automatic BAS + id)
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS code text NOT NULL DEFAULT '';
+-- Exact Google Maps link for a property (Admin → property → Location link)
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS "mapUrl" text NOT NULL DEFAULT '';
+-- Website texts edited in Admin → Website Texts ({ "page.key": "text" }; a missing key = built-in default)
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS texts jsonb NOT NULL DEFAULT '{}';
 
 CREATE TABLE IF NOT EXISTS enquiries (
   id text PRIMARY KEY,

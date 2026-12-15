@@ -1,5 +1,6 @@
 'use client'
 import { img } from '@/lib/img'
+import { useT } from '@/lib/texts'
 
 import { useEffect, useRef, useState } from 'react'
 import { useDialog } from '@/app/components/useDialog'
@@ -15,6 +16,7 @@ interface ImageModalProps {
 
 const ImageModal = ({ imageSrc, onClose, onNext, onPrev, currentIndex, totalImages }: ImageModalProps) => {
   const [imageLoaded, setImageLoaded] = useState(false)
+  const t = useT()
 
   const boxRef = useRef<HTMLDivElement>(null)
   // scroll lock (html + body), focus in/out, Tab trap and Escape
@@ -37,7 +39,7 @@ const ImageModal = ({ imageSrc, onClose, onNext, onPrev, currentIndex, totalImag
       ref={boxRef}
       role="dialog"
       aria-modal="true"
-      aria-label={totalImages && currentIndex !== undefined ? `Photo ${currentIndex + 1} of ${totalImages}` : 'Photo viewer'}
+      aria-label={totalImages && currentIndex !== undefined ? t('gallery.viewerPhotoOf', { n: currentIndex + 1, total: totalImages }) : t('gallery.viewerAria')}
       tabIndex={-1}
       style={{
         outline: 'none',
@@ -55,7 +57,7 @@ const ImageModal = ({ imageSrc, onClose, onNext, onPrev, currentIndex, totalImag
       {/* Close Button */}
       <button
         type="button"
-        aria-label="Close photo viewer"
+        aria-label={t('gallery.viewerClose')}
         onClick={(e) => { e.stopPropagation(); onClose() }}
         className="image-modal-close-btn"
         style={{
@@ -98,7 +100,7 @@ const ImageModal = ({ imageSrc, onClose, onNext, onPrev, currentIndex, totalImag
           {/* Previous Button */}
           <button
             type="button"
-            aria-label="Previous photo"
+            aria-label={t('gallery.viewerPrev')}
             onClick={(e) => {
               e.stopPropagation()
               onPrev()
@@ -140,7 +142,7 @@ const ImageModal = ({ imageSrc, onClose, onNext, onPrev, currentIndex, totalImag
           {/* Next Button */}
           <button
             type="button"
-            aria-label="Next photo"
+            aria-label={t('gallery.viewerNext')}
             onClick={(e) => {
               e.stopPropagation()
               onNext()
@@ -198,7 +200,7 @@ const ImageModal = ({ imageSrc, onClose, onNext, onPrev, currentIndex, totalImag
       >
         <img
           src={img(imageSrc, 1920)}
-          alt="Full size view"
+          alt={t('gallery.viewerAlt')}
           onLoad={() => setImageLoaded(true)}
           style={{
             maxWidth: '100%',
@@ -240,7 +242,7 @@ const ImageModal = ({ imageSrc, onClose, onNext, onPrev, currentIndex, totalImag
                 animation: 'spin 1s linear infinite'
               }}
             ></div>
-            Loading...
+            {t('gallery.viewerLoading')}
           </div>
         )}
       </div>
@@ -287,7 +289,7 @@ const ImageModal = ({ imageSrc, onClose, onNext, onPrev, currentIndex, totalImag
           fontFamily: 'Arial, sans-serif'
         }}
       >
-  Use arrow keys to navigate 
+  {t('gallery.viewerHint')}
       </div>
       
       {/* CSS for loading spinner animation */}

@@ -15,6 +15,8 @@ export interface PropertyItem {
   hidden?: boolean // kept in admin but not shown on the website
   deletedAt?: string
   mapQuery?: string // address / place shown on Google map
+  code?: string // own property code (e.g. RES-01); empty = automatic BAS + id
+  mapUrl?: string // exact Google Maps link (share link) — used for "Open in Google Maps"
   airbnbUrl?: string // same property on Airbnb
   mmtUrl?: string // on MakeMyTrip
   bookingUrl?: string // on Booking.com
@@ -22,14 +24,17 @@ export interface PropertyItem {
 }
 export interface Listing { platform: string; name: string; url: string; logo: string; hidden: boolean }
 export interface Phone { number: string; whatsapp: string }
-export interface ContactSettings { formTitle: string; formSubtitle: string; buttonText: string; successTitle: string; successMessage: string; phones: Phone[]; email?: string; instagram?: string; footerBrand?: string; copyright?: string }
+export interface ContactSettings { formTitle: string; formSubtitle: string; buttonText: string; successTitle: string; successMessage: string; phones: Phone[]; email?: string; instagram?: string; footerBrand?: string; copyright?: string; aboutTitle?: string; aboutText?: string; propertiesHeading?: string; propertiesList?: string; unitSuffix?: string; cancelTitle?: string; cancelText?: string; cancelHeading?: string; notesTitle?: string; notesText?: string; codePrefix?: string; codeLabel?: string }
 export interface StayKindSettings { label: string; one: string; icon: string; points: string; color: string; soft: string; showTag: boolean }
-export interface StayTypes { farm: StayKindSettings; hotel: StayKindSettings; splitSections: boolean }
+/** A tag/section the admin added (besides Farmhouse and Airbnb). id looks like "tag:villa"; a property joins it by propertyType = id */
+export interface StayExtra extends StayKindSettings { id: string }
+export interface StayTypes { farm: StayKindSettings; hotel: StayKindSettings; splitSections: boolean; extra?: StayExtra[] }
 export interface SiteContent {
   version?: string // set by the backend; sent back on save to detect conflicting edits
   nextPropertyId?: string // admin only (backend): id the next new property must use, so ids are never reused
   contact: ContactSettings
   stayTypes?: StayTypes
+  texts?: Record<string, string> // Admin → Website Texts
   hero: { title: string; buttonText: string; buttonLink: string; slides: Slide[]; scrollText?: string; galleryTitle?: string; tagline?: string; taglineNote?: string }
   trustedBy: { title: string; reels: Reel[] }
   reviews: { title: string; items: Review[] }

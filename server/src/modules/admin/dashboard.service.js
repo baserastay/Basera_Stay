@@ -2,6 +2,7 @@
 import { userRepository } from '../users/user.repository.js'
 import { propertyRepository } from '../properties/property.repository.js'
 import { enquiryRepository } from '../enquiries/enquiry.repository.js'
+import { settingsRepository } from '../settings/settings.repository.js'
 
 const pad = n => String(n).padStart(2, '0')
 const key = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -32,23 +33,30 @@ export const dashboardService = {
     const prevWeekStart = addDays(today, -13)
     const chartStart = addDays(today, -13)
 
-    const [{ total: users, active: activeUsers, blocked: blockedUsers, admins, newSince: newUsers }, live, trash, enquiries] = await Promise.all([
+    const [{ total: users, active: activeUsers, blocked: blockedUsers, admins, newSince: newUsers }, live, trash, enquiries, settings] = await Promise.all([
       userRepository.stats(weekAgo),
       propertyRepository.listLive(), propertyRepository.count({ deletedAt: { $ne: null } }),
       enquiryRepository.listForDashboard(),
+      settingsRepository.get(),
     ])
 
     // Link enquiries to properties by id, or by title for forms that only send the name
     const liveIds = new Set(live.map(p => p.publicId))
     const byTitle = new Map(live.flatMap(p => [[p.title?.trim().toLowerCase(), p.publicId], [p.cardTitle?.trim().toLowerCase(), p.publicId]]).filter(([t]) => t))
     const propOf = e => (e.propertyId && liveIds.has(e.propertyId) ? e.propertyId : byTitle.get(e.propertyTitle?.trim().toLowerCase()) ?? null)
-    const kindOfProp = p => ((p.propertyType ?? '').trim().toLowerCase() === 'hotel' ? 'hotel' : 'farm')
+    // kind = 'hotel' | 'tag:<slug>' (a tag the admin added) | 'farm' (everything else, incl. a deleted tag) — same rule as the website
+    const tagIds = (Array.isArray(settings?.stayTypes?.extra) ? settings.stayTypes.extra : []).map(e => e?.id).filter(Boolean)
+    const KINDS = ['farm', 'hotel', ...tagIds]
+    const kindOfProp = p => {
+      const t = (p.propertyType ?? '').trim()
+      return t.toLowerCase() === 'hotel' ? 'hotel' : tagIds.includes(t) ? t : 'farm'
+    }
 
     // Enquiry numbers for the whole site, per property and per kind, counted in ONE pass over the enquiries
     // (they arrive newest first, so the first 5 of each group are its "recent" ones).
     const chartDays = daysFrom(chartStart, 14), dayIndex = new Map(chartDays.map((d, i) => [d, i]))
     const tally = () => ({ total: 0, new: 0, contacted: 0, closed: 0, last7Days: 0, prev7Days: 0, daily: new Array(14).fill(0), recent: [] })
-    const all = tally(), perProp = new Map(live.map(p => [p.publicId, tally()])), perKind = { farm: tally(), hotel: tally() }
+    const all = tally(), perProp = new Map(live.map(p => [p.publicId, tally()])), perKind = Object.fromEntries(KINDS.map(k => [k, tally()]))
     const kindOf = new Map(live.map(p => [p.publicId, kindOfProp(p)]))
     let unassigned = 0
     for (const e of enquiries) {
@@ -84,7 +92,7 @@ export const dashboardService = {
       if (!p.mapQuery) issues.push('No map location')
       return {
         kind: kindOf.get(p.publicId), propertyType: p.propertyType || 'Farmhouse',
-        id: p.publicId, title: p.cardTitle || p.title, location: p.cardLocation || p.location, price: p.cardPrice || p.price,
+        id: p.publicId, title: p.title || p.cardTitle, location: p.cardLocation || p.location, price: p.cardPrice || p.price,
         coverImage: p.coverImage || p.images[0] || '', hidden: p.hidden, photos: p.images.length,
         occupancy: {
           next7: Math.round((count(next7) / 7) * 100), next30: Math.round((count(next30) / 30) * 100),
@@ -112,7 +120,7 @@ export const dashboardService = {
         needAttention: list.filter(p => p.issues.length).length,
       }
     }
-    const kinds = Object.fromEntries(['farm', 'hotel'].map(k => {
+    const kinds = Object.fromEntries(KINDS.map(k => {
       const list = properties.filter(p => p.kind === k)
       return [k, { properties: { ...totals(list), inRecovery: 0 }, enquiries: { ...enqStats(perKind[k]), unassigned: 0 } }]
     }))

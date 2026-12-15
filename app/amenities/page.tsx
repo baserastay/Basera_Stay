@@ -4,8 +4,10 @@ import Navigation from '@/app/components/Navigation'
 import Footer from '@/app/components/Footer'
 import ScrollToTopButton from '@/app/components/ScrollToTopButton'
 import Link from 'next/link'
+import { useT } from '@/lib/texts'
 
 export default function AmenitiesPage() {
+  const t = useT()
   return (
     <div style={{ 
       minHeight: '100vh', 
@@ -26,7 +28,7 @@ export default function AmenitiesPage() {
           marginBottom: '1rem',
           textShadow: '0 2px 10px rgba(0, 0, 0, 0.2)'
         }}>
-          Amenities That Make Every Farm Stay Special in Gurgaon
+          {t('amenities.heroTitle')}
         </h1>
         <p style={{
           fontSize: 'clamp(1rem, 2.5vw, 1.5rem)',
@@ -34,7 +36,7 @@ export default function AmenitiesPage() {
           margin: '0 auto',
           opacity: 0.95
         }}>
-          Discover premium amenities at our luxury farm in Gurgaon – perfect for farm stay, farm rental, and farm vacation experiences
+          {t('amenities.heroSubtitle')}
         </p>
       </section>
 
@@ -53,33 +55,33 @@ export default function AmenitiesPage() {
           {[
             {
               icon: '🏊',
-              title: 'Private Swimming Pool',
-              description: 'Enjoy a crystal-clear private pool perfect for swimming, pool parties, and creating unforgettable memories with family and friends.'
+              title: t('amenities.main1Title'),
+              description: t('amenities.main1Text')
             },
             {
               icon: '🌳',
-              title: 'Lush Green Lawn',
-              description: 'Spacious 5000+ sq ft lawn area ideal for outdoor activities, games, celebrations, and enjoying the scenic beauty of nature.'
+              title: t('amenities.main2Title'),
+              description: t('amenities.main2Text')
             },
             {
               icon: '❄️',
-              title: 'Air-Conditioned Rooms',
-              description: 'Modern, fully air-conditioned bedrooms with premium furnishings for a comfortable and luxurious stay.'
+              title: t('amenities.main3Title'),
+              description: t('amenities.main3Text')
             },
             {
               icon: '🍖',
-              title: 'BBQ & Bonfire Area',
-              description: 'Perfect setup for evening gatherings with a dedicated BBQ area and cozy bonfire for making s\'mores and stories.'
+              title: t('amenities.main4Title'),
+              description: t('amenities.main4Text')
             },
             {
               icon: '🍳',
-              title: 'Fully Equipped Kitchen',
-              description: 'Modern kitchen with all cooking essentials, gas connection, refrigerator, and utensils for your home-cooked meals.'
+              title: t('amenities.main5Title'),
+              description: t('amenities.main5Text')
             },
             {
               icon: '📡',
-              title: 'High-Speed WiFi',
-              description: 'Complimentary high-speed internet throughout the property to stay connected and entertain guests.'
+              title: t('amenities.main6Title'),
+              description: t('amenities.main6Text')
             }
           ].map((amenity, index) => (
             <div key={index} style={{
@@ -142,7 +144,7 @@ export default function AmenitiesPage() {
             marginBottom: '1rem',
             color: '#1a202c'
           }}>
-            Additional Features & Facilities
+            {t('amenities.extraTitle')}
           </h2>
           <div style={{
             width: '100px',
@@ -158,18 +160,18 @@ export default function AmenitiesPage() {
             gap: '1.5rem'
           }}>
             {[
-              'Ample Parking Space (6+ vehicles)',
-              'Premium Sound System',
-              'Projector for Screenings',
-              'Indoor Games & Entertainment',
-              'Outdoor Seating Areas',
-              'Security & Privacy',
-              'Pet-Friendly Venue',
-              '24/7 Caretaker Service',
-              'Power Backup',
-              'Water Cooler',
-              'First Aid Kit',
-              'Fire Safety Equipment'
+              t('amenities.extra1'),
+              t('amenities.extra2'),
+              t('amenities.extra3'),
+              t('amenities.extra4'),
+              t('amenities.extra5'),
+              t('amenities.extra6'),
+              t('amenities.extra7'),
+              t('amenities.extra8'),
+              t('amenities.extra9'),
+              t('amenities.extra10'),
+              t('amenities.extra11'),
+              t('amenities.extra12')
             ].map((feature, index) => (
               <div key={index} style={{
                 display: 'flex',
@@ -223,7 +225,7 @@ export default function AmenitiesPage() {
           marginBottom: '3rem',
           color: '#1a202c'
         }}>
-          Amenities by Category
+          {t('amenities.categoryTitle')}
         </h2>
 
         <div style={{
@@ -244,14 +246,14 @@ export default function AmenitiesPage() {
               marginBottom: '1.5rem',
               color: '#2a5139'
             }}>
-              ✨ Luxury & Comfort
+              {t('amenities.luxuryTitle')}
             </h3>
             <ul style={{
               listStyle: 'none',
               padding: 0,
               margin: 0
             }}>
-              {['Private Pool', 'Air Conditioning', 'Premium Beddings', 'Modern Furnishings', 'Hot Water 24/7'].map((item, i) => (
+              {[t('amenities.luxury1'), t('amenities.luxury2'), t('amenities.luxury3'), t('amenities.luxury4'), t('amenities.luxury5')].map((item, i) => (
                 <li key={i} style={{
                   padding: '0.75rem 0',
                   borderBottom: i < 4 ? '1px solid #e5e7eb' : 'none',
@@ -277,14 +279,14 @@ export default function AmenitiesPage() {
               marginBottom: '1.5rem',
               color: '#2a5139'
             }}>
-              🎮 Entertainment
+              {t('amenities.funTitle')}
             </h3>
             <ul style={{
               listStyle: 'none',
               padding: 0,
               margin: 0
             }}>
-              {['Sound System', 'Projector Setup', 'Indoor Games', 'TV with Cable', 'WiFi Internet'].map((item, i) => (
+              {[t('amenities.fun1'), t('amenities.fun2'), t('amenities.fun3'), t('amenities.fun4'), t('amenities.fun5')].map((item, i) => (
                 <li key={i} style={{
                   padding: '0.75rem 0',
                   borderBottom: i < 4 ? '1px solid #e5e7eb' : 'none',
@@ -310,14 +312,14 @@ export default function AmenitiesPage() {
               marginBottom: '1.5rem',
               color: '#2a5139'
             }}>
-              🌳 Outdoor Activities
+              {t('amenities.outdoorTitle')}
             </h3>
             <ul style={{
               listStyle: 'none',
               padding: 0,
               margin: 0
             }}>
-              {['Large Lawn Area', 'BBQ Setup', 'Bonfire Pit', 'Outdoor Seating', 'Garden View'].map((item, i) => (
+              {[t('amenities.outdoor1'), t('amenities.outdoor2'), t('amenities.outdoor3'), t('amenities.outdoor4'), t('amenities.outdoor5')].map((item, i) => (
                 <li key={i} style={{
                   padding: '0.75rem 0',
                   borderBottom: i < 4 ? '1px solid #e5e7eb' : 'none',
@@ -343,14 +345,14 @@ export default function AmenitiesPage() {
               marginBottom: '1.5rem',
               color: '#2a5139'
             }}>
-              🔒 Safety & Security
+              {t('amenities.safetyTitle')}
             </h3>
             <ul style={{
               listStyle: 'none',
               padding: 0,
               margin: 0
             }}>
-              {['Security Guard', 'CCTV Surveillance', 'First Aid Kit', 'Fire Safety', 'Power Backup'].map((item, i) => (
+              {[t('amenities.safety1'), t('amenities.safety2'), t('amenities.safety3'), t('amenities.safety4'), t('amenities.safety5')].map((item, i) => (
                 <li key={i} style={{
                   padding: '0.75rem 0',
                   borderBottom: i < 4 ? '1px solid #e5e7eb' : 'none',
@@ -377,7 +379,7 @@ export default function AmenitiesPage() {
           fontWeight: '700',
           marginBottom: '1.5rem'
         }}>
-          Experience Luxury at Our Farm in Gurgaon - My Farm Stay
+          {t('amenities.ctaTitle')}
         </h2>
         <p style={{
           fontSize: 'clamp(1rem, 2vw, 1.3rem)',
@@ -385,7 +387,7 @@ export default function AmenitiesPage() {
           maxWidth: '700px',
           margin: '0 auto 2.5rem'
         }}>
-          Book your stay today and enjoy all these premium amenities designed for your comfort and entertainment
+          {t('amenities.ctaText')}
         </p>
         <div style={{
           display: 'flex',
@@ -414,7 +416,7 @@ export default function AmenitiesPage() {
               e.currentTarget.style.transform = 'translateY(0)';
               e.currentTarget.style.boxShadow = '0 4px 15px rgba(0, 0, 0, 0.2)';
             }}>
-              Book Now
+              {t('amenities.ctaBook')}
             </button>
           </Link>
           <Link href="/Gallery">
@@ -437,7 +439,7 @@ export default function AmenitiesPage() {
               e.currentTarget.style.background = 'transparent';
               e.currentTarget.style.color = 'white';
             }}>
-              View Photos
+              {t('amenities.ctaPhotos')}
             </button>
           </Link>
         </div>

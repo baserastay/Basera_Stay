@@ -8,10 +8,11 @@ import { stayNights, capacityOf, bookedSet } from '@/app/components/PropertyGall
 import SplitGallery from '@/app/components/SplitGallery'
 import { useContent } from '@/lib/useContent'
 import HeroBackdrop from '@/app/components/HeroBackdrop'
-import { GUEST_OPTIONS, guestLabel } from '@/lib/guestOptions'
+import { useGuestText } from '@/lib/guestText'
 import Footer from '@/app/components/Footer'
 import { useSiteText } from '@/lib/contactInfo'
 import ScrollToTopButton from '@/app/components/ScrollToTopButton'
+import { useT } from '@/lib/texts'
 
 export default function GalleryPage() {
   const [checkInDate, setCheckInDate] = useState('')
@@ -22,12 +23,14 @@ export default function GalleryPage() {
   // /Gallery?type=farm or ?type=hotel (header "Farmhouse" / "Airbnb" buttons) preselects it
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get('type')
-    if (t === 'hotel' || t === 'farm') setStayType(t)
+    if (t) setStayType(t)
   }, [])
 
   const [stay, setStay] = useState<{ checkIn: string; checkOut: string; guestsMin?: number; guests?: string } | null>(null)
 
   const [error, setError] = useState('')
+  const t = useT()
+  const G = useGuestText()
   const content = useContent()
   const text = useSiteText() // small texts: editable in Admin → Hero / Slideshow
   const d = new Date()
@@ -72,14 +75,14 @@ export default function GalleryPage() {
       if (explicit) scrollToResults()
       return
     }
-    if (!checkInDate && !checkOutDate) return fail('Please select your dates, number of guests or property type.')
-    if (!checkInDate) return fail('Please select a check-in date.')
-    if (!checkOutDate) return fail('Please select a check-out date.')
-    if (!DATE.test(checkInDate) || !DATE.test(checkOutDate)) return fail('Please enter valid dates.')
-    if (checkInDate < today) return fail('Check-in date cannot be in the past.')
-    if (checkOutDate <= checkInDate) return fail('Check-out date must be after the check-in date.')
-    if (checkInDate > maxKey) return fail('Bookings can be made up to 2 years in advance only.')
-    if (stayNights(checkInDate, checkOutDate).length > 60) return fail('Maximum stay is 60 nights. For longer stays please contact us.')
+    if (!checkInDate && !checkOutDate) return fail(t('gallery.errNothingChosen'))
+    if (!checkInDate) return fail(t('gallery.errNoCheckIn'))
+    if (!checkOutDate) return fail(t('gallery.errNoCheckOut'))
+    if (!DATE.test(checkInDate) || !DATE.test(checkOutDate)) return fail(t('gallery.errInvalidDates'))
+    if (checkInDate < today) return fail(t('gallery.errPastCheckIn'))
+    if (checkOutDate <= checkInDate) return fail(t('gallery.errCheckOutOrder'))
+    if (checkInDate > maxKey) return fail(t('gallery.errTooFarAhead'))
+    if (stayNights(checkInDate, checkOutDate).length > 60) return fail(t('gallery.errTooLong'))
     setError('')
     setStay({ checkIn: checkInDate, checkOut: checkOutDate, guestsMin, guests })
     if (explicit) scrollToResults()
@@ -87,9 +90,10 @@ export default function GalleryPage() {
 
   // Summary for the search result banner
   const nights = stay ? stayNights(stay.checkIn, stay.checkOut) : []
-  const all = (content?.properties ?? []).filter(p => stayType === 'all' || stayKind(p) === stayType)
+  const all = (content?.properties ?? []).filter(p => stayType === 'all' || stayKind(p, content?.stayTypes ?? null) === stayType)
   const KINDS = stayTypesOf(content?.stayTypes)
-  const kindWord = stayType === 'all' ? 'properties' : KINDS[stayType].label.toLowerCase()
+  const kindWord = stayType === 'all' ? t('gallery.wordProperties') : KINDS.get(stayType).label.toLowerCase()
+  const kindOne = stayType === 'all' ? t('gallery.wordProperty') : kindWord
   const fits = (p: { guests?: string }) => { const cap = capacityOf(p.guests); return !stay?.guestsMin || cap === null || stay.guestsMin <= cap }
   const availableCount = all.filter(p => fits(p) && !nights.some(n => bookedSet(p.bookedDates).has(n))).length
   const fmt = (k: string) => new Date(k + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -177,7 +181,7 @@ export default function GalleryPage() {
               {/* Check-in Date */}
               <div className="form-field">
                 <label className="form-label" htmlFor="gallery-check-in">
-                  Check-in Date <span className="required" aria-hidden="true">*</span>
+                  {t('gallery.checkInLabel')} <span className="required" aria-hidden="true">*</span>
                 </label>
                 <div className="input-wrapper">
                   <input
@@ -196,7 +200,7 @@ export default function GalleryPage() {
               {/* Check-out Date */}
               <div className="form-field">
                 <label className="form-label" htmlFor="gallery-check-out">
-                  Check-out Date <span className="required" aria-hidden="true">*</span>
+                  {t('gallery.checkOutLabel')} <span className="required" aria-hidden="true">*</span>
                 </label>
                 <div className="input-wrapper">
                   <input
@@ -207,7 +211,7 @@ export default function GalleryPage() {
                     onChange={(e) => { setCheckOutDate(e.target.value); setError('') }}
                     required
                     className="form-input date-input"
-                    placeholder="dd/mm/yyyy"
+                    placeholder={t('gallery.datePlaceholder')}
                   />
                   <span className="input-icon" aria-hidden="true">📅</span>
                 </div>
@@ -216,7 +220,7 @@ export default function GalleryPage() {
               {/* Number of Guests */}
               <div className="form-field">
                 <label className="form-label" htmlFor="gallery-guests">
-                  Number of Guests
+                  {t('gallery.guestsLabel')}
                 </label>
                 <div className="input-wrapper">
                   <select
@@ -225,8 +229,8 @@ export default function GalleryPage() {
                     onChange={(e) => { setNumberOfGuests(e.target.value); setError('') }}
                     className="form-input form-select"
                   >
-                    <option value="">Select guests</option>
-                    {GUEST_OPTIONS.map(g => <option key={g} value={g}>{guestLabel(g)}</option>)}
+                    <option value="">{t('gallery.guestsPlaceholder')}</option>
+                    {G.options.map(g => <option key={g} value={g}>{G.label(g)}</option>)}
                   </select>
                   <span className="input-icon chevron" aria-hidden="true">▼</span>
                 </div>
@@ -235,7 +239,7 @@ export default function GalleryPage() {
               {/* Property Type */}
               <div className="form-field">
                 <label className="form-label" htmlFor="gallery-type">
-                  Property Type
+                  {t('gallery.typeLabel')}
                 </label>
                 <div className="input-wrapper">
                   <select
@@ -244,9 +248,10 @@ export default function GalleryPage() {
                     onChange={(e) => { setStayType(e.target.value as View); setError('') }}
                     className="form-input form-select"
                   >
-                    <option value="all">All properties</option>
-                    <option value="farm">{KINDS.farm.icon} {KINDS.farm.one}</option>
-                    <option value="hotel">{KINDS.hotel.icon} {KINDS.hotel.one}</option>
+                    <option value="all">{t('gallery.typeAll')}</option>
+                    {KINDS.list.filter(k => (content?.properties ?? []).some(p => stayKind(p, content?.stayTypes ?? null) === k.key) || k.key === stayType).map(k => (
+                      <option key={k.key} value={k.key}>{k.icon} {k.one}</option>
+                    ))}
                   </select>
                   <span className="input-icon chevron" aria-hidden="true">▼</span>
                 </div>
@@ -257,7 +262,7 @@ export default function GalleryPage() {
                 type="submit"
                 className="search-button"
               >
-                Search
+                {t('gallery.searchButton')}
               </button>
             </form>
           </div>
@@ -280,15 +285,15 @@ export default function GalleryPage() {
           {stay && !error && content && (
             <div style={{ maxWidth: 1400, margin: '0 auto 1rem', background: 'white', border: '1px solid #e7dfd2', padding: '14px 18px', borderRadius: 12, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 15 }}>
               {stay.checkIn
-                ? <span>📅 <b>{fmt(stay.checkIn)}</b> → <b>{fmt(stay.checkOut)}</b> · {nights.length} night{nights.length > 1 ? 's' : ''}{stay.guests ? <> · 👥 <b>{guestLabel(stay.guests)}</b></> : null}</span>
-                : <span>👥 <b>{guestLabel(stay.guests ?? '')}</b></span>}
+                ? <span>📅 <b>{fmt(stay.checkIn)}</b> → <b>{fmt(stay.checkOut)}</b> · {nights.length} {nights.length > 1 ? t('gallery.wordNights') : t('gallery.wordNight')}{stay.guests ? <> · 👥 <b>{G.label(stay.guests)}</b></> : null}</span>
+                : <span>👥 <b>{G.label(stay.guests ?? '')}</b></span>}
               <span style={{ color: availableCount ? '#15803d' : '#b91c1c', fontWeight: 600 }}>
                 {availableCount
-                  ? `${availableCount} of ${all.length} ${kindWord} ${stay.checkIn ? 'available' : 'fit'}${stay.guestsMin ? ` for ${guestLabel(stay.guests ?? '').toLowerCase()}` : ''}`
-                  : !all.some(fits) ? `No ${kindWord === 'properties' ? 'property' : kindWord} takes ${guestLabel(stay.guests ?? '').toLowerCase()} — please choose fewer guests or contact us`
-                  : `No ${kindWord === 'properties' ? 'property' : kindWord} is available for these dates${stay.guestsMin ? ' and group size' : ''} — try other dates`}
+                  ? t(stay.checkIn ? 'gallery.countAvailable' : 'gallery.countFit', { count: availableCount, total: all.length, kind: kindWord }) + (stay.guestsMin ? ' ' + t('gallery.countForGroup', { group: G.label(stay.guests ?? '').toLowerCase() }) : '')
+                  : !all.some(fits) ? t('gallery.noneFit', { kind: kindOne, group: G.label(stay.guests ?? '').toLowerCase() })
+                  : t(stay.guestsMin ? 'gallery.noneAvailableGroup' : 'gallery.noneAvailable', { kind: kindOne })}
               </span>
-              <button type="button" onClick={() => { searched.current = false; setStay(null); setError(''); setCheckInDate(''); setCheckOutDate(''); setNumberOfGuests(''); setStayType('all') }} style={{ marginLeft: 'auto', border: '1px solid #d1d5db', background: 'white', borderRadius: 999, padding: '6px 14px', cursor: 'pointer' }}>Clear search</button>
+              <button type="button" onClick={() => { searched.current = false; setStay(null); setError(''); setCheckInDate(''); setCheckOutDate(''); setNumberOfGuests(''); setStayType('all') }} style={{ marginLeft: 'auto', border: '1px solid #d1d5db', background: 'white', borderRadius: 999, padding: '6px 14px', cursor: 'pointer' }}>{t('gallery.clearSearch')}</button>
             </div>
           )}
           <SplitGallery stay={stay} view={stayType} onViewChange={setStayType} />

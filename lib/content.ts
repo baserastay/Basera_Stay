@@ -38,6 +38,7 @@ export function normalize(c: any): SiteContent {
       items: (c?.reviews?.items ?? []).map((r: any) => ({ ...r, rating: Math.min(5, Math.max(1, num(r?.rating, 5))), photos: strArr(r?.photos) })) },
     contact: { formTitle: 'Send Us a Message', formSubtitle: '', buttonText: 'Send Us a Message', successTitle: 'Message Sent Successfully!', successMessage: '', phones: [], ...(c?.contact ?? {}) },
     stayTypes: c?.stayTypes,
+    texts: c?.texts ?? {},
     properties: props.map(fixId),
     trash: (Array.isArray(c?.trash) ? c.trash : []).map(normProperty).map(fixId),
   }

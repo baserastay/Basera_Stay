@@ -2,7 +2,7 @@
 // Change it here and the Gallery search, property page and contact page all update.
 export const GUEST_OPTIONS = ['1', '2', '3', '4', '5-10', '11-15', '16-20', '21-25', '26-40', '41-70', '70+'] as const
 
-export const guestLabel = (v: string) => (v === '1' ? '1 Guest' : `${v} Guests`)
+export const guestLabel = (v: string, one = '{n} Guest', many = '{n} Guests') => (v === '1' ? one : many).split('{n}').join(v)
 
 /** Smallest number of people a choice means: "2-4" → 2, "70+" → 70, "5" → 5 */
 export const guestsLow = (v?: string): number | null => {
@@ -17,10 +17,10 @@ export function maxGuestsOf(guests?: string): number | null {
 }
 
 /** Guest choices for one property: anything above its limit is dropped, a range crossing it is cut ("11-15" → "11-12") */
-export function guestOptionsFor(cap: number | null): string[] {
-  if (!cap) return [...GUEST_OPTIONS]
+export function guestOptionsFor(cap: number | null, list: readonly string[] = GUEST_OPTIONS): string[] {
+  if (!cap) return [...list]
   const out: string[] = []
-  for (const g of GUEST_OPTIONS) {
+  for (const g of list) {
     const low = guestsLow(g)!
     if (low > cap) continue
     const high = g.endsWith('+') ? Infinity : Number(g.split('-')[1] ?? low)
@@ -31,5 +31,5 @@ export function guestOptionsFor(cap: number | null): string[] {
 }
 
 /** Error text when the chosen guests are more than the property allows, else '' */
-export const guestLimitError = (choice: string | undefined, cap: number | null) =>
-  cap && (guestsLow(choice) ?? 0) > cap ? `This property allows maximum ${cap} guests` : ''
+export const guestLimitError = (choice: string | undefined, cap: number | null, msg = 'This property allows maximum {max} guests') =>
+  cap && (guestsLow(choice) ?? 0) > cap ? msg.split('{max}').join(String(cap)) : ''

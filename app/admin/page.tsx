@@ -3,12 +3,14 @@ import { Children, useEffect, useId, useRef, useState } from 'react'
 import type { SiteContent, PropertyItem, Review, Reel, Slide, ContactSettings } from '@/lib/types'
 import AvailabilityCalendar from '@/app/components/AvailabilityCalendar'
 import AddPropertyWizard from './AddPropertyWizard'
-import { kindOptions, kindLabel, stayKind, stayTypesOf, STAY_DEFAULTS, HEX, type StayKind } from '@/lib/propertyTypes'
+import { kindOptions, kindLabel, kindValue, stayKind, stayTypesOf, newTagId, STAY_DEFAULTS, NEW_TAG_DEFAULTS, HEX, type StayKind, type StayView } from '@/lib/propertyTypes'
 import type { StayTypes, StayKindSettings } from '@/lib/types'
 import { DashboardPanel, EnquiriesPanel, UsersPanel } from './BackendPanels'
 import { maxGuestsOf, guestsLow, guestLabel, GUEST_OPTIONS } from '@/lib/guestOptions'
 import { PlatformBadges } from '@/lib/platforms'
-import { SITE_DEFAULTS, TEXT_DEFAULTS } from '@/lib/contactInfo'
+import { isMapLink } from '@/lib/mapLink'
+import { GROUPS as TEXT_GROUPS } from '@/lib/texts/groups'
+import { SITE_DEFAULTS, TEXT_DEFAULTS, CONTACT_PAGE_DEFAULTS, propertyCode, codeOfProperty, codeTakenBy } from '@/lib/contactInfo'
 import { PLATFORM_PRESETS, PlatformLogo, isLink, listingsOf } from '@/lib/platforms'
 import type { Listing } from '@/lib/types'
 
@@ -236,6 +238,61 @@ function Field({ label, value, onChange, area, inputProps }: { label: string; va
   )
 }
 
+// multi-line box with grey placeholder (empty = website uses the default text)
+function TextBox({ label, value, onChange, placeholder, max }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; max?: number }) {
+  const id = useId()
+  return (
+    <div>
+      <label style={S.label} htmlFor={id}>{label}</label>
+      <textarea id={id} style={{ ...S.input, minHeight: 110 }} value={value} placeholder={placeholder} maxLength={max} onChange={e => onChange(e.target.value)} />
+    </div>
+  )
+}
+
+// Admin → Website Texts: every fixed text on the website, grouped by page, with search
+function TextsEditor({ value, onChange }: { value: Record<string, string>; onChange: (v: Record<string, string>) => void }) {
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState<string | null>(TEXT_GROUPS[0]?.id ?? null)
+  const set = (key: string, v: string) => {
+    const next = { ...value }
+    if (v.trim()) next[key] = v; else delete next[key]
+    onChange(next)
+  }
+  const needle = q.trim().toLowerCase()
+  const groups = TEXT_GROUPS.map(g => ({ ...g, items: needle ? g.items.filter(i => (i.label + ' ' + i.default + ' ' + (value[i.key] ?? '')).toLowerCase().includes(needle)) : g.items })).filter(g => g.items.length)
+  return (
+    <div>
+      <h1 style={{ margin: 0, fontSize: 26, color: G }}>Website Texts</h1>
+      <p style={{ margin: '4px 0 16px', color: '#6b5e4b', fontSize: 14 }}>Change any text on the website. Leave a box empty to keep the text shown in grey. Click <b>Save changes</b> when done.</p>
+      <input style={{ ...S.input, marginBottom: 16 }} placeholder="Search texts… (e.g. pool, booking, footer)" value={q} onChange={e => setQ(e.target.value)} aria-label="Search website texts" />
+      {groups.length === 0 && <div style={{ ...S.card, textAlign: 'center', color: '#6b5e4b' }}>No text matches “{q}”.</div>}
+      {groups.map(g => {
+        const isOpen = !!needle || open === g.id
+        const changed = g.items.filter(i => value[i.key]?.trim()).length
+        return (
+          <div key={g.id} style={S.card}>
+            <button onClick={() => setOpen(isOpen && !needle ? null : g.id)} aria-expanded={isOpen}
+              style={{ all: 'unset', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', width: '100%', fontWeight: 700, fontSize: 16 }}>
+              <span>{g.title} <span style={{ fontWeight: 400, fontSize: 13, color: '#6b5e4b' }}>({g.items.length} texts{changed ? `, ${changed} changed` : ''})</span></span>
+              <span>{isOpen ? '▾' : '▸'}</span>
+            </button>
+            {isOpen && <div style={{ marginTop: 12 }}>
+              {g.items.map(i => (
+                <div key={i.key} style={{ marginBottom: 6 }}>
+                  {i.long || i.default.length > 90
+                    ? <TextBox label={i.label} value={value[i.key] ?? ''} placeholder={i.default} max={5000} onChange={v => set(i.key, v)} />
+                    : <Field label={i.label} value={value[i.key] ?? ''} onChange={v => set(i.key, v)} inputProps={{ placeholder: i.default, maxLength: 5000 }} />}
+                  {i.hint && <div style={{ fontSize: 12, color: '#8a7a62', marginTop: -4 }}>{i.hint}</div>}
+                </div>
+              ))}
+            </div>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 // whole number between 0 and max (the server rejects 2.5 or -3)
 const wholeNumber = (v: string, max = 100) => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)))
 
@@ -319,41 +376,74 @@ function StringList({ label, items, onChange }: { label: string; items: string[]
   )
 }
 
-/** Farmhouse / Hotel: tag on the cards + section heading on the website — all editable */
-function StayTypesEditor({ value, onChange }: { value: StayTypes; onChange: (v: StayTypes) => void }) {
-  const put = (k: StayKind, patch: Partial<StayKindSettings>) => onChange({ ...value, [k]: { ...value[k], ...patch } })
-  const color = (k: StayKind, field: 'color' | 'soft', label: string) => (
+/** Tags & sections: Farmhouse, Airbnb and any tags the admin adds. Tag on the cards + section on the website — all editable */
+function StayTypesEditor({ value, onChange, counts }: { value: StayView; onChange: (v: StayTypes) => void; counts: Record<string, number> }) {
+  const [newName, setNewName] = useState('')
+  const plain = (v: StayView): StayTypes => ({ farm: v.farm, hotel: v.hotel, splitSections: v.splitSections, extra: v.extra })
+  const put = (k: StayKind, patch: Partial<StayKindSettings>) => {
+    const base = plain(value)
+    if (k === 'farm' || k === 'hotel') onChange({ ...base, [k]: { ...base[k], ...patch } })
+    else onChange({ ...base, extra: value.extra.map(e => (e.id === k ? { ...e, ...patch } : e)) })
+  }
+  const addTag = () => {
+    const name = newName.trim()
+    if (!name) return
+    const id = newTagId(name, value.extra.map(e => e.id))
+    onChange({ ...plain(value), extra: [...value.extra, { id, ...NEW_TAG_DEFAULTS, label: name, one: name, points: '' }] })
+    setNewName('')
+  }
+  const removeTag = (k: StayKind, label: string) => {
+    const n = counts[k] ?? 0
+    if (!confirm(`Delete the tag "${label}"?${n ? `\n\n${n} ${n === 1 ? 'property uses' : 'properties use'} it and will move to ${value.farm.label}.` : ''}`)) return
+    onChange({ ...plain(value), extra: value.extra.filter(e => e.id !== k) })
+  }
+  const moveTag = (k: StayKind, d: number) => {
+    const a = [...value.extra]; const i = a.findIndex(e => e.id === k); const j = i + d
+    if (i < 0 || j < 0 || j >= a.length) return
+    ;[a[i], a[j]] = [a[j], a[i]]; onChange({ ...plain(value), extra: a })
+  }
+  const defaultsOf = (k: StayKind): StayKindSettings => (k === 'farm' ? STAY_DEFAULTS.farm : k === 'hotel' ? STAY_DEFAULTS.hotel : NEW_TAG_DEFAULTS)
+  const color = (k: StayKind, v: StayKindSettings, field: 'color' | 'soft', label: string) => (
     <div>
       <div style={S.label}>{label}</div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <input type="color" aria-label={`${k === 'farm' ? 'Farmhouse' : 'Airbnb'} ${label.toLowerCase()} (picker)`} value={HEX.test(value[k][field]) ? value[k][field] : STAY_DEFAULTS[k][field]} onChange={e => put(k, { [field]: e.target.value })} style={{ width: 44, height: 40, padding: 2, border: '1px solid #e2d8c6', borderRadius: 8, background: 'white', cursor: 'pointer', flexShrink: 0 }} />
-        <input style={S.input} aria-label={`${k === 'farm' ? 'Farmhouse' : 'Airbnb'} ${label.toLowerCase()} (code like #1f6b3a)`} value={value[k][field]} onChange={e => put(k, { [field]: e.target.value.trim() })} />
+        <input type="color" aria-label={`${v.one} ${label.toLowerCase()} (picker)`} value={HEX.test(v[field]) ? v[field] : defaultsOf(k)[field]} onChange={e => put(k, { [field]: e.target.value })} style={{ width: 44, height: 40, padding: 2, border: '1px solid #e2d8c6', borderRadius: 8, background: 'white', cursor: 'pointer', flexShrink: 0 }} />
+        <input style={S.input} aria-label={`${v.one} ${label.toLowerCase()} (code like #1f6b3a)`} value={v[field]} onChange={e => put(k, { [field]: e.target.value.trim() })} />
       </div>
-      {!HEX.test(value[k][field]) && <p style={{ color: '#b91c1c', fontSize: 12, margin: '4px 0 0' }}>Use a colour like #1f6b3a (default is used until fixed)</p>}
+      {!HEX.test(v[field]) && <p style={{ color: '#b91c1c', fontSize: 12, margin: '4px 0 0' }}>Use a colour like #1f6b3a (default is used until fixed)</p>}
     </div>
   )
   return (
     <details className="st-ed" style={{ ...S.card, padding: 0, marginBottom: 20 }}>
       <summary style={{ padding: '14px 18px', cursor: 'pointer', fontWeight: 700, color: G, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', listStyle: 'none' }}>
-        🎨 Farmhouse / Airbnb tags & sections
-        <span style={{ display: 'inline-flex', gap: 6 }}>
-          {(['farm', 'hotel'] as const).map(k => <span key={k} style={{ background: value[k].color, color: 'white', fontSize: 12, padding: '3px 10px', borderRadius: 999 }}>{value[k].icon} {value[k].one}</span>)}
+        🎨 Tags & sections
+        <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+          {value.list.map(k => <span key={k.key} style={{ background: HEX.test(k.color) ? k.color : defaultsOf(k.key).color, color: 'white', fontSize: 12, padding: '3px 10px', borderRadius: 999 }}>{k.icon} {k.one}</span>)}
         </span>
-        <span style={{ marginLeft: 'auto', fontWeight: 400, fontSize: 13, color: '#6b5e4b' }}>Click to customise ▾</span>
+        <span style={{ marginLeft: 'auto', fontWeight: 400, fontSize: 13, color: '#6b5e4b' }}>Click to customise or add a tag ▾</span>
       </summary>
       <div style={{ padding: '0 18px 18px' }}>
         <label style={{ ...S.label, display: 'flex', alignItems: 'center', gap: 8, textTransform: 'none', letterSpacing: 0, fontSize: 14, margin: '4px 0 14px' }}>
-          <input type="checkbox" checked={value.splitSections} onChange={e => onChange({ ...value, splitSections: e.target.checked })} />
-          Show separate sections on the Gallery page (when both kinds exist)
+          <input type="checkbox" checked={value.splitSections} onChange={e => onChange({ ...plain(value), splitSections: e.target.checked })} />
+          Show separate sections on the Gallery page (when properties have 2 or more different tags)
         </label>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', background: '#faf8f4', border: '1px dashed #d9cdb8', borderRadius: 12, padding: 14, marginBottom: 16 }}>
+          <div style={{ flex: '1 1 220px' }}>
+            <label style={S.label} htmlFor="new-tag-name">Add a new tag (e.g. Villa, Hotel Room, Resort)</label>
+            <input id="new-tag-name" style={S.input} value={newName} maxLength={40} placeholder="Tag name" onChange={e => setNewName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addTag() } }} />
+          </div>
+          <button style={{ ...S.primary, padding: '11px 18px' }} disabled={!newName.trim() || value.extra.length >= 20} onClick={addTag}>+ Add tag</button>
+          <p style={{ flexBasis: '100%', margin: 0, fontSize: 13, color: '#6b5e4b' }}>Then open a property and choose this tag as its <b>Property type</b>, or use “Move to…” on a property card. It gets its own section and tab on the website.</p>
+        </div>
         <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
-          {(['farm', 'hotel'] as const).map(k => {
-            const v = value[k]
+          {value.list.map(K => {
+            const k = K.key, v: StayKindSettings = K
+            const ci = value.extra.findIndex(e => e.id === k)
             return (
-              <div key={k} className="st-kind" style={{ border: '1px solid #ece4d6', borderLeft: `5px solid ${v.color}`, borderRadius: 12, padding: 14, background: v.soft }}>
+              <div key={k} className="st-kind" style={{ border: '1px solid #ece4d6', borderLeft: `5px solid ${HEX.test(v.color) ? v.color : defaultsOf(k).color}`, borderRadius: 12, padding: 14, background: HEX.test(v.soft) ? v.soft : defaultsOf(k).soft }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
-                  <b style={{ fontSize: 15 }}>{k === 'farm' ? 'Farmhouse (all non-Airbnb types)' : 'Airbnb'}</b>
-                  <span style={{ marginLeft: 'auto', background: v.color, color: 'white', fontSize: 13, fontWeight: 700, padding: '5px 12px', borderRadius: 999 }}>{v.icon} {v.one}</span>
+                  <b style={{ fontSize: 15 }}>{k === 'farm' ? 'Farmhouse (default for all others)' : k === 'hotel' ? 'Airbnb' : 'Your tag'} <span style={{ fontWeight: 400, fontSize: 13, color: '#6b5e4b' }}>· {counts[k] ?? 0} properties</span></b>
+                  <span style={{ marginLeft: 'auto', background: HEX.test(v.color) ? v.color : defaultsOf(k).color, color: 'white', fontSize: 13, fontWeight: 700, padding: '5px 12px', borderRadius: 999 }}>{v.icon} {v.one}</span>
                 </div>
                 <div style={{ display: 'grid', gap: 10, gridTemplateColumns: '90px 1fr' }}>
                   <Field label="Icon" value={v.icon} onChange={x => put(k, { icon: x })} />
@@ -362,13 +452,21 @@ function StayTypesEditor({ value, onChange }: { value: StayTypes; onChange: (v: 
                 <div style={{ marginTop: 10 }}><Field label="Section title" value={v.label} onChange={x => put(k, { label: x })} /></div>
                 <div style={{ marginTop: 10 }}><Field label="Section description" value={v.points} onChange={x => put(k, { points: x })} /></div>
                 <div style={{ display: 'grid', gap: 10, gridTemplateColumns: '1fr 1fr', marginTop: 10 }}>
-                  {color(k, 'color', 'Tag colour')}
-                  {color(k, 'soft', 'Section background')}
+                  {color(k, v, 'color', 'Tag colour')}
+                  {color(k, v, 'soft', 'Section background')}
                 </div>
                 <label style={{ ...S.label, display: 'flex', alignItems: 'center', gap: 8, textTransform: 'none', letterSpacing: 0, fontSize: 14, marginTop: 12 }}>
                   <input type="checkbox" checked={v.showTag} onChange={e => put(k, { showTag: e.target.checked })} /> Show tag on website cards
                 </label>
-                <button style={{ ...S.btn, marginTop: 8 }} onClick={() => onChange({ ...value, [k]: { ...STAY_DEFAULTS[k] } })}>Reset to default</button>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                  {K.custom
+                    ? <>
+                        <button style={S.btn} disabled={ci <= 0} onClick={() => moveTag(k, -1)} aria-label={`Move ${v.one} earlier`}>↑</button>
+                        <button style={S.btn} disabled={ci >= value.extra.length - 1} onClick={() => moveTag(k, 1)} aria-label={`Move ${v.one} later`}>↓</button>
+                        <button style={S.danger} onClick={() => removeTag(k, v.one)}>Delete tag</button>
+                      </>
+                    : <button style={S.btn} onClick={() => put(k, { ...defaultsOf(k) })}>Reset to default</button>}
+                </div>
               </div>
             )
           })}
@@ -436,7 +534,7 @@ function ListingsEditor({ p, onChange, onCopyAll }: { p: PropertyItem; onChange:
   )
 }
 
-function PropertyEditor({ p, set, onCopyAll, stayTypes }: { p: PropertyItem; set: (p: PropertyItem) => void; onCopyAll?: (v: Listing[]) => void; stayTypes?: StayTypes }) {
+function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: { p: PropertyItem; set: (p: PropertyItem) => void; onCopyAll?: (v: Listing[]) => void; stayTypes?: StayTypes; codePrefix?: string; allProps?: PropertyItem[] }) {
   const f = <K extends keyof PropertyItem>(k: K, v: PropertyItem[K]) => set({ ...p, [k]: v })
   const toggle = (k: string) => f('bookedDates', p.bookedDates.includes(k) ? p.bookedDates.filter(d => d !== k) : [...p.bookedDates, k].sort())
   const [from, setFrom] = useState('')
@@ -470,14 +568,27 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes }: { p: PropertyItem; set
       </div>
       <div style={S.card}>
         <h3 style={{ marginTop: 0 }}>Home page card</h3>
-        <Field label="Card title" value={p.cardTitle} onChange={v => f('cardTitle', v)} />
+        <Field label="Card title (shown on Gallery & Home page)" value={p.cardTitle} onChange={v => f('cardTitle', v)} />
         <Field label="Card location" value={p.cardLocation} onChange={v => f('cardLocation', v)} />
         <Field label="Card price" value={p.cardPrice} onChange={v => f('cardPrice', v)} />
         <SingleMedia label="Cover image" value={p.coverImage} onChange={v => f('coverImage', v)} />
       </div>
       <div style={S.card}>
         <h3 style={{ marginTop: 0 }}>Property page</h3>
-        <Field label="Title" value={p.title} onChange={v => f('title', v)} inputProps={{ maxLength: 200 }} />
+        {(() => {
+          const auto = propertyCode(p.id, codePrefix?.trim() || undefined)
+          const mine = codeOfProperty(p, codePrefix)
+          const taken = codeTakenBy(mine, p, allProps ?? [], codePrefix)
+          return (
+            <div style={{ marginBottom: 8 }}>
+              <Field label="Property code (shown on the property page)" value={p.code ?? ''} onChange={v => f('code', v.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20))} inputProps={{ placeholder: `${auto} (automatic)`, maxLength: 20 }} />
+              {taken
+                ? <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '-4px 0 0' }}>⚠ {mine} is already used by “{taken}”. Choose a different code — this can't be saved.</p>
+                : <p style={{ fontSize: 13, color: '#6b5e4b', margin: '-4px 0 0' }}>Shown as <b>{mine}</b>{p.code?.trim() ? <> · <button type="button" onClick={() => f('code', '')} style={{ all: 'unset', color: G, cursor: 'pointer', textDecoration: 'underline' }}>use automatic ({auto})</button></> : ' · leave empty for the automatic code'}</p>}
+            </div>
+          )
+        })()}
+        <Field label="Property name (shown on the property page, e.g. Aravali Farm – A Unit of Basera Stay's)" value={p.title} onChange={v => f('title', v)} inputProps={{ maxLength: 200 }} />
         {!p.title.trim() && <p style={{ color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>A title is needed before this property can be saved.</p>}
         <Field label="Location" value={p.location} onChange={v => f('location', v)} />
         <Field label="Price (shown with /night)" value={p.price} onChange={v => f('price', v)} />
@@ -490,9 +601,9 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes }: { p: PropertyItem; set
       <div style={S.card}>
         <h3 style={{ marginTop: 0 }}>Tags under the title</h3>
         <p style={{ fontSize: 13, color: '#6b5e4b', margin: 0 }}>Shown as: {kindLabel(p, stayTypes)} · {p.bedrooms} Bedrooms · {p.bathrooms} Bathrooms{p.showPool ? ` · ${p.poolLabel || 'Swimming Pool'}` : ''} · {p.guests ?? ''} · {p.price}/night</p>
-        <label style={S.label} htmlFor={uid + 'type'}>Property type</label>
+        <label style={S.label} htmlFor={uid + 'type'}>Property type (tag &amp; section on the website)</label>
         <select id={uid + 'type'} style={S.input} value={p.propertyType ?? ''} onChange={e => f('propertyType', e.target.value)}>
-          {p.propertyType && !['Farmhouse', 'Hotel'].includes(p.propertyType) && <option value={p.propertyType}>{p.propertyType} (old type, counts as {kindOptions(stayTypes)[0].label})</option>}
+          {p.propertyType && !kindOptions(stayTypes).some(o => o.value === p.propertyType) && <option value={p.propertyType}>{p.propertyType.startsWith('tag:') ? 'Deleted tag' : p.propertyType} (counts as {kindOptions(stayTypes)[0].label})</option>}
           {kindOptions(stayTypes).map(t => <option key={t.value} value={t.value}>{t.icon} {t.label}</option>)}
         </select>
         <Field label="Guests" value={p.guests ?? ''} onChange={v => f('guests', v)} />
@@ -509,6 +620,9 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes }: { p: PropertyItem; set
       <div style={S.card}>
         <h3 style={{ marginTop: 0 }}>Location map</h3>
         <Field label="Address / place for Google Map (if empty, the Location above is used)" value={p.mapQuery ?? ''} onChange={v => f('mapQuery', v)} />
+        <Field label="Google Maps link (optional, paste from Google Maps → Share → Copy link)" value={p.mapUrl ?? ''} onChange={v => f('mapUrl', v.trim())} inputProps={{ placeholder: 'https://maps.app.goo.gl/…', maxLength: 1000 }} />
+        {!!p.mapUrl?.trim() && !isMapLink(p.mapUrl) && <p style={{ color: '#b91c1c', fontSize: 13, margin: '-4px 0 8px' }}>Link must start with https://</p>}
+        {isMapLink(p.mapUrl) && <a href={p.mapUrl!.trim()} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13, color: G }}>Test link ↗</a>}
         {p.mapQuery && <iframe title="map" src={`https://www.google.com/maps?q=${encodeURIComponent(p.mapQuery)}&output=embed`} style={{ width: '100%', height: 220, border: 0, borderRadius: 10, marginTop: 10 }} />}
       </div>
       <div style={S.card}><ListingsEditor p={p} onChange={v => f('listings', v)} onCopyAll={onCopyAll} /></div>
@@ -533,7 +647,7 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes }: { p: PropertyItem; set
 const newProperty = (id: string): PropertyItem => ({
   id, title: 'New Farmhouse', location: '', price: 'Starting From ₹10,000', bedrooms: 2, bathrooms: 2, images: [], description: '',
   amenities: [], faqs: [], cardTitle: 'New Farmhouse', cardLocation: '', cardPrice: 'Starting From ₹10,000 / night', coverImage: '', bookedDates: [],
-  propertyType: 'Farmhouse', guests: '12-25 Guests', showPool: true, poolLabel: 'Swimming Pool', houseRules: [], mapQuery: '',
+  propertyType: 'Farmhouse', guests: '12-25 Guests', showPool: true, poolLabel: 'Swimming Pool', houseRules: [], mapQuery: '', mapUrl: '',
 })
 
 // ---- helpers for Save ----
@@ -558,7 +672,7 @@ const sameContent = (a: SiteContent, b: SiteContent) => a === b || JSON.stringif
 const FIELD_LABELS: Record<string, string> = {
   title: 'Title', location: 'Location', price: 'Price', bedrooms: 'Bedrooms', bathrooms: 'Bathrooms', images: 'Photos', description: 'Description',
   amenities: 'Amenities', faqs: 'FAQs', cardTitle: 'Card title', cardLocation: 'Card location', cardPrice: 'Card price', coverImage: 'Cover image',
-  propertyType: 'Property type', guests: 'Guests', poolLabel: 'Pool tag text', houseRules: 'House rules', mapQuery: 'Map address',
+  propertyType: 'Property type', guests: 'Guests', poolLabel: 'Pool tag text', houseRules: 'House rules', mapQuery: 'Map address', mapUrl: 'Google Maps link',
   listings: 'Also listed on', airbnbUrl: 'Airbnb link', mmtUrl: 'MakeMyTrip link', bookingUrl: 'Booking.com link', bookedDates: 'Booked dates', id: 'ID',
 }
 const SECTION_LABELS: Record<string, string> = { hero: 'Hero / Slideshow', reviews: 'What Our Guests Say', trustedBy: 'Trusted By (Videos)', contact: 'Send Us a Message', stayTypes: 'Farmhouse / Airbnb tags' }
@@ -581,7 +695,7 @@ function explainSaveError(d: { error?: unknown; details?: unknown }, sent: SiteC
   return { text: raw || 'the server did not accept the changes' }
 }
 
-type Tab = 'overview' | 'properties' | 'hero' | 'reviews' | 'trusted' | 'contact' | 'enquiries' | 'users' | 'recovery'
+type Tab = 'overview' | 'properties' | 'hero' | 'reviews' | 'trusted' | 'contact' | 'texts' | 'enquiries' | 'users' | 'recovery'
 
 export default function AdminPage() {
   const [authed, setAuthed] = useState<boolean | null>(null)
@@ -765,6 +879,18 @@ export default function AdminPage() {
   latest.current = c
   // Things the server would refuse: say exactly what to fix (and open it) instead of a failed save
   const checkBeforeSave = (x: SiteContent): string => {
+    {
+      // two properties with the same code (own code, or a code equal to another one's automatic code)
+      const all = [...x.properties, ...(x.trash ?? [])]
+      const clashes = all.filter(p => codeTakenBy(codeOfProperty(p, x.contact.codePrefix), p, all, x.contact.codePrefix))
+      // stay on the property being edited if it is one of them
+      const clash = clashes.find(p => p.id === sel) ?? clashes[0]
+      if (clash) {
+        const code = codeOfProperty(clash, x.contact.codePrefix)
+        if (x.properties.some(p => p.id === clash.id)) { setTab('properties'); setSel(clash.id) }
+        return `Not saved — property code ${code} is used twice (“${(clash.title || clash.cardTitle).trim()}” and “${codeTakenBy(code, clash, all, x.contact.codePrefix)}”). Give one of them a different code.`
+      }
+    }
     const n = x.properties.findIndex(p => !(p.title ?? '').trim())
     if (n >= 0) {
       const p = x.properties[n]
@@ -977,6 +1103,8 @@ export default function AdminPage() {
 
   const trashN = (c.trash ?? []).length
   const SK = stayTypesOf(c.stayTypes)
+  const kindOfP = (p: PropertyItem) => stayKind(p, c.stayTypes ?? null)
+  const kindCounts: Record<string, number> = Object.fromEntries(SK.list.map(k => [k.key, c.properties.filter(p => kindOfP(p) === k.key).length]))
   // [key, full label, short label for phones, icon]
   const tabs: [Tab, string, string, string][] = [
     ['overview', 'Overview', 'Overview', IC.chart],
@@ -985,6 +1113,7 @@ export default function AdminPage() {
     ['reviews', 'What Our Guests Say', 'Reviews', IC.star],
     ['trusted', 'Trusted By (Videos)', 'Videos', IC.video],
     ['contact', 'Send Us a Message', 'Contact', IC.mail],
+    ['texts', 'Website Texts', 'Texts', IC.edit],
     ['enquiries', 'Enquiries', 'Enquiries', IC.inbox],
     ['users', 'Admin team', 'Admins', IC.users],
     ['recovery', `Recovery${trashN ? ` (${trashN})` : ''}`, `Recovery${trashN ? ` (${trashN})` : ''}`, IC.trash],
@@ -1062,6 +1191,9 @@ export default function AdminPage() {
           newId={wizard}
           onCancel={() => setWizard(null)}
           stayTypes={c.stayTypes}
+          existing={[...c.properties, ...(c.trash ?? [])]}
+          codePrefix={c.contact.codePrefix}
+          renderListings={(items, onChange) => <ListingsEditor p={{ ...newProperty("new"), listings: items }} onChange={onChange} />}
           onCreate={p => {
             const next = { ...c, properties: [...c.properties, p] }
             history.current = [...history.current.slice(-99), c]; lastPush.current = 0
@@ -1081,10 +1213,10 @@ export default function AdminPage() {
               <button className="pc-add" style={{ ...S.primary, padding: '12px 22px', fontSize: 15 }} onClick={() => setWizard(nextId())}>+ Add New Property</button>
             </div>
             {(() => {
-              const n = { farm: c.properties.filter(p => stayKind(p) === 'farm').length, hotel: c.properties.filter(p => stayKind(p) === 'hotel').length }
+              const usedN = SK.list.filter(k => kindCounts[k.key] > 0).length
               return (
                 <div className="kind-tabs" role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
-                  {([['all', 'All', c.properties.length], ['farm', `${SK.farm.icon} ${SK.farm.label}`, n.farm], ['hotel', `${SK.hotel.icon} ${SK.hotel.label}`, n.hotel]] as const).map(([k, l, cnt]) => (
+                  {([['all', 'All', c.properties.length], ...SK.list.filter(k => kindCounts[k.key] > 0 || k.key === kindFilter || k.key === 'farm').map(k => [k.key, `${k.icon} ${k.label}`, kindCounts[k.key]])] as [string, string, number][]).map(([k, l, cnt]) => (
                     <button key={k} role="tab" aria-selected={kindFilter === k} onClick={() => setKindFilter(k)}
                       style={{ border: '1px solid ' + (kindFilter === k ? G : '#e2d8c6'), background: kindFilter === k ? G : 'white', color: kindFilter === k ? 'white' : '#3b3326', borderRadius: 999, padding: '8px 14px', minHeight: 38, fontWeight: 600, fontSize: 14, cursor: 'pointer' }}>
                       {l} <span style={{ opacity: 0.75, marginLeft: 4 }}>{cnt}</span>
@@ -1096,17 +1228,17 @@ export default function AdminPage() {
                     {GUEST_OPTIONS.map(o => <option key={o} value={o}>👥 {guestLabel(o)}</option>)}
                   </select>
                   <span style={{ fontSize: 13, color: '#6b5e4b', marginLeft: 4 }}>
-                    {n.farm && n.hotel ? 'Website shows Farmhouses and Airbnb as separate sections.' : 'Set a property\'s type to Airbnb to show Farmhouses / Airbnb sections on the website.'}
+                    {usedN > 1 ? 'Website shows each tag as its own section.' : 'Give properties different tags (Property type) to show separate sections on the website.'}
                   </span>
                 </div>
               )
             })()}
-            {kindFilter !== 'all' && !c.properties.some(p => stayKind(p) === kindFilter) && (
+            {kindFilter !== 'all' && !c.properties.some(p => kindOfP(p) === kindFilter) && (
               <p style={{ background: 'white', border: '1px dashed #d9cdb8', borderRadius: 12, padding: 24, textAlign: 'center', color: '#6b5e4b' }}>
-                No {SK[kindFilter].label.toLowerCase()} yet. Open a property and change its type, or click "Move to {SK[kindFilter].label}" on a card.
+                No {SK.get(kindFilter).label.toLowerCase()} yet. Open a property and change its type, or use "Move to…" on a card.
               </p>
             )}
-            <StayTypesEditor value={stayTypesOf(c.stayTypes, true)} onChange={v => update(x => ({ ...x, stayTypes: v }))} />
+            <StayTypesEditor value={stayTypesOf(c.stayTypes, true)} counts={kindCounts} onChange={v => { update(x => ({ ...x, stayTypes: v })); if (kindFilter !== 'all' && !stayTypesOf(v).list.some(k => k.key === kindFilter)) setKindFilter('all') }} />
             {(() => {
               // same layout as the website: one section per type, cards side by side in a row that scrolls left ↔ right
               const g = guestsLow(guestFilter)
@@ -1123,7 +1255,8 @@ export default function AdminPage() {
                         {p.hidden && <div style={{ position: 'absolute', inset: 0, background: 'rgba(40,35,30,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><span style={{ background: 'white', color: '#8a5a12', fontWeight: 700, fontSize: 14, padding: '6px 14px', borderRadius: 999 }}>🙈 Hidden from website</span></div>}
                       </div>
                       <div className="pc-body" style={{ padding: 18, flex: 1, display: 'flex', flexDirection: 'column' }}>
-                        <h3 className="pc-title" onClick={() => setSel(p.id)} style={{ margin: 0, fontSize: 17, lineHeight: 1.35, color: '#1f1f1f', cursor: 'pointer' }}>{p.cardTitle || p.title}{(() => { const k = SK[stayKind(p)]; return <span style={{ display: 'inline-block', marginLeft: '0.45em', padding: '0.12em 0.6em', fontSize: '0.72em', fontWeight: 600, lineHeight: 1.5, color: k.color, background: k.soft, border: `1px solid ${k.color}33`, borderRadius: 999, whiteSpace: 'nowrap', verticalAlign: '0.12em' }}>{k.icon}{k.icon && k.one ? ' ' : ''}{k.one}</span> })()}</h3>
+                        <h3 className="pc-title" onClick={() => setSel(p.id)} style={{ margin: 0, fontSize: 17, lineHeight: 1.35, color: '#1f1f1f', cursor: 'pointer' }}><span style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#6b5e4b', marginBottom: 2 }}>{codeOfProperty(p, c.contact.codePrefix)}</span>{p.title || p.cardTitle}{(() => { const k = SK.get(kindOfP(p)); return <span style={{ display: 'inline-block', marginLeft: '0.45em', padding: '0.12em 0.6em', fontSize: '0.72em', fontWeight: 600, lineHeight: 1.5, color: k.color, background: k.soft, border: `1px solid ${k.color}33`, borderRadius: 999, whiteSpace: 'nowrap', verticalAlign: '0.12em' }}>{k.icon}{k.icon && k.one ? ' ' : ''}{k.one}</span> })()}</h3>
+                        {p.cardTitle && p.cardTitle !== p.title && <div style={{ color: '#8a7a62', fontSize: 13, marginTop: 4 }}>Gallery card: {p.cardTitle}</div>}
                         <div style={{ color: '#6b5e4b', fontSize: 14, marginTop: 6 }}>📍 {p.cardLocation || p.location || 'No location'}</div>
                         <div className="pc-meta" style={{ display: 'flex', gap: 14, fontSize: 14, color: '#444', marginTop: 10 }}>
                           <span>🛏️ {p.bedrooms} Bedrooms</span><span>🛁 {p.bathrooms} Baths</span>
@@ -1136,10 +1269,11 @@ export default function AdminPage() {
                           <button className="ab ab-primary" style={{ flex: 1 }} onClick={() => setSel(p.id)}><Icon d={IC.edit} />Edit property</button>
                           <button className="ab pc-save" disabled={!dirty || saving} onClick={() => save()} title={dirty ? 'Save all changes' : 'No unsaved changes'}><Icon d={IC.save} />{saving ? 'Saving…' : 'Save'}</button>
                         </div>
-                        <button className="ab pc-move" style={{ marginTop: 10, width: '100%', justifyContent: 'center' }} title={stayKind(p) === 'hotel' ? 'Move to the Farmhouses section on the website' : 'Move to the Airbnb section on the website'}
-                          onClick={() => setProp({ ...p, propertyType: stayKind(p) === 'hotel' ? 'Farmhouse' : 'Hotel' })}>
-                          {stayKind(p) === 'hotel' ? `${SK.farm.icon} Move to ${SK.farm.label}` : `${SK.hotel.icon} Move to ${SK.hotel.label}`}
-                        </button>
+                        <select className="ab pc-move" aria-label={`Tag / section of ${p.title || p.cardTitle}`} title="Choose which section this property shows in on the website"
+                          style={{ marginTop: 10, width: '100%', cursor: 'pointer' }} value={kindOfP(p)}
+                          onChange={e => setProp({ ...p, propertyType: kindValue(e.target.value) })}>
+                          {SK.list.map(k => <option key={k.key} value={k.key}>{k.key === kindOfP(p) ? `${k.icon} In: ${k.label}` : `Move to… ${k.icon} ${k.label}`}</option>)}
+                        </select>
                         <div className="ab-bar">
                           <button className={'ab ab-ghost' + (p.hidden ? ' ab-on' : '')} onClick={() => toggleHide(p.id)} title={p.hidden ? 'Show this property on the website' : 'Hide from the website without deleting'}>
                             <Icon d={p.hidden ? IC.eye : IC.eyeOff} />{p.hidden ? 'Unhide' : 'Hide'}
@@ -1154,9 +1288,9 @@ export default function AdminPage() {
                     </div>
                   )
               }
-              return (['farm', 'hotel'] as const).filter(k => kindFilter === 'all' || kindFilter === k).map(k => {
-                const K = SK[k]
-                const all = c.properties.map((p, idx) => ({ p, idx })).filter(x => stayKind(x.p) === k)
+              return SK.list.filter(K => kindFilter === 'all' || kindFilter === K.key).map(K => {
+                const k = K.key
+                const all = c.properties.map((p, idx) => ({ p, idx })).filter(x => kindOfP(x.p) === k)
                 if (!all.length) return null
                 const list = all.filter(x => fitsGuests(x.p))
                 return (
@@ -1203,7 +1337,7 @@ export default function AdminPage() {
                 <button className="ab ab-primary" disabled={saving} onClick={() => save()}><Icon d={IC.save} />{saving ? 'Saving…' : 'Save changes'}</button>
               </div>
             )}
-            <PropertyEditor key={prop.id} p={prop} set={setProp} stayTypes={c.stayTypes} onCopyAll={v => update(c => ({ ...c, properties: c.properties.map(x => ({ ...x, listings: v.map(l => ({ ...l })) })) }))} />
+            <PropertyEditor key={prop.id} p={prop} set={setProp} stayTypes={c.stayTypes} codePrefix={c.contact.codePrefix} allProps={[...c.properties, ...(c.trash ?? [])]} onCopyAll={v => update(c => ({ ...c, properties: c.properties.map(x => ({ ...x, listings: v.map(l => ({ ...l })) })) }))} />
             {dirty && <div style={{ height: 90 }} aria-hidden="true" />}{/* room so the floating bar never covers the last fields */}
           </div>
         )}
@@ -1272,6 +1406,7 @@ export default function AdminPage() {
         )}
 
         {tab === 'overview' && <DashboardPanel onGo={t => { setSel(null); setTab(t) }} onOpenProperty={id => { setTab('properties'); setSel(id); window.scrollTo({ top: 0 }) }} unsaved={dirty} stayTypes={c.stayTypes} onDiscard={() => refreshAdmin(true)} />}
+        {tab === 'texts' && <TextsEditor value={c.texts ?? {}} onChange={v => update(c => ({ ...c, texts: v }))} />}
         {tab === 'enquiries' && <EnquiriesPanel />}
         {tab === 'users' && <UsersPanel />}
 
@@ -1320,6 +1455,19 @@ export default function AdminPage() {
                 <Field label="Instagram link" value={ct.instagram ?? ''} onChange={v => setCt({ instagram: v })} inputProps={{ placeholder: SITE_DEFAULTS.instagram, maxLength: 300 }} />
                 {!!ct.instagram?.trim() && !/^https:\/\/\S+$/.test(ct.instagram.trim()) && <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '-6px 0 8px' }}>Instagram link must start with https://</p>}
                 <Field label="Copyright line (bottom of footer)" value={ct.copyright ?? ''} onChange={v => setCt({ copyright: v })} inputProps={{ placeholder: SITE_DEFAULTS.copyright, maxLength: 200 }} />
+              </div>
+              <div style={S.card}>
+                <h3 style={{ marginTop: 0 }}>Contact page: About Our Properties</h3>
+                <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 10px' }}>Leave a box empty to use the text shown in grey.</p>
+                <Field label="Section title" value={ct.aboutTitle ?? ''} onChange={v => setCt({ aboutTitle: v })} inputProps={{ placeholder: CONTACT_PAGE_DEFAULTS.aboutTitle, maxLength: 120 }} />
+                <TextBox label="About points (each line = one point)" value={ct.aboutText ?? ''} placeholder={CONTACT_PAGE_DEFAULTS.aboutText} max={3000} onChange={v => setCt({ aboutText: v })} />
+                <Field label="Text shown under the name on property pages" value={ct.unitSuffix ?? ''} onChange={v => setCt({ unitSuffix: v })} inputProps={{ placeholder: CONTACT_PAGE_DEFAULTS.unitSuffix, maxLength: 80 }} />
+              </div>
+              <div style={S.card}>
+                <h3 style={{ marginTop: 0 }}>Property code (shown on every property page)</h3>
+                <Field label="Code letters (prefix)" value={ct.codePrefix ?? ''} onChange={v => setCt({ codePrefix: v.replace(/[^A-Za-z0-9-]/g, '').slice(0, 10) })} inputProps={{ placeholder: CONTACT_PAGE_DEFAULTS.codePrefix, maxLength: 10 }} />
+                <Field label="Label before the code" value={ct.codeLabel ?? ''} onChange={v => setCt({ codeLabel: v })} inputProps={{ placeholder: CONTACT_PAGE_DEFAULTS.codeLabel, maxLength: 60 }} />
+                <p style={{ fontSize: 13, color: '#6b5e4b', margin: '6px 0 0' }}>Preview: {(ct.codeLabel?.trim() || CONTACT_PAGE_DEFAULTS.codeLabel)}: <b>{propertyCode(1, ct.codePrefix?.trim() || undefined)}</b></p>
               </div>
               <div style={S.card}>
                 <h3 style={{ marginTop: 0 }}>After the message is sent</h3>

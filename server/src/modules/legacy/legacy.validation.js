@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { propertyFields } from '../properties/property.validation.js'
-import { heroSchema, trustedBySchema, reviewsSchema, contactSchema, stayTypesSchema } from '../settings/settings.validation.js'
+import { heroSchema, trustedBySchema, reviewsSchema, contactSchema, stayTypesSchema, textsSchema } from '../settings/settings.validation.js'
 import { isValidDate } from '../../utils/dates.js'
 
 // Lenient on purpose (unknown keys are dropped, bad dates removed) so an old browser tab can't break a save.
@@ -23,6 +23,7 @@ const contentFields = z.object({
   // optional, no default: a section that is not sent is left as it is (never reset)
   contact: contactSchema.optional(),
   stayTypes: stayTypesSchema.optional(),
+  texts: textsSchema.optional(),
   properties: z.array(legacyProperty).max(1000),
   trash: z.array(legacyProperty).max(1000).default([]),
 })

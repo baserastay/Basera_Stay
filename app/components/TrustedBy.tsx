@@ -11,9 +11,11 @@
  }
  
 import { useContent } from '@/lib/useContent'
+import { useT } from '@/lib/texts'
 
 export default function TrustedBySection() {
   const content = useContent()
+  const t = useT()
   const allReels: Reel[] = content?.trustedBy?.reels ?? []
   // a reel whose video cannot be loaded is hidden; with no playable reel the section is not shown
   const [failed, setFailed] = useState<string[]>([])
@@ -55,7 +57,7 @@ export default function TrustedBySection() {
    return (
      <section
        id="trusted-by"
-       aria-label="Guest reels and social proof"
+       aria-label={t('reviews.reelsSectionLabel')}
        style={{
         padding: '4.5rem 0 3rem',
         background: 'transparent',
@@ -164,7 +166,7 @@ export default function TrustedBySection() {
                          onError={() => markFailed(reel.videoUrl)}
                          // also catches a video that already failed before the page became interactive
                          ref={(el) => { if (el?.error) markFailed(reel.videoUrl) }}
-                         aria-label={reel.title || `Guest reel ${reelIndex + 1}`}
+                         aria-label={reel.title || t('reviews.reelLabel', { number: reelIndex + 1 })}
                          style={{
                            position: 'absolute',
                            inset: 0,
@@ -183,7 +185,7 @@ export default function TrustedBySection() {
  
            {/* Dots + arrows */}
            <nav
-             aria-label="Reel pagination"
+             aria-label={t('reviews.reelPagination')}
              style={{
                display: 'flex',
                justifyContent: 'center',
@@ -195,7 +197,7 @@ export default function TrustedBySection() {
              <button
                type="button"
                onClick={prev}
-               aria-label="Previous reel"
+               aria-label={t('reviews.prevReel')}
                style={{
                  width: '38px',
                  height: '38px',
@@ -234,7 +236,7 @@ export default function TrustedBySection() {
                      key={reel.id}
                      type="button"
                      onClick={() => goTo(index)}
-                     aria-label={`Go to reel ${index + 1} of ${reelsCount}`}
+                     aria-label={t('reviews.goToReel', { number: index + 1, total: reelsCount })}
                      aria-current={isActive ? 'true' : 'false'}
                      style={{
                        width: isActive ? '16px' : '8px',
@@ -253,7 +255,7 @@ export default function TrustedBySection() {
              <button
                type="button"
                onClick={next}
-               aria-label="Next reel"
+               aria-label={t('reviews.nextReel')}
                style={{
                  width: '38px',
                  height: '38px',

@@ -2,6 +2,7 @@ import { propertyRepository as repo, MAX_PROPERTIES, MAX_BOOKED_DATES } from './
 import { settingsRepository } from '../settings/settings.repository.js'
 import { ApiError } from '../../utils/ApiError.js'
 import { isDuplicate } from '../../config/db.js'
+import { duplicateCodeMessage } from '../../utils/propertyCode.js'
 
 const uniqSorted = a => [...new Set(a)].sort()
 
@@ -19,6 +20,12 @@ function withDefaults(p) {
 // Every change here is a content change: bump the version so an admin panel that loaded the site BEFORE it
 // gets "changed elsewhere" (409) on Save instead of silently putting the old data back.
 const changed = async result => { await settingsRepository.bumpVersion(); return result }
+// the property as it would be saved must not share its code with another one (live or in Recovery)
+async function checkCode(p) {
+  const [live, trash, s] = await Promise.all([repo.listLive(), repo.listTrash(), settingsRepository.get()])
+  const dup = duplicateCodeMessage([...live, ...trash].filter(x => x.publicId !== p.publicId).concat(p), s.contact?.codePrefix)
+  if (dup) throw ApiError.badRequest(dup)
+}
 const tooMany = () => ApiError.badRequest(`You can have at most ${MAX_PROPERTIES} properties. Delete some first.`)
 
 async function getLive(id) {
@@ -42,12 +49,14 @@ export const propertyService = {
     if ((await repo.count({ deletedAt: null })) >= MAX_PROPERTIES) throw tooMany()
     for (let attempt = 0; ; attempt++) {
       const [publicId, order] = await Promise.all([repo.nextPublicId(), repo.maxOrder()])
+      await checkCode({ ...data, publicId })
       try { return await changed(await repo.create({ ...withDefaults(data), publicId, order: order + 1 })) }
       catch (e) { if (!isDuplicate(e) || attempt >= 3) throw e } // two admins created at the same moment → try the next id
     }
   },
   async update(id, patch) {
-    await getLive(id)
+    const cur = await getLive(id)
+    if ('code' in patch || 'title' in patch) await checkCode({ ...cur, ...patch, publicId: cur.publicId })
     return changed(await repo.update(id, withDefaults(patch)))
   },
   async setHidden(id, hidden) { await getLive(id); return changed(await repo.update(id, { hidden })) },

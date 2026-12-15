@@ -2,16 +2,18 @@
 
 import { stayKind, stayTypesOf } from '@/lib/propertyTypes'
 import { saveEnquiry, sendEnquiryEmail, validPhone, todayKey } from '@/lib/saveEnquiry'
-import { guestLabel, guestOptionsFor, guestLimitError, maxGuestsOf } from '@/lib/guestOptions'
+import { maxGuestsOf } from '@/lib/guestOptions'
+import { useGuestText } from '@/lib/guestText'
 import React, { useState, useRef } from 'react'
 import Link from 'next/link'
 import Navigation from '@/app/components/Navigation'
 import Footer from '@/app/components/Footer'
 import ScrollToTopButton from '@/app/components/ScrollToTopButton'
 import { useContent } from '@/lib/useContent'
-import { phoneLinks, usePrimaryContact, useSiteDetails } from '@/lib/contactInfo'
+import { phoneLinks, usePrimaryContact, useContactPageTexts } from '@/lib/contactInfo'
 import { useDialog } from '@/app/components/useDialog'
 import HeroBackdrop from '@/app/components/HeroBackdrop'
+import { useT } from '@/lib/texts'
 
 // Success Modal Component
 function SuccessModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
@@ -23,6 +25,7 @@ function SuccessModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
   const phoneNumbers = rows.length ? rows : [primary]
 
   // dialog behaviour: page scroll locked, focus moved in / restored, Tab kept inside, Escape closes
+  const t = useT()
   const cardRef = React.useRef<HTMLDivElement>(null)
   useDialog(isOpen, onClose, cardRef)
 
@@ -75,7 +78,7 @@ function SuccessModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
         {/* Close Button Icon - Top Right */}
         <button
           type="button"
-          aria-label="Close"
+          aria-label={t('contact.modalCloseLabel')}
           onClick={onClose}
           style={{
             position: 'absolute',
@@ -229,7 +232,7 @@ function SuccessModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
                 }}
               >
                 <span aria-hidden="true" style={{ marginRight: '0.4rem', fontSize: '0.95rem' }}>💬</span>
-                WhatsApp
+                {t('contact.modalWhatsapp')}
               </a>}
             </div>
           ))}
@@ -260,7 +263,7 @@ function SuccessModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
             e.currentTarget.style.boxShadow = 'none'
           }}
         >
-          Close
+          {t('contact.modalClose')}
         </button>
       </div>
 
@@ -488,8 +491,13 @@ const HERO_INTERESTS: Record<string, string> = { book: 'Book a stay', event: 'Ev
 export default function ContactPage() {
   // Live list from the admin panel (only properties visible on the website)
   const siteContent = useContent()
-  const properties = (siteContent?.properties ?? []).map(p => ({ id: p.id, title: p.cardTitle || p.title, kind: stayKind(p), maxGuests: maxGuestsOf(p.guests) }))
-  const bothKinds = stayTypesOf(siteContent?.stayTypes).splitSections && properties.some(p => p.kind === 'hotel') && properties.some(p => p.kind === 'farm')
+  const pageTexts = useContactPageTexts()
+  const t = useT()
+  const G = useGuestText()
+  const properties = (siteContent?.properties ?? []).map(p => ({ id: p.id, title: p.cardTitle || p.title, kind: stayKind(p, siteContent?.stayTypes ?? null), maxGuests: maxGuestsOf(p.guests) }))
+  const KINDS = stayTypesOf(siteContent?.stayTypes)
+  const usedKinds = KINDS.list.filter(k => properties.some(p => p.kind === k.key))
+  const bothKinds = KINDS.splitSections && usedKinds.length > 1
   const propertyTitle = (id: string) => properties.find(p => p.id === id)?.title ?? ''
   const [formData, setFormData] = useState({
     name: '',
@@ -519,7 +527,6 @@ export default function ContactPage() {
   // Admin → "Send Us a Message" texts and phone (the literals below are only fallbacks)
   const contactText = siteContent?.contact
   const primaryContact = usePrimaryContact()
-  const siteEmail = useSiteDetails().email
   const submitting = useRef(false) // blocks a second submit before React re-renders the disabled button
   const today = todayKey()
 
@@ -540,10 +547,10 @@ export default function ContactPage() {
     const name = heroQuick.name.trim()
     const email = heroQuick.email.trim()
     const rawPhone = heroQuick.phone.trim()
-    if (!name) return setHeroError('Please enter your name')
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setHeroError('Please enter a valid email address')
+    if (!name) return setHeroError(t('contact.heroErrName'))
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setHeroError(t('contact.heroErrEmail'))
     const phone = rawPhone ? validPhone(rawPhone) : ''
-    if (phone === null) return setHeroError('Please enter a valid 10-digit mobile number')
+    if (phone === null) return setHeroError(t('contact.heroErrPhone'))
     setHeroError('')
     heroSubmitting.current = true
     setHeroSending(true)
@@ -557,7 +564,7 @@ export default function ContactPage() {
       setHeroQuick({ name: '', email: '', phone: '', inquiry: '' })
       setShowSuccessModal(true)
     } else {
-      setHeroError('Could not send right now. Please try again or call us.')
+      setHeroError(t('contact.heroErrSend'))
     }
     heroSubmitting.current = false
     setHeroSending(false)
@@ -566,7 +573,7 @@ export default function ContactPage() {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const next = { ...formData, [e.target.name]: e.target.value }
     // switching to a smaller property: drop a guest choice it cannot take
-    if (e.target.name === 'property' && guestLimitError(next.numberOfGuests, properties.find(p => p.id === next.property)?.maxGuests ?? null)) next.numberOfGuests = ''
+    if (e.target.name === 'property' && G.limitError(next.numberOfGuests, properties.find(p => p.id === next.property)?.maxGuests ?? null)) next.numberOfGuests = ''
     setFormData(next)
     // Clear error when user starts typing
     if (errors[e.target.name as keyof typeof errors]) {
@@ -586,42 +593,42 @@ export default function ContactPage() {
 
     // Validate name
     if (!formData.name.trim()) {
-      newErrors.name = 'Name is required'
+      newErrors.name = t('contact.errNameRequired')
     }
 
     // Validate email
     if (!formData.email.trim()) {
-      newErrors.email = 'Email is required'
+      newErrors.email = t('contact.errEmailRequired')
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
-      newErrors.email = 'Please enter a valid email address'
+      newErrors.email = t('contact.errEmailInvalid')
     }
 
     // Validate phone (must be exactly 10 digits)
     if (!formData.phone.trim()) {
-      newErrors.phone = 'Phone number is required'
+      newErrors.phone = t('contact.errPhoneRequired')
     } else if (!validPhone(formData.phone)) {
       // spaces, dashes and a +91 / 0 prefix are fine — the number itself must be 10 digits
-      newErrors.phone = 'Phone number must be exactly 10 digits'
+      newErrors.phone = t('contact.errPhoneInvalid')
     }
 
     // Not more people than the chosen property allows
-    newErrors.numberOfGuests = guestLimitError(formData.numberOfGuests, maxGuests)
+    newErrors.numberOfGuests = G.limitError(formData.numberOfGuests, maxGuests)
 
     // Validate check-in date
     if (!formData.checkInDate) {
-      newErrors.checkInDate = 'Check-in date is required'
+      newErrors.checkInDate = t('contact.errCheckInRequired')
     } else if (formData.checkInDate < today) {
-      newErrors.checkInDate = 'Check-in date cannot be in the past'
+      newErrors.checkInDate = t('contact.errCheckInPast')
     }
 
     // Validate check-out date
     if (!formData.checkOutDate) {
-      newErrors.checkOutDate = 'Check-out date is required'
+      newErrors.checkOutDate = t('contact.errCheckOutRequired')
     } else if (formData.checkInDate && formData.checkOutDate) {
       const checkIn = new Date(formData.checkInDate)
       const checkOut = new Date(formData.checkOutDate)
       if (checkOut <= checkIn) {
-        newErrors.checkOutDate = 'Check-out date must be after check-in date'
+        newErrors.checkOutDate = t('contact.errCheckOutBefore')
       }
     }
 
@@ -749,7 +756,7 @@ export default function ContactPage() {
               letterSpacing: '0.04em',
               textShadow: '0 4px 20px rgba(0, 0, 0, 0.2)'
             }}>
-              Contact us ...
+              {t('contact.heroTitle')}
             </h1>
             <Link
               href="/Gallery"
@@ -798,7 +805,7 @@ export default function ContactPage() {
                 target.style.transform = 'scale(1)'
               }}
             >
-              Explore Farmhouse
+              {t('contact.heroButton')}
             </Link>
 
             {/* Contact hero form bar - same style as Gallery search bar, contact-related fields */}
@@ -806,7 +813,7 @@ export default function ContactPage() {
               <form onSubmit={handleHeroGetInTouch} className="contact-hero-form">
                 <div className="contact-hero-form-field">
                   <label className="contact-hero-form-label" htmlFor="hero-name">
-                    Your Name <span className="required">*</span>
+                    {t('contact.heroNameLabel')} <span className="required">*</span>
                   </label>
                   <div className="contact-hero-input-wrapper">
                     <input
@@ -815,7 +822,7 @@ export default function ContactPage() {
                       name="name"
                       value={heroQuick.name}
                       onChange={handleHeroQuickChange}
-                      placeholder="Enter your name"
+                      placeholder={t('contact.heroNamePlaceholder')}
                       className="contact-hero-form-input"
                     />
                     <span className="contact-hero-input-icon" aria-hidden="true">👤</span>
@@ -823,7 +830,7 @@ export default function ContactPage() {
                 </div>
                 <div className="contact-hero-form-field">
                   <label className="contact-hero-form-label" htmlFor="hero-email">
-                    Your Email <span className="required">*</span>
+                    {t('contact.heroEmailLabel')} <span className="required">*</span>
                   </label>
                   <div className="contact-hero-input-wrapper">
                     <input
@@ -832,7 +839,7 @@ export default function ContactPage() {
                       name="email"
                       value={heroQuick.email}
                       onChange={handleHeroQuickChange}
-                      placeholder="your@email.com"
+                      placeholder={t('contact.heroEmailPlaceholder')}
                       className="contact-hero-form-input"
                     />
                     <span className="contact-hero-input-icon" aria-hidden="true">✉️</span>
@@ -840,7 +847,7 @@ export default function ContactPage() {
                 </div>
                 <div className="contact-hero-form-field">
                   <label className="contact-hero-form-label" htmlFor="hero-phone">
-                    Phone Number
+                    {t('contact.heroPhoneLabel')}
                   </label>
                   <div className="contact-hero-input-wrapper">
                     <input
@@ -852,7 +859,7 @@ export default function ContactPage() {
                       maxLength={16}
                       value={heroQuick.phone}
                       onChange={handleHeroQuickChange}
-                      placeholder="10-digit mobile number"
+                      placeholder={t('contact.heroPhonePlaceholder')}
                       className="contact-hero-form-input"
                     />
                     <span className="contact-hero-input-icon" aria-hidden="true">📞</span>
@@ -860,7 +867,7 @@ export default function ContactPage() {
                 </div>
                 <div className="contact-hero-form-field">
                   <label className="contact-hero-form-label" htmlFor="hero-inquiry">
-                    I&apos;m interested in
+                    {t('contact.heroInterestLabel')}
                   </label>
                   <div className="contact-hero-input-wrapper">
                     <select
@@ -870,17 +877,17 @@ export default function ContactPage() {
                       onChange={handleHeroQuickChange}
                       className="contact-hero-form-input contact-hero-form-select"
                     >
-                      <option value="">Select...</option>
-                      <option value="book">Book a stay</option>
-                      <option value="event">Event / Party</option>
-                      <option value="general">General inquiry</option>
-                      <option value="other">Other</option>
+                      <option value="">{t('contact.heroInterestSelect')}</option>
+                      <option value="book">{t('contact.heroInterestBook')}</option>
+                      <option value="event">{t('contact.heroInterestEvent')}</option>
+                      <option value="general">{t('contact.heroInterestGeneral')}</option>
+                      <option value="other">{t('contact.heroInterestOther')}</option>
                     </select>
                     <span className="contact-hero-input-icon contact-hero-chevron" aria-hidden="true">▼</span>
                   </div>
                 </div>
                 <button type="submit" className="contact-hero-form-button" disabled={heroSending}>
-                  {heroSending ? 'Sending...' : 'Get in touch'}
+                  {heroSending ? t('contact.heroSending') : t('contact.heroSubmit')}
                 </button>
                 {heroError && <p role="alert" style={{ width: '100%', color: '#ffd2d2', margin: '0.5rem 0 0', fontSize: '0.9rem' }}>{heroError}</p>}
               </form>
@@ -913,7 +920,7 @@ export default function ContactPage() {
             fontWeight: '700',
             textAlign: 'left'
           }}>
-            Why Basera ?
+            {t('contact.whyTitle')}
           </h2>
           
           <div style={{
@@ -956,7 +963,7 @@ export default function ContactPage() {
                 fontWeight: '700',
                 margin: '0 0 0.75rem 0'
               }}>
-                Book now, pay at the property
+                {t('contact.why1Title')}
               </h3>
               <p style={{
                 fontSize: '0.95rem',
@@ -964,7 +971,7 @@ export default function ContactPage() {
                 lineHeight: '1.5',
                 margin: 0
               }}>
-                FREE cancellation on most Farmhouse 
+                {t('contact.why1Text')}
               </p>
             </div>
 
@@ -1002,7 +1009,7 @@ export default function ContactPage() {
                 fontWeight: '700',
                 margin: '0 0 0.75rem 0'
               }}>
-                100+ bookings on Every Month
+                {t('contact.why2Title')}
               </h3>
               <p style={{
                 fontSize: '0.95rem',
@@ -1010,7 +1017,7 @@ export default function ContactPage() {
                 lineHeight: '1.5',
                 margin: 0
               }}>
-                Get trusted Property with Basera 
+                {t('contact.why2Text')}
               </p>
             </div>
 
@@ -1048,7 +1055,7 @@ export default function ContactPage() {
                 fontWeight: '700',
                 margin: '0 0 0.75rem 0'
               }}>
-                10 + properties in Delhi NCR
+                {t('contact.why3Title')}
               </h3>
               <p style={{
                 fontSize: '0.95rem',
@@ -1056,7 +1063,7 @@ export default function ContactPage() {
                 lineHeight: '1.5',
                 margin: 0
               }}>
-                Deal Only in FarmHouse's
+                {t('contact.why3Text')}
               </p>
             </div>
 
@@ -1094,7 +1101,7 @@ export default function ContactPage() {
                 fontWeight: '700',
                 margin: '0 0 0.75rem 0'
               }}>
-                Trusted 24/7 customer service you can rely on
+                {t('contact.why4Title')}
               </h3>
               <p style={{
                 fontSize: '0.95rem',
@@ -1102,7 +1109,7 @@ export default function ContactPage() {
                 lineHeight: '1.5',
                 margin: 0
               }}>
-                We're always here to help
+                {t('contact.why4Text')}
               </p>
             </div>
           </div>
@@ -1195,7 +1202,7 @@ export default function ContactPage() {
                     fontWeight: '600',
                     color: '#374151',
                     marginBottom: '0.5rem'
-                  }}>Full Name *</label>
+                  }}>{t('contact.formNameLabel')}</label>
                   <input
                     id="contact-name"
                     name="name"
@@ -1227,7 +1234,7 @@ export default function ContactPage() {
                         e.target.style.boxShadow = 'none';
                       }
                     }}
-                    placeholder="Enter your full name"
+                    placeholder={t('contact.formNamePlaceholder')}
                   />
                   {errors.name && (
                     <div id="contact-name-error" role="alert" style={{
@@ -1245,7 +1252,7 @@ export default function ContactPage() {
                     fontWeight: '600',
                     color: '#374151',
                     marginBottom: '0.5rem'
-                  }}>Phone Number *</label>
+                  }}>{t('contact.formPhoneLabel')}</label>
                   <input
                     id="contact-phone"
                     name="phone"
@@ -1280,7 +1287,7 @@ export default function ContactPage() {
                         e.target.style.boxShadow = 'none';
                       }
                     }}
-                    placeholder="Enter 10-digit phone number"
+                    placeholder={t('contact.formPhonePlaceholder')}
                   />
                   {errors.phone && (
                     <div id="contact-phone-error" role="alert" style={{
@@ -1300,7 +1307,7 @@ export default function ContactPage() {
                     fontWeight: '600',
                     color: '#374151',
                     marginBottom: '0.5rem'
-                  }}>Email Address *</label>
+                  }}>{t('contact.formEmailLabel')}</label>
                   <input
                     id="contact-email"
                     name="email"
@@ -1332,7 +1339,7 @@ export default function ContactPage() {
                         e.target.style.boxShadow = 'none';
                       }
                     }}
-                    placeholder="Enter your email address"
+                    placeholder={t('contact.formEmailPlaceholder')}
                   />
                   {errors.email && (
                     <div id="contact-email-error" role="alert" style={{
@@ -1350,7 +1357,7 @@ export default function ContactPage() {
                     fontWeight: '600',
                     color: '#374151',
                     marginBottom: '0.5rem'
-                  }}>Number of Guests</label>
+                  }}>{t('contact.formGuestsLabel')}</label>
                   <select
                     id="contact-numberOfGuests"
                     name="numberOfGuests"
@@ -1375,10 +1382,10 @@ export default function ContactPage() {
                       e.target.style.boxShadow = 'none';
                     }}
                   >
-                    <option value="">Select guests</option>
-                    {guestOptionsFor(maxGuests).map(g => <option key={g} value={g}>{guestLabel(g)}</option>)}
+                    <option value="">{t('contact.formGuestsSelect')}</option>
+                    {G.optionsFor(maxGuests).map(g => <option key={g} value={g}>{G.label(g)}</option>)}
                   </select>
-                  {maxGuests && !errors.numberOfGuests && <div style={{ color: '#6b7280', fontSize: '0.8rem', marginTop: '0.4rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', textTransform: 'none', letterSpacing: 'normal', fontWeight: 400 }}>Maximum {maxGuests} guests allowed at this property</div>}
+                  {maxGuests && !errors.numberOfGuests && <div style={{ color: '#6b7280', fontSize: '0.8rem', marginTop: '0.4rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', textTransform: 'none', letterSpacing: 'normal', fontWeight: 400 }}>{t('contact.formGuestsMax', { count: maxGuests })}</div>}
                   {errors.numberOfGuests && (
                     <div id="contact-numberOfGuests-error" role="alert" style={{ color: '#dc2626', fontSize: '0.875rem', marginTop: '0.5rem' }}>{errors.numberOfGuests}</div>
                   )}
@@ -1393,7 +1400,7 @@ export default function ContactPage() {
                     fontWeight: '600',
                     color: '#374151',
                     marginBottom: '0.5rem'
-                  }}>Select Property</label>
+                  }}>{t('contact.formPropertyLabel')}</label>
                   <select
                     id="contact-property"
                     name="property"
@@ -1418,11 +1425,11 @@ export default function ContactPage() {
                       e.target.style.boxShadow = 'none';
                     }}
                   >
-                    <option value="">Select a property</option>
+                    <option value="">{t('contact.formPropertySelect')}</option>
                     {bothKinds
-                      ? (['farm', 'hotel'] as const).map(k => (
-                        <optgroup key={k} label={`${stayTypesOf(siteContent?.stayTypes)[k].icon} ${stayTypesOf(siteContent?.stayTypes)[k].label}`}>
-                          {properties.filter(p => p.kind === k).map(property => <option key={property.id} value={property.id}>{property.title}</option>)}
+                      ? usedKinds.map(K => (
+                        <optgroup key={K.key} label={`${K.icon} ${K.label}`}>
+                          {properties.filter(p => p.kind === K.key).map(property => <option key={property.id} value={property.id}>{property.title}</option>)}
                         </optgroup>))
                       : properties.map(property => (
                         <option key={property.id} value={property.id}>{property.title}</option>
@@ -1440,7 +1447,7 @@ export default function ContactPage() {
                     fontWeight: '600',
                     color: '#374151',
                     marginBottom: '0.5rem'
-                  }}>Check-in Date *</label>
+                  }}>{t('contact.formCheckInLabel')}</label>
                   <input
                     id="contact-checkInDate"
                     name="checkInDate"
@@ -1490,7 +1497,7 @@ export default function ContactPage() {
                     fontWeight: '600',
                     color: '#374151',
                     marginBottom: '0.5rem'
-                  }}>Check-out Date *</label>
+                  }}>{t('contact.formCheckOutLabel')}</label>
                   <input
                     id="contact-checkOutDate"
                     name="checkOutDate"
@@ -1541,7 +1548,7 @@ export default function ContactPage() {
                   fontWeight: '600',
                   color: '#374151',
                   marginBottom: '0.5rem'
-                }}>Message</label>
+                }}>{t('contact.formMessageLabel')}</label>
                 <textarea
                   id="contact-message"
                   name="message"
@@ -1567,7 +1574,7 @@ export default function ContactPage() {
                     e.target.style.borderColor = '#e5e7eb';
                     e.target.style.boxShadow = 'none';
                   }}
-                  placeholder="Tell us about your requirements, number of guests, or any special requests (optional)..."
+                  placeholder={t('contact.formMessagePlaceholder')}
                 />
               </div>
 
@@ -1578,10 +1585,10 @@ export default function ContactPage() {
                   lineHeight: '1.5',
                   textAlign: 'center'
                 }}>
-                  Sorry, we couldn&apos;t send your message right now. Please try again, or reach us directly: call{' '}
+                  {t('contact.formErrorText')}{' '}
                   <a href={`tel:${primaryContact.tel}`} style={{ color: '#b91c1c', fontWeight: 600, whiteSpace: 'nowrap' }}>{primaryContact.display}</a>
-                  {' '}or{' '}
-                  <a href={primaryContact.whatsapp} target="_blank" rel="noopener noreferrer" style={{ color: '#b91c1c', fontWeight: 600 }}>WhatsApp us</a>.
+                  {' '}{t('contact.formErrorOr')}{' '}
+                  <a href={primaryContact.whatsapp} target="_blank" rel="noopener noreferrer" style={{ color: '#b91c1c', fontWeight: 600 }}>{t('contact.formErrorWhatsapp')}</a>.
                 </div>
               )}
 
@@ -1629,7 +1636,7 @@ export default function ContactPage() {
                       borderRadius: '50%',
                       animation: 'spin 1s linear infinite'
                     }}></span>
-                    Sending Message...
+                    {t('contact.formSending')}
                   </span>
                 ) : (
                   <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.75rem' }}>
@@ -1717,178 +1724,53 @@ export default function ContactPage() {
         </div>
       </section> */}
 
-
-      <section style={{
-        padding: '4rem 0',
-        background: '#f5f1eb'
-      }}>
-        <div style={{
-          maxWidth: '1000px',
-          margin: '0 auto',
-          padding: '0 1rem'
-        }}>
-          <h2 style={{
-            fontSize: 'clamp(2rem, 5vw, 3rem)',
-            color: '#000000',
-            textAlign: 'center',
-            marginBottom: '3rem',
-            fontWeight: '700'
-          }}>
-            Cancellation Policy
-          </h2>
-          
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-            gap: '1.5rem',
-            maxWidth: '900px',
-            margin: '0 auto'
-          }}>
-
-            {/* Free Cancellation Card */}
-            <div style={{
-              background: 'white',
-              borderRadius: '12px',
-              padding: '2rem',
-              textAlign: 'center',
-              boxShadow: '0 4px 15px rgba(0, 0, 0, 0.08)',
-              border: '1px solid rgba(0, 0, 0, 0.05)',
-              transition: 'all 0.3s ease'
-            }}
-            onMouseOver={(e) => {
-              e.currentTarget.style.transform = 'translateY(-3px)';
-              e.currentTarget.style.boxShadow = '0 8px 25px rgba(0, 0, 0, 0.12)';
-            }}
-            onMouseOut={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)';
-              e.currentTarget.style.boxShadow = '0 4px 15px rgba(0, 0, 0, 0.08)';
-            }}>
-              <h3 style={{
-                fontSize: '1.2rem',
-                color: '#000000',
-                marginBottom: '1rem',
-                fontWeight: '600',
-                margin: '0 0 1rem 0'
-              }}>
-                Free Cancellation
-              </h3>
-              <p style={{
-                fontSize: '0.95rem',
-                color: '#4a4a4a',
-                lineHeight: '1.5',
-                margin: 0
-              }}>
-               Guests will receive a 100% refund on full Payment
-              </p>
-            </div>
-
-            {/* Partial Refund Card */}
-            {/* <div style={{
-              background: 'white',
-              borderRadius: '12px',
-              padding: '2rem',
-              textAlign: 'center',
-              boxShadow: '0 4px 15px rgba(0, 0, 0, 0.08)',
-              border: '1px solid rgba(0, 0, 0, 0.05)',
-              transition: 'all 0.3s ease'
-            }}
-            onMouseOver={(e) => {
-              e.currentTarget.style.transform = 'translateY(-3px)';
-              e.currentTarget.style.boxShadow = '0 8px 25px rgba(0, 0, 0, 0.12)';
-            }}
-            onMouseOut={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)';
-              e.currentTarget.style.boxShadow = '0 4px 15px rgba(0, 0, 0, 0.08)';
-            }}>
-              <h3 style={{
-                fontSize: '1.2rem',
-                color: '#000000',
-                marginBottom: '1rem',
-                fontWeight: '600',
-                margin: '0 0 1rem 0'
-              }}>
-                Partial Refund
-              </h3>
-              <p style={{
-                fontSize: '0.95rem',
-                color: '#4a4a4a',
-                lineHeight: '1.5',
-                margin: 0
-              }}>
-                50% refund for cancellations 3-7 days before check-in
-              </p>
-            </div> */}
-
-            {/* No Refund Card */}
-            <div style={{
-              background: 'white',
-              borderRadius: '12px',
-              padding: '2rem',
-              textAlign: 'center',
-              boxShadow: '0 4px 15px rgba(0, 0, 0, 0.08)',
-              border: '1px solid rgba(0, 0, 0, 0.05)',
-              transition: 'all 0.3s ease'
-            }}
-            onMouseOver={(e) => {
-              e.currentTarget.style.transform = 'translateY(-3px)';
-              e.currentTarget.style.boxShadow = '0 8px 25px rgba(0, 0, 0, 0.12)';
-            }}
-            onMouseOut={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)';
-              e.currentTarget.style.boxShadow = '0 4px 15px rgba(0, 0, 0, 0.08)';
-            }}>
-              <h3 style={{
-                fontSize: '1.2rem',
-                color: '#000000',
-                marginBottom: '1rem',
-                fontWeight: '600',
-                margin: '0 0 1rem 0'
-              }}>
-                No Token Refund
-              </h3>
-              <p style={{
-                fontSize: '0.95rem',
-                color: '#4a4a4a',
-                lineHeight: '1.5',
-                margin: 0
-              }}>
-                The token amount is non-refundable, but you can check in on another day completely free of charge.
-              </p>
-            </div>
-          </div>
-
-          {/* Additional Information */}
-          <div style={{
-            marginTop: '2rem',
-            padding: '1.5rem',
+      {/* About Our Properties */}
+      <section style={{ padding: '4rem 0 0', background: '#f5f1eb' }}>
+        <div style={{ maxWidth: '1000px', margin: '0 auto', padding: '0 1rem' }}>
+          <div className="about-props-card" style={{
             background: 'white',
-            borderRadius: '12px',
-            border: '1px solid rgba(0, 0, 0, 0.05)',
-            maxWidth: '700px',
-            margin: '2rem auto 0'
+            borderRadius: '16px',
+            padding: 'clamp(1.5rem, 4vw, 2.75rem)',
+            boxShadow: '0 4px 15px rgba(0, 0, 0, 0.08)',
+            border: '1px solid rgba(0, 0, 0, 0.05)'
           }}>
-            <h3 style={{
-              fontSize: '1.1rem',
-              color: '#000000',
-              marginBottom: '0.75rem',
-              fontWeight: '600',
-              textAlign: 'center'
-            }}>
-              Important Notes
-            </h3>
-            <p style={{
-              fontSize: '0.95rem',
-              color: '#666',
-              lineHeight: '1.6',
-              margin: 0,
-              textAlign: 'center'
-            }}>
-After receiving your query, we will call you to take confirmation. Once the token amount is received, we will share an official booking confirmation with all the details through our official email ID: {siteEmail}
-.
-            </p>
+            <div style={{ textAlign: 'center', maxWidth: '680px', margin: '0 auto' }}>
+              <h2 style={{
+                fontSize: 'clamp(1.6rem, 4vw, 2.25rem)',
+                color: '#000000',
+                fontWeight: '700',
+                margin: 0
+              }}>
+                {pageTexts.aboutTitle}
+              </h2>
+              <div aria-hidden="true" style={{ width: 56, height: 3, background: '#1f6b3a', borderRadius: 2, margin: '0.85rem auto 1.25rem' }} />
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '0.85rem', textAlign: 'left' }}>
+                {pageTexts.aboutParagraphs.map((para, i) => (
+                  <li key={i} style={{
+                    display: 'flex',
+                    gap: '0.85rem',
+                    alignItems: 'flex-start',
+                    background: '#faf8f4',
+                    border: '1px solid #ece4d6',
+                    borderRadius: '12px',
+                    padding: '1rem 1.1rem'
+                  }}>
+                    <span aria-hidden="true" style={{
+                      flex: '0 0 auto',
+                      width: 26, height: 26, marginTop: 1, borderRadius: '50%',
+                      background: '#1f6b3a', color: 'white',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      fontSize: '0.85rem', fontWeight: 700
+                    }}>✓</span>
+                    <span style={{ fontSize: '1.02rem', color: '#374151', lineHeight: '1.65' }}>{para}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </div>
       </section>
+
 
       <Footer />
       <ScrollToTopButton />

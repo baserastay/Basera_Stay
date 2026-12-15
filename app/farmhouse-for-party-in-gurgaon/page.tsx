@@ -5,8 +5,10 @@ import Navigation from '@/app/components/Navigation'
 import Footer from '@/app/components/Footer'
 import ScrollToTopButton from '@/app/components/ScrollToTopButton'
 import Link from 'next/link'
+import { useT } from '@/lib/texts'
 
 export default function PartyPage() {
+  const t = useT()
   return (
     <div style={{ 
       minHeight: '100vh', 
@@ -29,7 +31,7 @@ export default function PartyPage() {
         {/* Image Background */}
         <img 
           src={img("/Images/stock/exterior-6.jpg", 1920)}
-          alt="Farmhouse for Party in Gurgaon with Private Pool - Premium Party Venue"
+          alt={t('gurgaon.heroImageAlt')}
           style={{
             position: 'absolute',
             top: 0,
@@ -64,7 +66,7 @@ export default function PartyPage() {
             marginBottom: '1rem',
             textShadow: '0 2px 10px rgba(0, 0, 0, 0.3)'
           }}>
-            Farmhouse for Party in Gurgaon | Luxury Venue with Private Pool & Party Setup
+            {t('gurgaon.heroTitle')}
           </h1>
           <p style={{
             fontSize: 'clamp(1rem, 2.5vw, 1.5rem)',
@@ -73,7 +75,7 @@ export default function PartyPage() {
             opacity: 0.95,
             textShadow: '0 1px 5px rgba(0, 0, 0, 0.3)'
           }}>
-            Book the best farmhouse for party in Gurgaon. Perfect for birthday parties, weddings, corporate events, and weekend getaways. Private pool, spacious lawns, and premium amenities in Delhi NCR.
+            {t('gurgaon.heroSubtitle')}
           </p>
         </div>
       </section>
@@ -91,7 +93,7 @@ export default function PartyPage() {
             marginBottom: '3rem',
             color: '#1a202c'
           }}>
-            Why Choose Our Farmhouse for Party in Gurgaon?
+            {t('gurgaon.whyTitle')}
           </h2>
         
         <div style={{
@@ -126,14 +128,14 @@ export default function PartyPage() {
               marginBottom: '1rem',
               color: '#1a202c'
             }}>
-              Spacious Venue
+              {t('gurgaon.why1Title')}
             </h3>
             <p style={{
               color: '#4a5568',
               lineHeight: '1.7',
               fontSize: '1rem'
             }}>
-              Our farmhouse for party in Gurgaon can accommodate up to 50 guests with a beautiful 5000+ sq ft lawn area perfect for birthday parties, weddings, and family celebrations. Ideal for farmhouse for rent in Gurgaon.
+              {t('gurgaon.why1Text')}
             </p>
           </div>
 
@@ -163,14 +165,14 @@ export default function PartyPage() {
               marginBottom: '1rem',
               color: '#1a202c'
             }}>
-              Private Pool
+              {t('gurgaon.why2Title')}
             </h3>
             <p style={{
               color: '#4a5568',
               lineHeight: '1.7',
               fontSize: '1rem'
             }}>
-              Enjoy a private swimming pool – perfect for pool parties and creating memorable moments. Our farmhouse with pool in Gurgaon is ideal for pool party farmhouse near Delhi.
+              {t('gurgaon.why2Text')}
             </p>
           </div>
 
@@ -200,14 +202,14 @@ export default function PartyPage() {
               marginBottom: '1rem',
               color: '#1a202c'
             }}>
-              Music & Sound
+              {t('gurgaon.why3Title')}
             </h3>
             <p style={{
               color: '#4a5568',
               lineHeight: '1.7',
               fontSize: '1rem'
             }}>
-              Play music loud until 4 AM with our premium sound system – ideal for night parties and celebrations. Farmhouse with music system perfect for farmhouse for birthday party in Gurgaon.
+              {t('gurgaon.why3Text')}
             </p>
           </div>
         </div>
@@ -229,7 +231,7 @@ export default function PartyPage() {
             marginBottom: '3rem',
             color: '#1a202c'
           }}>
-            Perfect for Every Celebration
+            {t('gurgaon.occasionsTitle')}
           </h2>
 
           <div style={{
@@ -238,12 +240,12 @@ export default function PartyPage() {
             gap: '2rem'
           }}>
             {[
-              { icon: '🎂', title: 'Birthday Parties', desc: 'Farmhouse for birthday party in Gurgaon - Make birthdays memorable with our luxury venue perfect for celebrations' },
-              { icon: '🏢', title: 'Corporate Events', desc: 'Farmhouse for corporate party in Gurgaon - Professional atmosphere perfect for team building and meetings' },
-              { icon: '💝', title: 'Wedding Functions', desc: 'Farmhouse for wedding in Gurgaon - Beautiful venue for intimate weddings and receptions' },
-              { icon: '🎊', title: 'Weekend Getaways', desc: 'Farmhouse near Delhi for weekend stay - Perfect escape from city life with all modern amenities' },
-              { icon: '🍾', title: 'Pool Parties', desc: 'Farmhouse with pool in Gurgaon - Splash into fun with our private pool and party setup' },
-              { icon: '👨‍👩‍👧‍👦', title: 'Family Gatherings', desc: 'Farmhouse for family get-together in Gurgaon - Perfect space for reunions and celebrations' }
+              { icon: '🎂', title: t('gurgaon.occasion1Title'), desc: t('gurgaon.occasion1Text') },
+              { icon: '🏢', title: t('gurgaon.occasion2Title'), desc: t('gurgaon.occasion2Text') },
+              { icon: '💝', title: t('gurgaon.occasion3Title'), desc: t('gurgaon.occasion3Text') },
+              { icon: '🎊', title: t('gurgaon.occasion4Title'), desc: t('gurgaon.occasion4Text') },
+              { icon: '🍾', title: t('gurgaon.occasion5Title'), desc: t('gurgaon.occasion5Text') },
+              { icon: '👨‍👩‍👧‍👦', title: t('gurgaon.occasion6Title'), desc: t('gurgaon.occasion6Text') }
             ].map((item, index) => (
               <div key={index} style={{
                 background: 'white',
@@ -296,7 +298,7 @@ export default function PartyPage() {
           marginBottom: '1rem',
           color: '#1a202c'
         }}>
-          Features That Make Us the Best Farmhouse for Party in Gurgaon
+          {t('gurgaon.featuresTitle')}
         </h2>
         <div style={{
           width: '100px',
@@ -312,18 +314,18 @@ export default function PartyPage() {
           gap: '1.5rem'
         }}>
           {[
-            'Private Swimming Pool',
-            'Lush Green Lawn (5000+ sq ft)',
-            'Modern Air-Conditioned Rooms',
-            'Premium Sound System',
-            'BBQ & Bonfire Setup',
-            'Fully Equipped Kitchen',
-            'Ample Parking (6+ cars)',
-            'Projector for Screenings',
-            'Indoor Games & Entertainment',
-            'WiFi Throughout',
-            'Security & Privacy',
-            'Pet-Friendly Venue'
+            t('gurgaon.feature1'),
+            t('gurgaon.feature2'),
+            t('gurgaon.feature3'),
+            t('gurgaon.feature4'),
+            t('gurgaon.feature5'),
+            t('gurgaon.feature6'),
+            t('gurgaon.feature7'),
+            t('gurgaon.feature8'),
+            t('gurgaon.feature9'),
+            t('gurgaon.feature10'),
+            t('gurgaon.feature11'),
+            t('gurgaon.feature12')
           ].map((feature, index) => (
             <div key={index} style={{
               display: 'flex',
@@ -369,7 +371,7 @@ export default function PartyPage() {
             marginBottom: '3rem',
             color: '#1a202c'
           }}>
-            Frequently Asked Questions
+            {t('gurgaon.faqTitle')}
           </h2>
 
           <div style={{
@@ -378,28 +380,28 @@ export default function PartyPage() {
           }}>
             {[
               {
-                q: 'Is the farm suitable for night parties?',
-                a: 'Yes! Our farm in Gurgaon - My Farm is perfect for night celebrations and farm stay experiences. You can play loud music until 4 AM without any restrictions.'
+                q: t('gurgaon.faq1Q'),
+                a: t('gurgaon.faq1A')
               },
               {
-                q: 'Does it have music permission?',
-                a: 'Yes, we have complete permission for music and entertainment. No noise complaints or restrictions during your party.'
+                q: t('gurgaon.faq2Q'),
+                a: t('gurgaon.faq2A')
               },
               {
-                q: 'How many guests can it accommodate?',
-                a: 'Our farmhouse can comfortably host up to 40-50 guests for celebrations, with sleeping arrangements for up to 15 people.'
+                q: t('gurgaon.faq3Q'),
+                a: t('gurgaon.faq3A')
               },
               {
-                q: 'What makes Aravali Farm the best farmhouse for party in Gurgaon?',
-                a: 'We offer a perfect combination of a private pool, spacious lawns, modern amenities, and complete privacy – making us the top choice for farmhouse for party in Gurgaon, farmhouse for wedding in Gurgaon, and farmhouse for rent in Gurgaon. Located near Delhi NCR, we provide farmhouse with pool, farmhouse with music system, and all amenities for memorable celebrations.'
+                q: t('gurgaon.faq4Q'),
+                a: t('gurgaon.faq4A')
               },
               {
-                q: 'Do you provide catering services?',
-                a: 'Yes, we can arrange professional catering services for your event. Please contact us in advance to discuss menu options and requirements.'
+                q: t('gurgaon.faq5Q'),
+                a: t('gurgaon.faq5A')
               },
               {
-                q: 'Is there parking available?',
-                a: 'Absolutely! We provide free parking for 6+ vehicles inside the farmhouse premises, with additional arrangements available for larger groups.'
+                q: t('gurgaon.faq6Q'),
+                a: t('gurgaon.faq6A')
               }
             ].map((faq, index) => (
               <div key={index} style={{
@@ -442,7 +444,7 @@ export default function PartyPage() {
           fontWeight: '700',
           marginBottom: '1.5rem'
         }}>
-          Ready to Host Your Dream Party?
+          {t('gurgaon.ctaTitle')}
         </h2>
         <p style={{
           fontSize: 'clamp(1rem, 2vw, 1.3rem)',
@@ -450,7 +452,7 @@ export default function PartyPage() {
           maxWidth: '700px',
           margin: '0 auto 2.5rem'
         }}>
-          Book Aravali Farm – The Best Farmhouse for Party in Gurgaon, Farmhouse for Wedding in Gurgaon, and Farmhouse for Rent in Gurgaon. Perfect for weekend getaways near Delhi NCR.
+          {t('gurgaon.ctaText')}
         </p>
         <div style={{
           display: 'flex',
@@ -479,7 +481,7 @@ export default function PartyPage() {
               e.currentTarget.style.transform = 'translateY(0)';
               e.currentTarget.style.boxShadow = '0 4px 15px rgba(0, 0, 0, 0.2)';
             }}>
-              Book Now
+              {t('gurgaon.ctaBook')}
             </button>
           </Link>
           <Link href="/Gallery">
@@ -502,7 +504,7 @@ export default function PartyPage() {
               e.currentTarget.style.background = 'transparent';
               e.currentTarget.style.color = 'white';
             }}>
-              View Gallery
+              {t('gurgaon.ctaGallery')}
             </button>
           </Link>
         </div>

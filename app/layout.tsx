@@ -4,18 +4,22 @@ import localFont from 'next/font/local'
 import { ContentProvider } from '@/lib/useContent'
 import { getInitialContent } from '@/lib/serverContent'
 import StyledJsxRegistry from './StyledJsxRegistry'
+import { textOf } from '@/lib/texts/groups'
 
 const inter = localFont({
   src: '../public/fonts/customfont.ttf',
   variable: '--font-custom'
 })
 
-export const metadata = {
+export async function generateMetadata() {
+  const content = await getInitialContent()
+  const t = (key: string) => textOf(content, key)
+  return {
   // base for social-share image links (same site address the canonical links already use)
   metadataBase: new URL('https://aravalifarm.com'),
-  title: 'Luxury Farmhouse in Gurgaon | Private Pool & Party Venue | Basera',
-  description: 'Book premium farmhouses in Gurgaon, Delhi NCR for pool parties, weddings, and weekend stays. Private, green, and luxurious spaces perfect for any occasion. Farmhouse for party in Gurgaon, farmhouse with pool, farmhouse for rent in Gurgaon.',
-  keywords: 'farmhouse in gurgaon, farmhouse in delhi, farmhouse in delhi ncr, farmhouse for party in gurgaon, farmhouse for rent in gurgaon, farmhouse for wedding in gurgaon, farmhouse for birthday party in gurgaon, farmhouse with pool in gurgaon, luxury farmhouse in gurgaon, farmhouse near sohna road gurgaon, farmhouse near delhi for weekend stay, private farmhouse near delhi ncr, farmhouse for day outing in gurgaon, farmhouse for corporate party in gurgaon, farmhouse for family get-together in gurgaon, best farmhouse near gurgaon, affordable farmhouse in delhi ncr, farmhouse booking in gurgaon, pool party farmhouse near delhi, farmhouse for couples near delhi, weekend getaway farmhouse gurgaon, farmhouse with bbq setup, farmhouse with music system, luxury stays near gurgaon, farmhouse for photoshoot in gurgaon, farmhouse for picnic near delhi ncr, farmhouse on rent for one day, farmhouse with indoor games, private pool farmhouse in delhi ncr',
+  title: t('site.seoTitle'),
+  description: t('site.seoDescription'),
+  keywords: t('site.seoKeywords'),
   icons: {
     // small dedicated icons (the old one was a 2.3 MB photo downloaded on every page)
     icon: [
@@ -25,19 +29,20 @@ export const metadata = {
     apple: '/apple-touch-icon.png',
   },
   openGraph: {
-    title: 'Luxury Farmhouse in Gurgaon | Private Pool & Party Venue | Basera',
-    description: 'Book premium farmhouses in Gurgaon, Delhi NCR for pool parties, weddings, and weekend stays. Private, green, and luxurious spaces perfect for any occasion.',
+    title: t('site.seoOgTitle'),
+    description: t('site.seoOgDescription'),
     type: 'website',
     url: 'https://aravalifarm.com',
   },
   twitter: {
     card: 'summary',
-    title: 'Luxury Farmhouse in Gurgaon | Private Pool & Party Venue',
-    description: 'Book premium farmhouses in Gurgaon, Delhi NCR for pool parties, weddings, and weekend stays.',
+    title: t('site.seoTwitterTitle'),
+    description: t('site.seoTwitterDescription'),
   },
   alternates: {
     canonical: 'https://aravalifarm.com',
   },
+  }
 }
 
 export default async function RootLayout({
