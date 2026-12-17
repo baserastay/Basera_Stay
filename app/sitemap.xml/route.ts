@@ -19,8 +19,6 @@ export async function GET() {
   const entries: Entry[] = [
     { loc: SITE_URL, images: (content?.hero.slides ?? []).map(s => ({ src: s.image, title: s.alt })) },
     { loc: `${SITE_URL}/farmhouses-in-gurgaon` },
-    { loc: `${SITE_URL}/farmhouse-for-party-in-gurgaon` },
-    { loc: `${SITE_URL}/amenities` },
     { loc: `${SITE_URL}/contact` },
   ]
   for (const p of content?.properties ?? []) {

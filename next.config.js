@@ -34,6 +34,10 @@ const nextConfig = {
       { source: '/admin', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
     ]
   },
+  // pages removed in Dec 2026: old links and Google results go to the list of all farmhouses
+  async redirects() {
+    return ['/amenities', '/farmhouse-for-party-in-gurgaon'].map(source => ({ source, destination: '/farmhouses-in-gurgaon', permanent: true }))
+  },
   async rewrites() {
     if (!BACKEND_URL) return []
     return {

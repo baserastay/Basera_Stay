@@ -43,7 +43,7 @@ function run(cmd, args, opts, { waitFor, name }) {
 
 // Small, fully local data set (photos that ship with the site; no external links)
 function fixture() {
-  const G = '/Images/real/', N = '/Images/real/'
+  const G = '/Images/', N = '/Images/'
   const prop = (id, title, location, images, extra = {}) => ({
     id, title, location, price: '₹10,000', bedrooms: 3, bathrooms: 2, images,
     description: `${title}. A private stay with a pool, lawn and bonfire area, ideal for families and groups.`,
@@ -53,14 +53,14 @@ function fixture() {
     houseRules: ['No loud music after 10 PM'], mapQuery: location, bookedDates: [], hidden: false, ...extra,
   })
   return {
-    hero: { title: 'Private farmhouses for your next getaway', buttonText: 'Explore Farmhouse', buttonLink: '/Gallery', slides: [{ image: G + 'aravali-farm-pool-night.jpg', alt: 'Pool' }, { image: G + 'aravali-farm-pool-night.jpg', alt: 'Garden' }] },
+    hero: { title: 'Private farmhouses for your next getaway', buttonText: 'Explore Farmhouse', buttonLink: '/Gallery', slides: [{ image: G + 'no-photo.jpg', alt: 'Pool' }, { image: G + 'no-photo.jpg', alt: 'Garden' }] },
     trustedBy: { title: 'Trusted by guests', reels: [] },
     reviews: { title: 'What Our Guests Say', items: [{ id: 1, source: 'Google', reviewer: 'E2E Guest', reviewText: 'Lovely stay, great pool.', image: '', rating: 5, photos: [] }] },
     contact: { formTitle: 'Send Us a Message', formSubtitle: '', buttonText: 'Send Us a Message', successTitle: 'Message Sent Successfully!', successMessage: '', phones: [{ number: '+91 90000 00001', whatsapp: '919000000001' }] },
     properties: [
-      prop('1', 'E2E Pool Farmhouse Gurgaon', 'Manesar, Gurgaon', [G + 'aravali-farm-pool-night.jpg', G + 'aravali-farm-pool-day.jpg', G + 'aravali-farm-pool-night.jpg']),
-      prop('2', 'E2E Garden Farmhouse Noida', 'Sector 135, Noida', [N + 'aravali-farm-pool-night.jpg', N + 'aravali-farm-pool-day.jpg', N + 'aravali-farm-pool-night.jpg']),
-      prop('3', 'E2E City Hotel', 'Sohna Road, Gurgaon', [G + 'aravali-farm-pool-night.jpg', G + 'aravali-farm-pool-day.jpg'], { propertyType: 'Hotel', showPool: false }),
+      prop('1', 'E2E Pool Farmhouse Gurgaon', 'Manesar, Gurgaon', [G + 'no-photo.jpg', G + 'Basera_logo.png', G + 'no-photo.jpg']),
+      prop('2', 'E2E Garden Farmhouse Noida', 'Sector 135, Noida', [N + 'no-photo.jpg', N + 'Basera_logo.png', N + 'no-photo.jpg']),
+      prop('3', 'E2E City Hotel', 'Sohna Road, Gurgaon', [G + 'no-photo.jpg', G + 'Basera_logo.png'], { propertyType: 'Hotel', showPool: false }),
     ],
     trash: [],
   }

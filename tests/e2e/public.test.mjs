@@ -5,7 +5,7 @@ import { BASE, newPage, adminApi, closeBrowser, uniq, isoDay, MOBILE } from './h
 
 after(closeBrowser)
 
-const PAGES = ['/', '/Gallery', '/contact', '/amenities', '/farmhouse-for-party-in-gurgaon', '/property/1', '/property/3']
+const PAGES = ['/', '/Gallery', '/contact', '/property/1', '/property/3']
 
 test('every public page loads without script errors or broken images, and never scrolls sideways (phone, tablet, laptop)', async () => {
   for (const viewport of [{ width: 360, height: 740 }, { width: 768, height: 1024 }, { width: 1366, height: 768 }]) {

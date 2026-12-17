@@ -4,17 +4,14 @@ import { fill, type TextGroup } from './registry'
 import { contactTexts } from './contact'
 import { propertyTexts } from './property'
 import { galleryTexts } from './gallery'
-import { gurgaonTexts } from './gurgaon'
-import { amenitiesTexts } from './amenities'
 import { seoTexts } from './seo'
 import { siteTexts } from './site'
 import { reviewsTexts } from './reviews'
 import { guestsTexts } from './guests'
-import { homeTexts } from './home'
 import { exploreTexts } from './explore'
 
 export const GROUPS: TextGroup[] = [
-  siteTexts, homeTexts, galleryTexts, propertyTexts, contactTexts, amenitiesTexts, gurgaonTexts, reviewsTexts, guestsTexts, exploreTexts, seoTexts,
+  siteTexts, galleryTexts, propertyTexts, contactTexts, reviewsTexts, guestsTexts, exploreTexts, seoTexts,
 ]
 
 const DEFAULTS: Record<string, string> = Object.fromEntries(GROUPS.flatMap(g => g.items.map(i => [i.key, i.default])))

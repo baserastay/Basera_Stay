@@ -1093,7 +1093,7 @@ export default function AdminPage() {
   if (authed === null) return <div style={page} />
   const lockLeft = Math.max(0, Math.ceil((lockUntil - Date.now()) / 1000))
   if (!authed) return (
-    <div style={{ ...page, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: `linear-gradient(rgba(20,35,25,0.55), rgba(20,35,25,0.55)), url('/Images/real/aravali-farm-pool-night.jpg') center/cover` }}>
+    <div style={{ ...page, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: 'linear-gradient(160deg, #2f3a33 0%, #1c2420 55%, #121714 100%)' }}>
       <style>{ACTION_CSS}</style>
       <form onSubmit={login} noValidate style={{ ...S.card, width: '100%', maxWidth: 380, padding: 32, borderRadius: 20, boxShadow: '0 20px 50px rgba(0,0,0,0.25)', boxSizing: 'border-box' }}>
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}><Logo /></div>

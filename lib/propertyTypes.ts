@@ -16,6 +16,8 @@ export const DEFAULT_PROPERTY_TYPE = 'Farmhouse'
  *  - 'farm'       everything else, and properties whose custom tag was deleted
  */
 export type StayKind = string
+/** The "Hotel" tag (Admin → Properties → tags & sections) that the menu's Hotel link opens. 'hotel' above is Airbnb, for old data and links */
+export const HOTEL_TAG = 'tag:hotel'
 export const TAG_ID = /^tag:[a-z0-9-]{1,40}$/
 export const isTagId = (s: string) => TAG_ID.test(s)
 

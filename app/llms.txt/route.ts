@@ -42,8 +42,6 @@ export async function GET() {
   }
   lines.push('', '## Pages',
     `- [All stays](${SITE_URL}/farmhouses-in-gurgaon): every farmhouse and hotel, with photos, prices and availability`,
-    `- [Farmhouse for party in Gurgaon](${SITE_URL}/farmhouse-for-party-in-gurgaon): birthdays, pool parties, get-togethers and corporate outings`,
-    `- [Amenities](${SITE_URL}/amenities)`,
     `- [Contact and booking](${SITE_URL}/contact)`,
     '')
   return new Response(lines.filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n'), {

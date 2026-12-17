@@ -5,8 +5,8 @@ export const galleryTexts: TextGroup = {
   id: 'gallery',
   title: 'Gallery & property listings',
   items: [
-    { key: 'gallery.h1Sub', label: 'Top banner: small line under the title (part of the main heading Google reads)', default: 'Farmhouses on Rent in Gurgaon & Noida', hint: 'Leave empty to hide it' },
-    { key: 'gallery.listTitle', label: 'Heading above the farmhouse cards (Home & Gallery)', default: 'Our Private Pool Farmhouses', hint: 'Leave empty to hide it on screen (Google still reads "Our farmhouses")' },
+    { key: 'gallery.h1Sub', label: 'Top banner: small line under the title (part of the main heading Google reads)', default: 'Farmhouses | Airbnb | Hotel ( in Gurgaon )', hint: 'Use | between the names; words in ( ) at the end go on their own line. Leave empty to hide it' },
+    { key: 'gallery.listTitle', label: 'Heading above the farmhouse cards (Home & Gallery)', default: '', hint: 'Leave empty to hide it on screen (Google still reads "Our farmhouses")' },
     // Search bar
     { key: 'gallery.checkInLabel', label: 'Search bar: check-in label', default: 'Check-in Date' },
     { key: 'gallery.checkOutLabel', label: 'Search bar: check-out label', default: 'Check-out Date' },

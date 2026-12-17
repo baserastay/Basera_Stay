@@ -8,7 +8,7 @@ export const OG_W = 1200
 export const OG_H = 630
 
 /** The site-wide share image (public/og-image.jpg) */
-export const DEFAULT_OG = { url: '/og-image.jpg', width: OG_W, height: OG_H, alt: "Private pool at a Basera Stay's farmhouse in Gurgaon", type: 'image/jpeg' }
+export const DEFAULT_OG = { url: '/og-image.jpg', width: OG_W, height: OG_H, alt: "Basera Stay's logo", type: 'image/jpeg' }
 
 /** A property's own share image: its cover photo, cropped to 1200×630 by /og/<slug>.jpg */
 export function propertyOg(p: PropertyItem, all: PropertyItem[], alt: string) {

@@ -17,6 +17,7 @@ import { maxGuestsOf } from '@/lib/guestOptions'
 import { isMapLink, placeFromMapLink } from '@/lib/mapLink'
 import { useGuestText } from '@/lib/guestText'
 import { useT } from '@/lib/texts'
+import { parseAmenity } from '@/lib/amenity'
 
 interface PropertyDetailsProps {
   propertyId: string
@@ -1323,33 +1324,20 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
             }}>
               {t('property.amenitiesTitle')}
             </h2>
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
-              gap: '1rem'
-            }}>
-              {property.amenities.map((amenity, index) => (
-                <div
-                  key={index}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.75rem',
-                    fontSize: '0.95rem',
-                    color: '#333',
-                    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
-                  }}
-                >
-                  <div style={{
-                    color: '#10B981',
-                    fontSize: '1.2rem'
-                  }}>
-                    ✓
-                  </div>
-                  {amenity}
-                </div>
-              ))}
-            </div>
+            <ul className="amenity-list">
+              {property.amenities.filter(a => a.trim()).map((amenity, index) => {
+                const { icon, title, text } = parseAmenity(amenity)
+                return (
+                  <li key={index} className="amenity-item">
+                    <span className={icon ? 'amenity-icon' : 'amenity-icon amenity-check'} aria-hidden="true">{icon || '✓'}</span>
+                    <span className="amenity-text">
+                      {title && <strong>{title}</strong>}
+                      {text}
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
           </div>
 
           {/* House Rules Section */}

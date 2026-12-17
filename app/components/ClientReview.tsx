@@ -4,6 +4,7 @@ import { img } from '@/lib/img'
 import { useState, useEffect, useRef } from 'react'
 import { useContent } from '@/lib/useContent'
 import { useT } from '@/lib/texts'
+import { sourceLogo } from '@/lib/platforms'
 
 // Guest photo slideshow for a single review card
 const CardPhotoSlideshow = ({
@@ -473,9 +474,10 @@ const ClientReview = () => {
                       alignItems: 'center',
                       justifyContent: 'center'
                     }}>
-                      {review.image ? (
+                      {/* logo chosen in admin, else the known logo of the source */}
+                      {(review.image || sourceLogo(review.source)) ? (
                       <img 
-                        src={img(review.image, 828)} 
+                        src={review.image ? img(review.image, 828) : sourceLogo(review.source)} 
                         alt={t('reviews.sourceLogoAlt', { source: review.source })}
                         style={{
                           width: '80%',
@@ -486,7 +488,7 @@ const ClientReview = () => {
                         loading="lazy"
                       />
                       ) : (
-                      // no source logo set in admin → show an initial instead of a broken image
+                      // no logo in admin and an unknown source → show an initial instead of a broken image
                       <span aria-hidden="true" style={{ fontWeight: 700, fontSize: '1.4rem', color: '#1f3d2b' }}>
                         {(review.source || review.reviewer || '★').trim().charAt(0).toUpperCase()}
                       </span>

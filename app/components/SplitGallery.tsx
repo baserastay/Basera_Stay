@@ -31,6 +31,8 @@ export default function SplitGallery({ stay, view: viewProp, onViewChange }: { s
   // tags that have properties, in the admin's order
   const used = KINDS.list.filter(k => groups[k.key].length)
 
+  const shown = used.some(k => k.key === view) ? view : 'all' // a section with no properties: show everything
+
   // Only one kind on the site → plain listing, exactly like before
   if (!KINDS.splitSections || used.length < 2) return <PropertyGallery stay={stay} />
 
@@ -40,14 +42,14 @@ export default function SplitGallery({ stay, view: viewProp, onViewChange }: { s
       <div className="sg-tabs-wrap">
         <div className="sg-tabs" role="tablist">
           {([['all', '', t('gallery.tabAll'), ' ' + t('gallery.tabAllSuffix'), props.length], ...used.map(k => [k.key, k.icon, k.label, '', groups[k.key].length])] as [string, string, string, string, number][]).map(([k, icon, l, extra, n]) => (
-            <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>
+            <button key={k} role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => setView(k)}>
               {icon && <span className="sg-ti" aria-hidden="true">{icon}</span>}
               <span className="sg-tl">{l}{extra && <span className="sg-tx">{extra}</span>}</span> <b>{n}</b>
             </button>
           ))}
         </div>
       </div>
-      {used.filter(K => view === 'all' || view === K.key).map(K => {
+      {used.filter(K => shown === 'all' || shown === K.key).map(K => {
         const k = K.key
         return (
           <section key={k} className="sg-sec" style={{ ['--ac' as any]: K.color, ['--soft' as any]: K.soft }}>

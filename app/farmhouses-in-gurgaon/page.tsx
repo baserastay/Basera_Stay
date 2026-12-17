@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { Suspense, useState, useEffect, useRef } from 'react'
+import { useSearchParams } from 'next/navigation'
 import type { View } from '@/app/components/SplitGallery'
 import { stayKind, stayTypesOf } from '@/lib/propertyTypes'
 import Navigationforgallery from '@/app/components/Navigationforgallery'
@@ -13,6 +14,14 @@ import Footer from '@/app/components/Footer'
 import { useSiteText } from '@/lib/contactInfo'
 import ScrollToTopButton from '@/app/components/ScrollToTopButton'
 import { useT } from '@/lib/texts'
+import BannerTagline from '@/app/components/BannerTagline'
+
+// Reads ?type= from the address, now and each time it changes. No ?type = all stays.
+function TypeFromUrl({ onType }: { onType: (type: string) => void }) {
+  const type = useSearchParams().get('type') || 'all'
+  useEffect(() => { onType(type) }, [type, onType])
+  return null
+}
 
 export default function GalleryPage() {
   const [checkInDate, setCheckInDate] = useState('')
@@ -21,10 +30,7 @@ export default function GalleryPage() {
   // Property Type filter (All / Farmhouse / Airbnb) — the same choice as the tabs above the listing
   const [stayType, setStayType] = useState<View>('all')
   // /Gallery?type=farm or ?type=hotel (header "Farmhouse" / "Airbnb" buttons) preselects it
-  useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get('type')
-    if (t) setStayType(t)
-  }, [])
+  // (<TypeFromUrl> below; it also follows the menu / footer links while this page is already open)
 
   const [stay, setStay] = useState<{ checkIn: string; checkOut: string; guestsMin?: number; guests?: string } | null>(null)
 
@@ -104,6 +110,7 @@ export default function GalleryPage() {
       fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
       backgroundColor: '#f5f1eb'
     }}>
+      <Suspense fallback={null}><TypeFromUrl onType={setStayType} /></Suspense>
       {/* Hero Section with Dark Blue Background */}
       <div className="hero-section" style={{
         position: 'relative',
@@ -162,7 +169,7 @@ export default function GalleryPage() {
               color: '#ffffff'
             }}>
               {text.galleryTitle}
-              {t('gallery.h1Sub').trim() && <span style={{ display: 'block', marginTop: '0.5rem', fontSize: 'clamp(0.95rem, 1.8vw, 1.35rem)', fontWeight: 400, letterSpacing: '0.04em', lineHeight: 1.3, opacity: 0.95 }}>{t('gallery.h1Sub')}</span>}
+              {t('gallery.h1Sub').trim() && <BannerTagline text={t('gallery.h1Sub')} />}
             </h1>
             <p className="hero-bhk-subtitle" style={{
               fontSize: 'clamp(1rem, 2vw, 1.25rem)',

@@ -11,7 +11,7 @@ test('contact settings: the admin phone number and form texts are used on every 
   const admin = await adminApi()
   const before = (await admin.content()).contact
   await admin.saveContent(c => { c.contact = { ...c.contact, formTitle: 'E2E Form Title', buttonText: 'E2E Send', successTitle: 'E2E Thanks', phones: [{ number: '+91 91234 56789', whatsapp: '919123456789' }] } })
-  for (const p of ['/', '/Gallery', '/contact', '/property/1', '/amenities']) {
+  for (const p of ['/', '/Gallery', '/contact', '/property/1']) {
     const { html } = await text(p)
     assert.ok(html.includes('919123456789'), `${p} links to the admin number`)
     for (const old of ['9211255393', '7903962473']) assert.equal(html.includes(old), false, `${p} still contains ${old}`)
@@ -97,7 +97,7 @@ test('hero slides and reviews: changes show on the home page; an empty site stil
 
 test('"Delete" then "Delete permanently" before saving really removes the property (it does not come back after a refresh)', async () => {
   const admin = await adminApi()
-  const made = (await admin.post('/api/v1/admin/properties', { title: 'E2E Throwaway Stay', images: ['/Images/real/aravali-farm-pool-day.jpg'] })).body.data
+  const made = (await admin.post('/api/v1/admin/properties', { title: 'E2E Throwaway Stay', images: ['/Images/Basera_logo.png'] })).body.data
   const page = await newPage()
   page.on('dialog', d => d.accept())
   await uiLogin(page)

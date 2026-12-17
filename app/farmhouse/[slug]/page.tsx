@@ -66,7 +66,7 @@ export default async function PropertyPage({ params }: Props) {
         <PropertyDetails propertyId={propertyId} />
       </div>
       <ExploreLinks titleKey="explore.propertyTitle" farms exceptId={propertyId} background="#f5f1eb"
-        pages={[['/farmhouse-for-party-in-gurgaon', 'explore.toParty'], ['/amenities', 'explore.toAmenities'], ['/farmhouses-in-gurgaon', 'explore.toAll']]} />
+        pages={[['/farmhouses-in-gurgaon', 'explore.toAll']]} />
       <Footer />
 
       {/* Scroll to Top Button - appears only when footer is visible */}

@@ -7,6 +7,7 @@ import './Slideshow.css'
 import { useContent } from '@/lib/useContent'
 import { useSiteText } from '@/lib/contactInfo'
 import { useT } from '@/lib/texts'
+import BannerTagline from '@/app/components/BannerTagline'
 
 const Slideshow = () => {
   const [currentSlide, setCurrentSlide] = useState(0)
@@ -116,7 +117,7 @@ const Slideshow = () => {
                 lineHeight: 1.1
               }}>
                 {hero?.title ?? ''}
-                {h1Sub && <span className="slideshow-hero-sub" style={{ display: 'block', marginTop: '0.6rem', fontSize: 'clamp(0.95rem, 1.6vw, 1.5rem)', fontWeight: 400, letterSpacing: '0.08em', fontVariationSettings: 'normal', lineHeight: 1.3, opacity: 0.95 }}>{h1Sub}</span>}
+                {h1Sub && <BannerTagline text={h1Sub} />}
               </h1>
             </div>
           </div>
