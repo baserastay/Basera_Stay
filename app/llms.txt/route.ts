@@ -20,7 +20,7 @@ export async function GET() {
     '',
     `> ${clean(textOf(c, 'site.seoDescription'))}`,
     '',
-    `${SITE_NAME} (also "Basera") is one brand with several private stays — farmhouses with private pools and hotel rooms — in Gurugram (Gurgaon), Noida and Delhi NCR, India. Every property is managed by the Basera team. Bookings are made directly through the website, by phone or on WhatsApp.`,
+    `${SITE_NAME} (also "Basera") is one brand with several private stays — farmhouses with private pools and hotel rooms — in Gurugram (Gurgaon), India. Every property is managed by the Basera team. Bookings are made directly through the website, by phone or on WhatsApp.`,
     '',
     '## Contact',
     `- Website: ${SITE_URL}`,

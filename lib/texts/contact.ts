@@ -5,7 +5,7 @@ export const contactTexts: TextGroup = {
   id: 'contact',
   title: 'Contact page',
   items: [
-    { key: 'contact.h1Sub', label: 'Top banner: small line under the title (part of the main heading Google reads)', default: 'Book a Farmhouse in Gurgaon & Noida', hint: 'Leave empty to hide it' },
+    { key: 'contact.h1Sub', label: 'Top banner: small line under the title (part of the main heading Google reads)', default: 'Book a Farmhouse in Gurgaon', hint: 'Leave empty to hide it' },
     { key: "contact.modalCloseLabel", label: "Success popup: close icon label (screen readers)", default: "Close" },
     { key: "contact.modalWhatsapp", label: "Success popup: WhatsApp button", default: "WhatsApp" },
     { key: "contact.modalClose", label: "Success popup: close button", default: "Close" },
@@ -43,7 +43,7 @@ export const contactTexts: TextGroup = {
     { key: "contact.why1Text", label: "Why Basera card 1: text", default: "FREE cancellation on most Farmhouse " },
     { key: "contact.why2Title", label: "Why Basera card 2: title", default: "100+ bookings on Every Month" },
     { key: "contact.why2Text", label: "Why Basera card 2: text", default: "Get trusted Property with Basera " },
-    { key: "contact.why3Title", label: "Why Basera card 3: title", default: "10 + properties in Delhi NCR" },
+    { key: "contact.why3Title", label: "Why Basera card 3: title", default: "Private farmhouses in Gurgaon" },
     { key: "contact.why3Text", label: "Why Basera card 3: text", default: "Deal Only in FarmHouse's" },
     { key: "contact.why4Title", label: "Why Basera card 4: title", default: "Trusted 24/7 customer service you can rely on" },
     { key: "contact.why4Text", label: "Why Basera card 4: text", default: "We're always here to help" },

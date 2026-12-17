@@ -24,11 +24,12 @@ export async function generateMetadata() {
   keywords: t('site.seoKeywords'),
   applicationName: SITE_NAME,
   icons: {
-    // small sizes show the "B" from the logo (the full logo can't be read at 16–48 px); 180 px and up show the full logo
+    // the white "B" from the logo on green, readable at 16–48 px (Google search, browser tabs); the Apple icon shows the full logo
     icon: [
       { url: '/favicon.ico', sizes: '16x16 32x32 48x48' },
       { url: '/icon-32.png', sizes: '32x32', type: 'image/png' },
       { url: '/icon-48.png', sizes: '48x48', type: 'image/png' },
+      { url: '/icon-96.png', sizes: '96x96', type: 'image/png' },
       { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
     ],
     apple: '/apple-touch-icon.png',
@@ -83,7 +84,7 @@ export default async function RootLayout({
         email,
         telephone,
         sameAs: [instagram].filter(u => /^https?:\/\//.test(u)),
-        areaServed: [{ '@type': 'City', name: 'Gurugram' }, { '@type': 'City', name: 'Noida' }, { '@type': 'Place', name: 'Delhi NCR' }],
+        areaServed: [{ '@type': 'City', name: 'Gurugram', alternateName: 'Gurgaon' }],
         contactPoint: [{ '@type': 'ContactPoint', telephone, email, contactType: 'reservations', areaServed: 'IN', availableLanguage: ['en', 'hi'] }],
       },
       {

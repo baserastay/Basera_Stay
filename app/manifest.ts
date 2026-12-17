@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: `${SITE_NAME} – Private Pool Farmhouses in Gurgaon`,
     short_name: 'Basera',
-    description: 'Private pool farmhouses in Gurgaon & Noida for stays and parties.',
+    description: 'Private pool farmhouses in Gurgaon for stays and parties.',
     start_url: '/',
     display: 'browser',
     background_color: '#ffffff',
