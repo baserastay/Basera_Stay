@@ -119,7 +119,7 @@ test('admin: list/search users, block & unblock, guards', async () => {
 })
 
 const content = () => ({
-  hero: { title: 'FarmStay', buttonText: 'Explore', buttonLink: '/Gallery', slides: [{ image: '/a.jpg', alt: 'A' }] },
+  hero: { title: 'FarmStay', buttonText: 'Explore', buttonLink: '/farmhouses-in-gurgaon', slides: [{ image: '/a.jpg', alt: 'A' }] },
   trustedBy: { title: 'Trusted', reels: [{ id: 1, title: 'R', subtitle: 'S', videoUrl: '/v.mp4' }] },
   reviews: { title: 'Reviews', items: [{ id: 1, source: 'Google', reviewer: 'X', reviewText: 'Nice', image: '', rating: 9, photos: [] }] },
   contact: { formTitle: 'Send', formSubtitle: '', buttonText: 'Send', successTitle: 'Done', successMessage: '', phones: [{ number: '+91 1', whatsapp: '911' }] },
@@ -206,6 +206,52 @@ test('uploads: type check, auth, served back', async () => {
   assert.equal((await request(app).get(r.body.urls[0])).status, 200)
   assert.equal((await request(app).post('/api/upload').attach('files', Buffer.from('x'), { filename: 'a.jpg', contentType: 'image/jpeg' })).status, 401)
   assert.equal((await a.post('/api/upload')).status, 400, 'no files')
+})
+
+test('uploads: big photos are made web-sized (max 2560 px, JPEG, location data removed); logos keep transparency', async () => {
+  const sharp = (await import('sharp')).default
+  const a = await adminAgent()
+  // a 4000×3000 "phone photo" saved as PNG with GPS data in it
+  const noise = Buffer.alloc(4000 * 3000 * 3); for (let i = 0; i < noise.length; i++) noise[i] = 90 + Math.floor(Math.random() * 60) // photo-like grain
+  const photo = await sharp(noise, { raw: { width: 4000, height: 3000, channels: 3 } }).withMetadata({ exif: { IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '28/1 27/1 0/1' } } }).png().toBuffer()
+  let r = await a.post('/api/upload').attach('files', photo, { filename: 'pool.png', contentType: 'image/png' })
+  assert.equal(r.status, 200); assert.match(r.body.urls[0], /^\/uploads\/\d+-[0-9a-f]{12}\.jpg$/, 'photo stored as .jpg')
+  const stored = fs.readFileSync(path.join(uploadDir, path.basename(r.body.urls[0])))
+  const m = await sharp(stored).metadata()
+  assert.equal(m.format, 'jpeg'); assert.equal(Math.max(m.width, m.height), 2560, 'longest side 2560')
+  assert.ok(stored.length < photo.length, 'smaller than the upload'); assert.equal(m.exif, undefined, 'location / camera data removed')
+  // a transparent logo stays a PNG with transparency
+  const logo = await sharp({ create: { width: 300, height: 120, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: Buffer.from('<svg width="200" height="80"><rect width="200" height="80" fill="#1f3d2b"/></svg>'), left: 50, top: 20 }]).png().toBuffer()
+  r = await a.post('/api/upload').attach('files', logo, { filename: 'logo.png', contentType: 'image/png' })
+  assert.equal(r.status, 200); assert.match(r.body.urls[0], /\.png$/)
+  const lm = await sharp(fs.readFileSync(path.join(uploadDir, path.basename(r.body.urls[0])))).stats()
+  assert.equal(lm.isOpaque, false, 'transparency kept')
+  // a broken image is still stored as uploaded (never fails the upload)
+  r = await a.post('/api/upload').attach('files', Buffer.from([0xff, 0xd8, 0xff, 0, 1, 2]), { filename: 'odd.jpg', contentType: 'image/jpeg' })
+  assert.equal(r.status, 200)
+})
+
+test('photo compression edge cases: animation, panorama, sideways phone photo, colour profile, broken file', async () => {
+  const sharp = (await import('sharp')).default
+  const { compressBuffer } = await import('../src/utils/compressImage.js')
+  const grain = (w, h, c = 3) => { const b = Buffer.alloc(w * h * c); for (let i = 0; i < b.length; i++) b[i] = 60 + Math.floor(Math.random() * 120); return sharp(b, { raw: { width: w, height: h, channels: c } }) }
+  // animated WebP: kept as it is (re-encoding would keep only the first frame)
+  const anim = await sharp(Buffer.alloc(1200 * 600 * 4, 200), { raw: { width: 1200, height: 600, channels: 4, pageHeight: 200 } }).webp({ loop: 0, delay: [200, 200, 200] }).toBuffer()
+  assert.equal((await compressBuffer(anim, 'image/webp')).changed, false)
+  // panorama: keeps its shape and stays wide enough (not squeezed to 2560 px on the long side only… or more than 4096)
+  let r = await compressBuffer(await grain(12000, 2000).jpeg({ quality: 90 }).toBuffer(), 'image/jpeg')
+  let m = await sharp(r.buffer).metadata(); assert.equal(m.width, 4096); assert.equal(m.height, 683)
+  // phone photo stored sideways (EXIF orientation 6): turned upright, orientation tag gone
+  r = await compressBuffer(await grain(3000, 2000).withMetadata({ orientation: 6 }).jpeg({ quality: 95 }).toBuffer(), 'image/jpeg')
+  m = await sharp(r.buffer).metadata(); assert.ok(m.height > m.width, 'portrait'); assert.equal(m.orientation, undefined)
+  // CMYK / wide-gamut photos come out as plain sRGB
+  r = await compressBuffer(await grain(3000, 2000).toColourspace('cmyk').jpeg().toBuffer(), 'image/jpeg')
+  assert.equal((await sharp(r.buffer).metadata()).space, 'srgb')
+  // a cut-off file is not "repaired" with grey blocks: it throws, and the upload keeps the original
+  await assert.rejects(compressBuffer((await grain(1000, 800).jpeg().toBuffer()).subarray(0, 20000), 'image/jpeg'))
+  // GIFs and videos are never touched
+  assert.equal((await compressBuffer(Buffer.from('GIF89a'), 'image/gif')).changed, false)
+  assert.equal((await compressBuffer(Buffer.from('x'), 'video/mp4')).changed, false)
 })
 
 test('dashboard + misc errors', async () => {

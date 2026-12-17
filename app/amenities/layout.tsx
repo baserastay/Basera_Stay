@@ -1,4 +1,5 @@
 import { Metadata } from 'next'
+import { DEFAULT_OG, OG_SITE } from '@/lib/og'
 import { getInitialContent } from '@/lib/serverContent'
 import { textOf } from '@/lib/texts/groups'
 
@@ -11,11 +12,12 @@ export async function generateMetadata(): Promise<Metadata> {
     openGraph: {
       title: textOf(c, 'seo.amenitiesOgTitle'),
       description: textOf(c, 'seo.amenitiesOgDescription'),
-      type: 'website',
-      url: 'https://aravalifarm.com/amenities',
+      ...OG_SITE,
+      images: [DEFAULT_OG],
+      url: '/amenities',
     },
     alternates: {
-      canonical: 'https://aravalifarm.com/amenities',
+      canonical: '/amenities',
     },
   }
 }

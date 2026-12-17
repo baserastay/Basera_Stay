@@ -1,5 +1,6 @@
 'use client'
-import { img } from '@/lib/img'
+import { img, imgSet } from '@/lib/img'
+import { photoAlt } from '@/lib/altText'
 
 import React, { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
@@ -616,7 +617,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
         <div style={box}>
           <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#1f2937', marginBottom: '0.5rem' }}>{t('property.notFoundTitle')}</h2>
           <p style={{ margin: '0 0 1.5rem', lineHeight: 1.6 }}>{t('property.notFoundText')}</p>
-          <Link href="/Gallery" style={btn}>{t('property.notFoundButton')}</Link>
+          <Link href="/farmhouses-in-gurgaon" style={btn}>{t('property.notFoundButton')}</Link>
         </div>
       )
     }
@@ -666,7 +667,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
       <div style={{ marginBottom: '1rem', marginTop: '0', paddingTop: '1rem' }}>
         {/* a real link (not history.back): opened from a shared link it must stay on this site */}
         <Link className="pd-back"
-          href="/Gallery"
+          href="/farmhouses-in-gurgaon"
           style={{
             display: 'inline-flex',
             textDecoration: 'none',
@@ -716,16 +717,19 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
       {/* Property Header Section */}
       <div style={{ marginBottom: '2rem' }}>
         {/* Property Title */}
+        <div style={{ fontSize: 'clamp(1.5rem, 4vw, 2rem)', marginBottom: '0.75rem', lineHeight: '1.2', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' }}>
         <h1 style={{
-          fontSize: 'clamp(1.5rem, 4vw, 2rem)',
+          display: 'inline',
+          fontSize: 'inherit',
           fontWeight: '700',
           color: '#1f2937',
-          marginBottom: '0.75rem',
-          fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-          lineHeight: '1.2'
+          margin: 0,
+          fontFamily: 'inherit',
+          lineHeight: 'inherit'
         }}>
-          {property.title}{(() => { const k = stayTypesOf(content?.stayTypes).get(stayKind(property, content?.stayTypes ?? null)); return k.showTag && (k.icon || k.one) ? <span style={{ display: 'inline-block', marginLeft: '0.45em', padding: '0.12em 0.6em', fontSize: '0.72em', fontWeight: 600, lineHeight: 1.5, color: k.color, background: k.soft, border: `1px solid ${k.color}33`, borderRadius: 999, whiteSpace: 'nowrap', verticalAlign: '0.12em' }}>{k.icon}{k.icon && k.one ? ' ' : ''}{k.one}</span> : null })()}
-        </h1>
+          {property.title}
+        </h1>{(() => { const k = stayTypesOf(content?.stayTypes).get(stayKind(property, content?.stayTypes ?? null)); return k.showTag && (k.icon || k.one) ? <span style={{ display: 'inline-block', marginLeft: '0.45em', padding: '0.12em 0.6em', fontSize: '0.72em', fontWeight: 600, lineHeight: 1.5, color: k.color, background: k.soft, border: `1px solid ${k.color}33`, borderRadius: 999, whiteSpace: 'nowrap', verticalAlign: '0.12em' }}>{k.icon}{k.icon && k.one ? ' ' : ''}{k.one}</span> : null })()}
+        </div>
         {!(property.title || '').toLowerCase().includes(unitSuffix.toLowerCase()) && (
           <p style={{ fontSize: '0.95rem', fontWeight: 500, color: '#6b7280', margin: '-0.4rem 0 0.75rem 0' }}>
             – {unitSuffix}
@@ -922,8 +926,8 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
             }}
           >
             <img
-              src={img(property.images[0], 1200)}
-              alt={t('property.altMain')}
+              src={img(property.images[0], 1200)} srcSet={imgSet(property.images[0], 1920)} sizes="(max-width: 768px) 100vw, 60vw" fetchPriority="high" loading="eager"
+              alt={photoAlt(property, property.images[0], 1)}
               style={{
                 width: '100%',
                 height: '100%',
@@ -962,8 +966,8 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                 }}
               >
                 <img
-                  src={img(property.images[1], 828)}
-                  alt={t('property.altPhoto', { n: 2 })}
+                  src={img(property.images[1], 828)} srcSet={imgSet(property.images[1], 1080)} sizes="(max-width: 768px) 50vw, 30vw"
+                  alt={photoAlt(property, property.images[1], 2)}
                   style={{
                     width: '100%',
                     height: '100%',
@@ -996,8 +1000,8 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                 }}
               >
                 <img
-                  src={img(property.images[2], 828)}
-                  alt={t('property.altPhoto', { n: 3 })}
+                  src={img(property.images[2], 828)} srcSet={imgSet(property.images[2], 1080)} sizes="(max-width: 768px) 50vw, 30vw"
+                  alt={photoAlt(property, property.images[2], 3)}
                   style={{
                     width: '100%',
                     height: '100%',
@@ -1107,8 +1111,8 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
             }}
           >
             <img
-              src={img(property.images[0], 1200)}
-              alt={t('property.altMain')}
+              src={img(property.images[0], 1200)} srcSet={imgSet(property.images[0], 1920)} sizes="(max-width: 768px) 100vw, 60vw" fetchPriority="high" loading="eager"
+              alt={photoAlt(property, property.images[0], 1)}
               style={{
                 width: '100%',
                 height: '100%',
@@ -1146,8 +1150,8 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                 }}
               >
                 <img
-                  src={img(property.images[1], 828)}
-                  alt={t('property.altPhoto', { n: 2 })}
+                  src={img(property.images[1], 828)} srcSet={imgSet(property.images[1], 1080)} sizes="(max-width: 768px) 50vw, 30vw"
+                  alt={photoAlt(property, property.images[1], 2)}
                   style={{
                     width: '100%',
                     height: '100%',
@@ -1179,8 +1183,8 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                 }}
               >
                 <img
-                  src={img(property.images[2], 828)}
-                  alt={t('property.altPhoto', { n: 3 })}
+                  src={img(property.images[2], 828)} srcSet={imgSet(property.images[2], 1080)} sizes="(max-width: 768px) 50vw, 30vw"
+                  alt={photoAlt(property, property.images[2], 3)}
                   style={{
                     width: '100%',
                     height: '100%',
@@ -1496,7 +1500,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
             boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)',
             border: '1px solid #e0e0e0'
           }}>
-            <h3 style={{
+            <h2 style={{
               fontSize: '1.5rem',
               color: '#333',
               marginBottom: '0.5rem',
@@ -1504,7 +1508,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
             }}>
               {content?.contact?.formTitle ?? 'Send Us a Message'}
-            </h3>
+            </h2>
             <p style={{
               fontSize: '0.9rem',
               color: '#666',
@@ -1874,6 +1878,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
           onPrev={prevImage}
           currentIndex={currentImageIndex}
           totalImages={property.images.length}
+          alt={photoAlt(property, selectedImage, currentImageIndex + 1)}
         />
       )}
 

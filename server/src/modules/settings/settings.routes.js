@@ -12,7 +12,11 @@ import { ApiError } from '../../utils/ApiError.js'
 // Small module: no extra rules, so the controller talks to the repository directly.
 // GET /api/v1/settings (public) · PATCH /api/v1/settings (admin)
 export const settingsRouter = Router()
-settingsRouter.get('/', h(async (_req, res) => ok(res, await settingsRepository.get())))
+settingsRouter.get('/', h(async (_req, res) => {
+  const s = (await settingsRepository.get()).toJSON()
+  if (s.stayTypes?.trash) { const { trash: _deletedTags, ...st } = s.stayTypes; s.stayTypes = st } // deleted tags: admin only
+  ok(res, s)
+}))
 settingsRouter.patch('/', authenticate, authorize('admin'), validate({ body: updateSettingsBody }), h(async (req, res) => {
   // new code letters must not make two property codes the same
   if (typeof req.body.contact?.codePrefix === 'string') {

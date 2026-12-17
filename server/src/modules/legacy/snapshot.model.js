@@ -9,5 +9,7 @@ export const snapshotRepository = {
   // keep only the newest `keep` backups
   prune: keep => query(`DELETE FROM content_snapshots WHERE id IN (SELECT id FROM content_snapshots ORDER BY "createdAt" DESC, seq DESC OFFSET $1)`, [keep]),
   listMeta: async () => (await query('SELECT id, "createdAt", version, properties, trash FROM content_snapshots ORDER BY "createdAt" DESC, seq DESC')).rows,
+  // every backup as text: used to know which photos a backup still needs
+  allContentText: async () => (await query('SELECT content::text AS c FROM content_snapshots')).rows.map(r => r.c).join('\n'),
   findById: async id => (isId(id) ? (await query('SELECT * FROM content_snapshots WHERE id = $1', [id])).rows[0] ?? null : null),
 }

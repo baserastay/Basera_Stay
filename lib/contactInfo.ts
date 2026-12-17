@@ -104,10 +104,10 @@ export function useSiteText() {
 }
 
 /** Property code shown to guests and in admin: id 1 → BAS001, id 12 → BAS012 (unique because ids are never reused) */
-export const propertyCode = (id: string | number, prefix = CONTACT_PAGE_DEFAULTS.codePrefix) => `${prefix}${String(id).padStart(3, '0')}`
+export const propertyCode = (id: string | number, prefix = CONTACT_PAGE_DEFAULTS.codePrefix) => `${prefix.toUpperCase()}${String(id).padStart(3, '0')}`
 /** Code of a property: its own code if the admin set one, else automatic (prefix + id). Same rule as the server. */
 export const codeOfProperty = (p: { id: string | number; code?: string }, prefix?: string) =>
-  p.code?.trim() ? p.code.trim().toUpperCase() : propertyCode(p.id, prefix?.trim() || undefined)
+  p.code?.trim() ? p.code.trim().toUpperCase() : propertyCode(p.id, prefix?.trim().toUpperCase() || undefined)
 /** Name of the first other property already using this code, or '' */
 export function codeTakenBy(code: string, self: { id: string }, all: { id: string; code?: string; title?: string; cardTitle?: string }[], prefix?: string) {
   const c = code.trim().toUpperCase()

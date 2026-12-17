@@ -3,16 +3,20 @@ import { Children, useEffect, useId, useRef, useState } from 'react'
 import type { SiteContent, PropertyItem, Review, Reel, Slide, ContactSettings } from '@/lib/types'
 import AvailabilityCalendar from '@/app/components/AvailabilityCalendar'
 import AddPropertyWizard from './AddPropertyWizard'
+import { ALT_MAX, ALT_HINT, ALT_EXAMPLES } from '@/lib/altText'
+import DuplicateDialog, { duplicateOf } from './DuplicateDialog'
+import SortableRows from './SortableRows'
 import { kindOptions, kindLabel, kindValue, stayKind, stayTypesOf, newTagId, STAY_DEFAULTS, NEW_TAG_DEFAULTS, HEX, type StayKind, type StayView } from '@/lib/propertyTypes'
 import type { StayTypes, StayKindSettings } from '@/lib/types'
 import { DashboardPanel, EnquiriesPanel, UsersPanel } from './BackendPanels'
-import { maxGuestsOf, guestsLow, guestLabel, GUEST_OPTIONS } from '@/lib/guestOptions'
+import { maxGuestsOf, guestsLow, guestLabel } from '@/lib/guestOptions'
 import { PlatformBadges } from '@/lib/platforms'
 import { isMapLink } from '@/lib/mapLink'
 import { GROUPS as TEXT_GROUPS } from '@/lib/texts/groups'
 import { SITE_DEFAULTS, TEXT_DEFAULTS, CONTACT_PAGE_DEFAULTS, propertyCode, codeOfProperty, codeTakenBy } from '@/lib/contactInfo'
 import { PLATFORM_PRESETS, PlatformLogo, isLink, listingsOf } from '@/lib/platforms'
 import type { Listing } from '@/lib/types'
+import { autoSlug, propertyPath, slugTakenBy, SLUG_RE } from '@/lib/urls'
 
 const G = '#1f3d2b' // forest green
 const S = {
@@ -25,6 +29,7 @@ const S = {
 }
 
 const IC = {
+  copy: 'M8 8h11a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2ZM16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3',
   edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z',
   save: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2ZM17 21v-8H7v8M7 3v5h8',
   eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
@@ -54,7 +59,12 @@ const ACTION_CSS = `
 .ab:disabled{opacity:.45;cursor:default}
 .ab-primary{background:#1f3d2b;border-color:#1f3d2b;color:#fff;font-weight:600}
 .ab-primary:hover:not(:disabled){background:#2a5139;border-color:#2a5139}
-.ab-bar{display:flex;align-items:center;gap:2px;margin-top:10px;padding:4px;border:1px solid #efe8dc;border-radius:11px;background:#faf7f2}
+.ab-bar{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin-top:10px;padding:4px;border:1px solid #efe8dc;border-radius:11px;background:#faf7f2}
+.ab-grp{display:flex;align-items:center;gap:2px;min-width:0}
+.ab-grp-main{flex:1 1 100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
+.ab-grp-main .ab{flex-direction:column;gap:4px;height:auto;min-height:52px;padding:7px 4px;font-size:12.5px}
+.ab svg{flex-shrink:0}
+.ab-grp-icons{flex:1 1 100%;justify-content:flex-end;margin-top:2px;padding-top:2px;border-top:1px solid #efe8dc}
 .ab-ghost{border-color:transparent;background:transparent;height:34px;padding:0 10px;color:#5c5245}
 .ab-ghost:hover:not(:disabled){background:#fff;border-color:#e4dccf}
 .ab-icon{width:34px;padding:0}
@@ -95,11 +105,11 @@ const ACTION_CSS = `
 .adm-mark{width:38px;height:38px;border-radius:10px;background:#e8c77a;color:#1f3d2b;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .ab-del{color:#b42318;border-color:#f3d1cc;background:#fff}
 .ab-del:hover:not(:disabled){background:#fdf0ee;border-color:#eeb8b0}
-.ed-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:20px}
-.ed-title{flex:1;min-width:220px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.ed-title h1{margin:0;font-size:22px;color:#1f3d2b;line-height:1.25}
+.ed-head{display:flex;align-items:center;gap:12px 14px;flex-wrap:wrap;margin-bottom:20px}
+.ed-title{order:3;flex:1 1 100%;min-width:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ed-title h1{margin:0;font-size:24px;color:#1f3d2b;line-height:1.3;overflow-wrap:anywhere}
 .ed-badge{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:#fbe7c6;color:#8a5a12}
-.ed-actions{display:flex;gap:8px;flex-wrap:wrap}
+.ed-actions{order:2;margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 /* tablet / desktop: all sections stay visible (they wrap onto a second row instead of scrolling out of sight) */
 @media (min-width:641px){.adm-tabs-in{flex-wrap:wrap;overflow:visible}}
 @media (max-width:900px){.hb-l{display:none}.hb{padding:0;width:36px}.hb-save{width:auto;padding:0 14px}}
@@ -134,6 +144,7 @@ const ACTION_CSS = `
   .ed-actions>:nth-child(1),.ed-actions>:nth-child(2){grid-column:span 3}
   .ed-actions .ab{padding:0 8px}
   .ed-actions .ab-primary{grid-column:1/-1;height:44px}
+  .ed-actions .ab-del{grid-column:1/-1}
   .hide-sm{display:none}
   .adm-status{padding:4px 7px}
   .adm-top>.adm-status{flex:0 1 auto;min-width:0}
@@ -213,9 +224,15 @@ function useDragSortProps<T>(items: T[], onChange: (v: T[]) => void) {
   })
 }
 
-async function upload(files: FileList | null): Promise<string[]> {
+
+// property: id of the property the photos belong to → the server stores them in that property's S3 bucket
+// meta: the property's name/code, so a property that is not saved yet still gets its own named folder
+async function upload(files: FileList | null, property?: string, meta?: { name?: string; code?: string }): Promise<string[]> {
   if (!files?.length) return []
   const fd = new FormData()
+  if (property) fd.append('property', property)
+  if (property && meta?.name) fd.append('propertyName', meta.name)
+  if (property && meta?.code) fd.append('propertyCode', meta.code)
   Array.from(files).forEach(f => fd.append('files', f))
   try {
     const r = await fetch('/api/upload', { method: 'POST', body: fd })
@@ -308,7 +325,7 @@ function RatingField({ value, onChange }: { value: number; onChange: (v: number)
     onChange={v => { setT(v); const n = Number(v); if (v.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= 5 && n !== value) onChange(n) }} />
 }
 
-function UploadButton({ label, accept = 'image/*', multiple, onUrls }: { label: string; accept?: string; multiple?: boolean; onUrls: (u: string[]) => void }) {
+function UploadButton({ label, accept = 'image/*', multiple, onUrls, property, meta }: { label: string; accept?: string; multiple?: boolean; onUrls: (u: string[]) => void; property?: string; meta?: { name?: string; code?: string } }) {
   const [busy, setBusy] = useState(false)
   const ref = useRef<HTMLInputElement>(null)
   // a <label> around a hidden file input: make it reachable and usable from the keyboard too
@@ -316,12 +333,12 @@ function UploadButton({ label, accept = 'image/*', multiple, onUrls }: { label: 
     <label className="up-btn" role="button" tabIndex={0} aria-busy={busy} style={{ ...S.btn, display: 'inline-block' }}
       onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ref.current?.click() } }}>
       {busy ? 'Uploading…' : label}
-      <input ref={ref} type="file" hidden accept={accept} multiple={multiple} onChange={async e => { setBusy(true); onUrls(await upload(e.target.files)); setBusy(false); e.target.value = '' }} />
+      <input ref={ref} type="file" hidden accept={accept} multiple={multiple} onChange={async e => { setBusy(true); onUrls(await upload(e.target.files, property, meta)); setBusy(false); e.target.value = '' }} />
     </label>
   )
 }
 
-function SingleMedia({ label, value, onChange, video }: { label: string; value: string; onChange: (v: string) => void; video?: boolean }) {
+function SingleMedia({ label, value, onChange, video, property, meta }: { label: string; value: string; onChange: (v: string) => void; video?: boolean; property?: string; meta?: { name?: string; code?: string } }) {
   const id = useId()
   return (
     <div>
@@ -330,22 +347,45 @@ function SingleMedia({ label, value, onChange, video }: { label: string; value: 
         {value && (video
           ? <video src={value} style={{ width: 120, height: 160, objectFit: 'cover', borderRadius: 8, background: '#000' }} muted />
           : <img src={value} alt="" style={{ width: 120, height: 80, objectFit: 'cover', borderRadius: 8 }} />)}
-        <UploadButton label={video ? 'Upload video' : 'Upload image'} accept={video ? 'video/*' : 'image/*'} onUrls={u => u[0] && onChange(u[0])} />
+        <UploadButton label={video ? 'Upload video' : 'Upload image'} accept={video ? 'video/*' : 'image/*'} property={property} meta={meta} onUrls={u => u[0] && onChange(u[0])} />
       </div>
       <input id={id} style={{ ...S.input, marginTop: 6 }} placeholder="…or paste a URL / path" value={value} onChange={e => onChange(e.target.value)} />
     </div>
   )
 }
 
-function ImageList({ label, images, onChange }: { label: string; images: string[]; onChange: (v: string[]) => void }) {
+/** One photo's alt text box (what the photo shows, for Google) */
+function AltField({ value, onChange, disabled, note, label = 'Photo description (alt text, for Google search)' }: { value: string; onChange: (v: string) => void; disabled?: boolean; note?: string; label?: string }) {
+  const id = useId()
+  return (
+    <div style={{ marginTop: 8 }}>
+      <label htmlFor={id} style={S.label}>{label}</label>
+      <textarea id={id} rows={2} maxLength={ALT_MAX} value={value} disabled={disabled} title={ALT_HINT}
+        placeholder={disabled ? 'Add a photo first' : `e.g. ${ALT_EXAMPLES[0]}`}
+        onChange={e => onChange(e.target.value.replace(/\s*\n\s*/g, ' ').trimStart())}
+        style={{ ...S.input, width: '100%', boxSizing: 'border-box', resize: 'vertical', borderColor: value.trim() || disabled ? undefined : '#f59e0b' }} />
+      {note && <p style={{ fontSize: 12, color: '#6b5e4b', margin: '4px 0 0' }}>{note}</p>}
+    </div>
+  )
+}
+
+function ImageList({ label, images, onChange, property, meta, alts, onAltsChange }: { label: string; images: string[]; onChange: (v: string[]) => void; property?: string; meta?: { name?: string; code?: string }; alts?: Record<string, string>; onAltsChange?: (v: Record<string, string>) => void }) {
+  const setAlt = (src: string, text: string) => { const next = { ...(alts ?? {}) }; if (text) next[src] = text; else delete next[src]; onAltsChange?.(next) }
+  const missing = onAltsChange ? images.filter(s => !alts?.[s]?.trim()).length : 0
   const move = (i: number, d: number) => { const a = [...images]; const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; onChange(a) }
   const dnd = useDragSortProps(images, onChange)
   return (
     <div>
       <div style={S.label}>{label} ({images.length}) — drag photos to reorder, first photo shows first</div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 10 }}>
+      {onAltsChange && images.length > 0 && (
+        <p style={{ fontSize: 13, color: '#555', margin: '0 0 10px' }} title={ALT_HINT}>
+          ✍️ Under each photo, write what it shows (alt text, for Google search). {missing ? <b style={{ color: '#b45309' }}>{missing} photo{missing > 1 ? 's' : ''} without a description.</b> : <b style={{ color: G }}>All photos described ✓</b>}
+        </p>
+      )}
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${onAltsChange ? 170 : 130}px, 1fr))`, gap: 10 }}>
         {images.map((src, i) => (
-          <div key={src + i} {...dnd(i)} style={{ ...dnd(i).style, border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden', background: '#fafafa', position: 'relative' }}>
+          <div key={src + i} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div {...dnd(i)} style={{ ...dnd(i).style, border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden', background: '#fafafa', position: 'relative' }}>
             <span style={{ position: 'absolute', top: 4, left: 4, background: 'rgba(0,0,0,0.6)', color: 'white', fontSize: 11, padding: '1px 6px', borderRadius: 999 }}>{i + 1}</span>
             <img src={src} alt="" draggable={false} style={{ width: '100%', height: 90, objectFit: 'cover', display: 'block', pointerEvents: 'none' }} />
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: 4 }}>
@@ -354,9 +394,17 @@ function ImageList({ label, images, onChange }: { label: string; images: string[
               <button className="img-ctl" style={{ ...S.btn, padding: '2px 8px' }} title="Move right" aria-label={`Move photo ${i + 1} right`} onClick={() => move(i, 1)}>→</button>
             </div>
           </div>
+            {/* outside the draggable card, so selecting text never starts a photo drag */}
+            {onAltsChange && (
+              <textarea rows={2} maxLength={ALT_MAX} value={alts?.[src] ?? ''} title={ALT_HINT}
+                placeholder={`e.g. ${ALT_EXAMPLES[i % ALT_EXAMPLES.length]}`} aria-label={`Description of photo ${i + 1} (alt text)`}
+                onChange={e => setAlt(src, e.target.value.replace(/\s*\n\s*/g, ' ').trimStart())}
+                style={{ ...S.input, display: 'block', width: '100%', fontSize: 12, padding: '4px 6px', resize: 'vertical', boxSizing: 'border-box', borderColor: alts?.[src]?.trim() ? '#e5e7eb' : '#f59e0b' }} />
+            )}
+          </div>
         ))}
       </div>
-      <div style={{ marginTop: 8 }}><UploadButton label="+ Add photos" multiple onUrls={u => onChange([...images, ...u])} /></div>
+      <div style={{ marginTop: 8 }}><UploadButton label="+ Add photos" multiple property={property} meta={meta} onUrls={u => onChange([...images, ...u])} /></div>
     </div>
   )
 }
@@ -364,22 +412,25 @@ function ImageList({ label, images, onChange }: { label: string; images: string[
 function StringList({ label, items, onChange }: { label: string; items: string[]; onChange: (v: string[]) => void }) {
   return (
     <div role="group" aria-label={label}>
-      <div style={S.label}>{label}</div>
-      {items.map((it, i) => (
-        <div key={i} style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
-          <input style={S.input} aria-label={`${label} ${i + 1}`} value={it} onChange={e => onChange(items.map((x, k) => k === i ? e.target.value : x))} />
-          <button style={S.danger} aria-label={`Remove ${label} ${i + 1}`} onClick={() => onChange(items.filter((_, k) => k !== i))}>✕</button>
-        </div>
-      ))}
+      <div style={S.label}>{label}{items.length > 1 ? ' — drag ⠿ to reorder' : ''}</div>
+      <SortableRows items={items} onChange={onChange} name={label}>
+        {(it, i, handle) => (
+          <div style={{ display: 'flex', gap: 6, marginBottom: 6, alignItems: 'center' }}>
+            {handle}
+            <input style={S.input} aria-label={`${label} ${i + 1}`} value={it} onChange={e => onChange(items.map((x, k) => k === i ? e.target.value : x))} />
+            <button style={S.danger} aria-label={`Remove ${label} ${i + 1}`} onClick={() => onChange(items.filter((_, k) => k !== i))}>✕</button>
+          </div>
+        )}
+      </SortableRows>
       <button style={S.btn} onClick={() => onChange([...items, ''])}>+ Add</button>
     </div>
   )
 }
 
 /** Tags & sections: Farmhouse, Airbnb and any tags the admin adds. Tag on the cards + section on the website — all editable */
-function StayTypesEditor({ value, onChange, counts }: { value: StayView; onChange: (v: StayTypes) => void; counts: Record<string, number> }) {
+function StayTypesEditor({ value, onChange, counts, onRemoveTag }: { value: StayView; onChange: (v: StayTypes) => void; counts: Record<string, number>; onRemoveTag: (k: StayKind) => void }) {
   const [newName, setNewName] = useState('')
-  const plain = (v: StayView): StayTypes => ({ farm: v.farm, hotel: v.hotel, splitSections: v.splitSections, extra: v.extra })
+  const plain = (v: StayView): StayTypes => ({ farm: v.farm, hotel: v.hotel, splitSections: v.splitSections, extra: v.extra, trash: v.trash ?? [] })
   const put = (k: StayKind, patch: Partial<StayKindSettings>) => {
     const base = plain(value)
     if (k === 'farm' || k === 'hotel') onChange({ ...base, [k]: { ...base[k], ...patch } })
@@ -391,11 +442,6 @@ function StayTypesEditor({ value, onChange, counts }: { value: StayView; onChang
     const id = newTagId(name, value.extra.map(e => e.id))
     onChange({ ...plain(value), extra: [...value.extra, { id, ...NEW_TAG_DEFAULTS, label: name, one: name, points: '' }] })
     setNewName('')
-  }
-  const removeTag = (k: StayKind, label: string) => {
-    const n = counts[k] ?? 0
-    if (!confirm(`Delete the tag "${label}"?${n ? `\n\n${n} ${n === 1 ? 'property uses' : 'properties use'} it and will move to ${value.farm.label}.` : ''}`)) return
-    onChange({ ...plain(value), extra: value.extra.filter(e => e.id !== k) })
   }
   const moveTag = (k: StayKind, d: number) => {
     const a = [...value.extra]; const i = a.findIndex(e => e.id === k); const j = i + d
@@ -463,7 +509,7 @@ function StayTypesEditor({ value, onChange, counts }: { value: StayView; onChang
                     ? <>
                         <button style={S.btn} disabled={ci <= 0} onClick={() => moveTag(k, -1)} aria-label={`Move ${v.one} earlier`}>↑</button>
                         <button style={S.btn} disabled={ci >= value.extra.length - 1} onClick={() => moveTag(k, 1)} aria-label={`Move ${v.one} later`}>↓</button>
-                        <button style={S.danger} onClick={() => removeTag(k, v.one)}>Delete tag</button>
+                        <button style={S.danger} onClick={() => onRemoveTag(k)}>Delete tag</button>
                       </>
                     : <button style={S.btn} onClick={() => put(k, { ...defaultsOf(k) })}>Reset to default</button>}
                 </div>
@@ -490,11 +536,13 @@ function ListingsEditor({ p, onChange, onCopyAll }: { p: PropertyItem; onChange:
       <h3 style={{ marginTop: 0, marginBottom: 4 }}>Also listed on</h3>
       <p style={{ margin: '0 0 12px', fontSize: 13, color: '#6b7280' }}>Logos shown on this property's card in Gallery. Guests click to open the property on that site (new tab).</p>
       {items.length === 0 && <p style={{ fontSize: 14, color: '#6b7280', margin: '0 0 10px' }}>No platforms yet. Add one below.</p>}
-      {items.map((l, i) => {
+      <SortableRows items={items} onChange={onChange} name="platform">
+      {(l, i, handle) => {
         const bad = l.url.trim() !== '' && !isLink(l.url)
         return (
-          <div key={i} style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 12, marginBottom: 10, background: l.hidden ? '#f9fafb' : '#fff', opacity: l.hidden ? 0.75 : 1 }}>
+          <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 12, marginBottom: 10, background: l.hidden ? '#f9fafb' : '#fff', opacity: l.hidden ? 0.75 : 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+              {handle}
               <PlatformLogo l={l} size={28} />
               <select aria-label="Platform" style={{ ...S.input, width: 'auto', flex: '1 1 140px' }} value={l.platform} onChange={e => put(i, { platform: e.target.value })}>
                 {PLATFORM_PRESETS.map(pr => <option key={pr.key} value={pr.key}>{pr.key === 'custom' ? 'Other (custom)' : pr.name}</option>)}
@@ -522,7 +570,8 @@ function ListingsEditor({ p, onChange, onCopyAll }: { p: PropertyItem; onChange:
             {isLink(l.url) && <a href={l.url} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginTop: 8, fontSize: 13, color: G }}>Test link ↗</a>}
           </div>
         )
-      })}
+      }}
+      </SortableRows>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <select aria-label="Add a platform" style={{ ...S.input, width: 'auto' }} value="" onChange={e => { const k = e.target.value; if (k) onChange([...items, { platform: k, name: '', url: '', logo: '', hidden: false }]) }}>
           <option value="">+ Add platform…</option>
@@ -571,7 +620,10 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
         <Field label="Card title (shown on Gallery & Home page)" value={p.cardTitle} onChange={v => f('cardTitle', v)} />
         <Field label="Card location" value={p.cardLocation} onChange={v => f('cardLocation', v)} />
         <Field label="Card price" value={p.cardPrice} onChange={v => f('cardPrice', v)} />
-        <SingleMedia label="Cover image" value={p.coverImage} onChange={v => f('coverImage', v)} />
+        <SingleMedia label="Cover image" value={p.coverImage} property={p.id} meta={{ name: p.title, code: p.code }} onChange={v => f('coverImage', v)} />
+        <AltField value={(p.imageAlts ?? {})[p.coverImage || p.images[0] || ''] ?? ''} disabled={!(p.coverImage || p.images[0])}
+          note={!p.coverImage && p.images[0] ? 'No cover chosen: the first photo is used, so this is the same text as photo 1.' : p.images.includes(p.coverImage) ? 'Same photo as in Photos below: both show this text.' : undefined}
+          onChange={v => { const src = p.coverImage || p.images[0]; if (!src) return; const n = { ...(p.imageAlts ?? {}) }; if (v) n[src] = v; else delete n[src]; f('imageAlts', n) }} />
       </div>
       <div style={S.card}>
         <h3 style={{ marginTop: 0 }}>Property page</h3>
@@ -585,6 +637,24 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
               {taken
                 ? <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '-4px 0 0' }}>⚠ {mine} is already used by “{taken}”. Choose a different code — this can't be saved.</p>
                 : <p style={{ fontSize: 13, color: '#6b5e4b', margin: '-4px 0 0' }}>Shown as <b>{mine}</b>{p.code?.trim() ? <> · <button type="button" onClick={() => f('code', '')} style={{ all: 'unset', color: G, cursor: 'pointer', textDecoration: 'underline' }}>use automatic ({auto})</button></> : ' · leave empty for the automatic code'}</p>}
+            </div>
+          )
+        })()}
+        {(() => {
+          // Web address of the property page: https://baserastay.in/farmhouse/<slug>
+          const all = allProps ?? [p]
+          const autoS = autoSlug(p)
+          // same list the live site uses (hidden properties are not on it), so the address shown is the real one
+          const live = propertyPath(p, all.filter(x => x.id === p.id || !x.hidden).map(x => (x.id === p.id ? p : x)))
+          const own = (p.slug ?? '').trim()
+          const bad = own && !SLUG_RE.test(own)
+          const taken = own ? slugTakenBy(own, p.id, all) : undefined
+          return (
+            <div style={{ marginBottom: 8 }}>
+              <Field label="Web address (URL) of this property page" value={p.slug ?? ''} onChange={v => f('slug', v.toLowerCase().replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-{2,}/g, '-').slice(0, 80))} inputProps={{ placeholder: `${autoS} (automatic)`, maxLength: 80 }} />
+              {bad || taken
+                ? <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '-4px 0 0' }}>⚠ {taken ? <>“{own}” is already used by “{taken.title || taken.cardTitle}”. Choose a different one — this can&apos;t be saved.</> : 'Use small letters, numbers and - only, and do not start or end with -.'}</p>
+                : <p style={{ fontSize: 13, color: '#6b5e4b', margin: '-4px 0 0' }}>Page address: <b>baserastay.in{live}</b>{own ? <> · <button type="button" onClick={() => f('slug', '')} style={{ all: 'unset', color: G, cursor: 'pointer', textDecoration: 'underline' }}>use automatic ({autoS})</button></> : ' · made from the name + town'}. Short words with the place work best, e.g. aravali-farm-gurgaon. Set it once and keep it: if you change it later, the old address stops working and Google has to learn the new one.</p>}
             </div>
           )
         })()}
@@ -627,17 +697,20 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
       </div>
       <div style={S.card}><ListingsEditor p={p} onChange={v => f('listings', v)} onCopyAll={onCopyAll} /></div>
       <div style={S.card}><StringList label="House rules" items={p.houseRules ?? []} onChange={v => f('houseRules', v)} /></div>
-      <div style={S.card}><ImageList label="Photos" images={p.images} onChange={v => f('images', v)} /></div>
+      <div style={S.card}><ImageList label="Photos" images={p.images} property={p.id} meta={{ name: p.title, code: p.code }} onChange={v => set({ ...p, images: v, imageAlts: Object.fromEntries(Object.entries(p.imageAlts ?? {}).filter(([src]) => v.includes(src) || src === p.coverImage)) })} alts={p.imageAlts ?? {}} onAltsChange={v => f('imageAlts', v)} /></div>
       <div style={S.card}><StringList label="Amenities" items={p.amenities} onChange={v => f('amenities', v)} /></div>
       <div style={S.card}>
-        <div style={S.label}>FAQs</div>
-        {p.faqs.map((q, i) => (
-          <div key={i} style={{ borderBottom: '1px solid #eee', paddingBottom: 10, marginBottom: 10 }}>
+        <div style={S.label}>FAQs{p.faqs.length > 1 ? ' — drag ⠿ to reorder' : ''}</div>
+        <SortableRows items={p.faqs} onChange={v => f('faqs', v)} name="FAQ">
+        {(q, i, handle) => (
+          <div style={{ borderBottom: '1px solid #eee', paddingBottom: 10, marginBottom: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>{handle}<b style={{ fontSize: 13, color: '#6b5e4b' }}>FAQ {i + 1}</b></div>
             <Field label={`Question ${i + 1}`} value={q.question} onChange={v => f('faqs', p.faqs.map((x, k) => k === i ? { ...x, question: v } : x))} />
             <Field label="Answer" area value={q.answer} onChange={v => f('faqs', p.faqs.map((x, k) => k === i ? { ...x, answer: v } : x))} />
             <button style={{ ...S.danger, marginTop: 6 }} onClick={() => f('faqs', p.faqs.filter((_, k) => k !== i))}>Remove FAQ</button>
           </div>
-        ))}
+        )}
+        </SortableRows>
         <button style={S.btn} onClick={() => f('faqs', [...p.faqs, { question: '', answer: '' }])}>+ Add FAQ</button>
       </div>
     </div>
@@ -654,7 +727,7 @@ const newProperty = (id: string): PropertyItem => ({
 type Loaded = SiteContent & { nextPropertyId?: string } // nextPropertyId: sent by the server to admins (never reuse a deleted property's id)
 const okContent = (d: unknown): d is SiteContent => !!d && typeof d === 'object' && !!(d as SiteContent).hero && typeof (d as SiteContent).hero === 'object' && Array.isArray((d as SiteContent).properties)
 const maxPropId = (c: SiteContent) => Math.max(0, ...[...c.properties, ...(c.trash ?? [])].map(p => Number(p.id) || 0))
-/** Hero button link: a page on this site ("/Gallery") or a full http(s) link */
+/** Hero button link: a page on this site ("/farmhouses-in-gurgaon") or a full http(s) link */
 const okButtonLink = (v: string) => { const t = (v ?? '').trim(); return !/[\u0000-\u0020\\]/.test(t) && (/^\/(?!\/)/.test(t) || isLink(t)) }
 const badUrl = (u?: string) => !!(u ?? '').trim() && !isLink(u ?? '')
 /** What is sent to the server: an unfinished "Also listed on" link is sent empty (it stays in the editor to be fixed) so it cannot block the whole save */
@@ -714,7 +787,7 @@ export default function AdminPage() {
   const [tab, setTab] = useState<Tab>('properties')
   const [sel, setSel] = useState<string | null>(null)
   const [kindFilter, setKindFilter] = useState<'all' | StayKind>('all')
-  const [guestFilter, setGuestFilter] = useState('') // same "Number of Guests" filter as the website Gallery
+  const guestFilter: string = '' // the admin list has no guests filter: every property is shown
   const [dirty, setDirty] = useState(false)
   const [msg, setMsgText] = useState('')
   const [msgErr, setMsgErr] = useState(false)
@@ -740,6 +813,8 @@ export default function AdminPage() {
   }, [deleted, toastHover])
   type Ask = { title: string; message: string; name: string; image?: string; icon?: string; confirmText: string; permanent?: boolean; onYes: () => void }
   const [ask, setAsk] = useState<Ask | null>(null)
+  const [dupFrom, setDupFrom] = useState<string | null>(null) // property being duplicated (dialog open)
+  const copiedFrom = useRef<Record<string, string>>({}) // new copy id → original's name (this session, for the banner)
   const askOpen = !!ask
   // remember what had focus outside the dialog (the button that opened it) so focus can go back there when it closes
   const lastFocus = useRef<HTMLElement | null>(null)
@@ -879,6 +954,10 @@ export default function AdminPage() {
   latest.current = c
   // Things the server would refuse: say exactly what to fix (and open it) instead of a failed save
   const checkBeforeSave = (x: SiteContent): string => {
+    // Title / Guests are only demanded of properties changed (or added) since the last save, so an
+    // incomplete property elsewhere (e.g. a hidden one still being filled in) does not block saving this one.
+    const before = new Map((saved.current?.properties ?? []).map(p => [p.id, JSON.stringify(p)]))
+    const edited = (p: SiteContent['properties'][number]) => before.get(p.id) !== JSON.stringify(p)
     {
       // two properties with the same code (own code, or a code equal to another one's automatic code)
       const all = [...x.properties, ...(x.trash ?? [])]
@@ -891,7 +970,19 @@ export default function AdminPage() {
         return `Not saved — property code ${code} is used twice (“${(clash.title || clash.cardTitle).trim()}” and “${codeTakenBy(code, clash, all, x.contact.codePrefix)}”). Give one of them a different code.`
       }
     }
-    const n = x.properties.findIndex(p => !(p.title ?? '').trim())
+    {
+      // web address (URL): only a changed property is checked, so old data never blocks saving
+      const all = [...x.properties, ...(x.trash ?? [])]
+      const bad = x.properties.find(p => edited(p) && (p.slug ?? '').trim() && (!SLUG_RE.test(p.slug!.trim()) || slugTakenBy(p.slug!.trim(), p.id, all)))
+      if (bad) {
+        setTab('properties'); setSel(bad.id)
+        const other = slugTakenBy(bad.slug!.trim(), bad.id, all)
+        return other
+          ? `Not saved — web address “${bad.slug}” is already used by “${(other.title || other.cardTitle).trim()}”. Choose a different one (Property page → Web address).`
+          : `Not saved — web address “${bad.slug}”: use small letters, numbers and - only (Property page → Web address).`
+      }
+    }
+    const n = x.properties.findIndex(p => edited(p) && !(p.title ?? '').trim())
     if (n >= 0) {
       const p = x.properties[n]
       setTab('properties'); setSel(p.id)
@@ -902,7 +993,7 @@ export default function AdminPage() {
       setSel(null); setTab('contact')
       return 'Not saved — fix the Email / Instagram link in “Send Us a Message → Footer & contact details”.'
     }
-    const g = x.properties.findIndex(p => !maxGuestsOf(p.guests))
+    const g = x.properties.findIndex(p => edited(p) && !maxGuestsOf(p.guests))
     if (g >= 0) {
       const p = x.properties[g]
       setTab('properties'); setSel(p.id)
@@ -910,7 +1001,7 @@ export default function AdminPage() {
     }
     if (!okButtonLink(x.hero.buttonLink)) {
       setSel(null); setTab('hero')
-      return 'Not saved — Hero “Button link” must start with / (for example /Gallery) or https://'
+      return 'Not saved — Hero “Button link” must start with / (for example /farmhouses-in-gurgaon) or https://'
     }
     return ''
   }
@@ -1002,7 +1093,7 @@ export default function AdminPage() {
   if (authed === null) return <div style={page} />
   const lockLeft = Math.max(0, Math.ceil((lockUntil - Date.now()) / 1000))
   if (!authed) return (
-    <div style={{ ...page, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: `linear-gradient(rgba(20,35,25,0.55), rgba(20,35,25,0.55)), url('/Images/stock/exterior-3.jpg') center/cover` }}>
+    <div style={{ ...page, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: `linear-gradient(rgba(20,35,25,0.55), rgba(20,35,25,0.55)), url('/Images/real/aravali-farm-pool-night.jpg') center/cover` }}>
       <style>{ACTION_CSS}</style>
       <form onSubmit={login} noValidate style={{ ...S.card, width: '100%', maxWidth: 380, padding: 32, borderRadius: 20, boxShadow: '0 20px 50px rgba(0,0,0,0.25)', boxSizing: 'border-box' }}>
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}><Logo /></div>
@@ -1057,6 +1148,73 @@ export default function AdminPage() {
     const id = nextId()
     update(c => ({ ...c, properties: [...c.properties, newProperty(id)] })); setSel(id)
   }
+  // Duplicate: copy a property (new id, new name, hidden, no photos/bookings) and open it for editing
+  const dupProp = (fromId: string, title: string) => {
+    const src = c.properties.find(p => p.id === fromId); if (!src) { setDupFrom(null); return }
+    const id = nextId()
+    copiedFrom.current[id] = src.title
+    update(c => {
+      const list = [...c.properties]
+      const at = list.findIndex(p => p.id === fromId)
+      list.splice(at < 0 ? list.length : at + 1, 0, duplicateOf(src, id, title)) // right after the original
+      return { ...c, properties: list }
+    })
+    setDupFrom(null); setTab('properties'); setSel(id)
+  }
+  // ---- Tags in Recovery: deleting a tag moves it AND every property in it to Recovery; restoring brings both back
+  const tagsOf = (x: SiteContent) => stayTypesOf(x.stayTypes, true)
+  const plainTags = (v: StayView): StayTypes => ({ farm: v.farm, hotel: v.hotel, splitSections: v.splitSections, extra: v.extra, trash: v.trash ?? [] })
+  const removeTag = (k: StayKind) => {
+    const st = tagsOf(c); const tag = st.extra.find(e => e.id === k); if (!tag) return
+    const inTag = c.properties.filter(p => p.propertyType === k)
+    setAsk({
+      title: `Delete the tag “${tag.one || tag.label}”?`,
+      name: `${tag.icon} ${tag.label}${inTag.length ? ` · ${inTag.length} ${inTag.length === 1 ? 'property' : 'properties'}` : ''}`,
+      image: inTag[0]?.coverImage || inTag[0]?.images[0], icon: '🏷️',
+      message: inTag.length
+        ? `The tag and its ${inTag.length} ${inTag.length === 1 ? 'property' : 'properties'} (${inTag.slice(0, 4).map(p => p.cardTitle || p.title).join(', ')}${inTag.length > 4 ? '…' : ''}) will be removed from the website and moved to Recovery. Restoring the tag brings them all back.`
+        : 'The tag will be moved to Recovery. You can restore it from there anytime.',
+      confirmText: '🗑 Yes, delete tag',
+      onYes: () => {
+        const at = new Date().toISOString()
+        update(x => {
+          const v = tagsOf(x)
+          const moving = x.properties.filter(p => p.propertyType === k)
+          return {
+            ...x,
+            stayTypes: { ...plainTags(v), extra: v.extra.filter(e => e.id !== k), trash: [{ ...tag, deletedAt: at }, ...(v.trash ?? []).filter(e => e.id !== k)] },
+            properties: x.properties.filter(p => p.propertyType !== k),
+            trash: [...moving.map(p => ({ ...p, deletedAt: at })), ...(x.trash ?? [])],
+          }
+        })
+        if (kindFilter === k) setKindFilter('all')
+        if (sel && c.properties.some(p => p.id === sel && p.propertyType === k)) setSel(null)
+      },
+    })
+  }
+  /** Brings a deleted tag back (if it is in Recovery) — with withProps, also every Recovery property that is in it */
+  const restoreTagIn = (x: SiteContent, k: string, withProps: boolean): SiteContent => {
+    const v = tagsOf(x); const tag = (v.trash ?? []).find(e => e.id === k); if (!tag) return x
+    const { deletedAt: _d, ...back } = tag
+    let props = x.properties, trash = x.trash ?? []
+    if (withProps) {
+      const used = new Set(props.map(p => p.id))
+      const coming = trash.filter(p => p.propertyType === k).map(({ deletedAt: _x, ...p }) => ({ ...p, id: used.has(p.id) ? nextId() : p.id }))
+      props = [...props, ...coming]; trash = trash.filter(p => p.propertyType !== k)
+    }
+    return { ...x, properties: props, trash, stayTypes: { ...plainTags(v), extra: [...v.extra.filter(e => e.id !== k), back], trash: (v.trash ?? []).filter(e => e.id !== k) } }
+  }
+  const restoreTag = (k: string) => update(x => restoreTagIn(x, k, true))
+  const purgeTag = (k: string) => {
+    const tag = (tagsOf(c).trash ?? []).find(e => e.id === k); if (!tag) return
+    const n = (c.trash ?? []).filter(p => p.propertyType === k).length
+    setAsk({
+      title: 'Delete this tag permanently?', name: `${tag.icon} ${tag.label}`, permanent: true,
+      message: `The tag is deleted for good.${n ? ` Its ${n} ${n === 1 ? 'property stays' : 'properties stay'} in Recovery (restoring ${n === 1 ? 'it' : 'one'} puts it under ${tagsOf(c).farm.label}).` : ''}`,
+      confirmText: 'Delete permanently',
+      onYes: () => update(x => { const v = tagsOf(x); return { ...x, stayTypes: { ...plainTags(v), trash: (v.trash ?? []).filter(e => e.id !== k) } } }),
+    })
+  }
   const delProp = (id: string) => {
     const p = c.properties.find(x => x.id === id); if (!p) return
     setAsk({
@@ -1082,7 +1240,8 @@ export default function AdminPage() {
     update(c => {
       const list = [...c.properties]
       list.splice(at === undefined || at < 0 ? list.length : Math.min(at, list.length), 0, { ...rest, id: newId })
-      return { ...c, trash: (c.trash ?? []).filter(x => x.id !== id), properties: list }
+      const next = { ...c, trash: (c.trash ?? []).filter(x => x.id !== id), properties: list }
+      return rest.propertyType ? restoreTagIn(next, rest.propertyType, false) : next // its tag was deleted too → bring the tag back, not the other properties
     })
   }
   const purgeProp = (id: string) => {
@@ -1101,7 +1260,8 @@ export default function AdminPage() {
     if (j < 0 || j >= a.length) return c; [a[i], a[j]] = [a[j], a[i]]; return { ...c, properties: a }
   })
 
-  const trashN = (c.trash ?? []).length
+  const tagTrash = stayTypesOf(c.stayTypes, true).trash ?? []
+  const trashN = (c.trash ?? []).length + tagTrash.length
   const SK = stayTypesOf(c.stayTypes)
   const kindOfP = (p: PropertyItem) => stayKind(p, c.stayTypes ?? null)
   const kindCounts: Record<string, number> = Object.fromEntries(SK.list.map(k => [k.key, c.properties.filter(p => kindOfP(p) === k.key).length]))
@@ -1156,6 +1316,10 @@ export default function AdminPage() {
         )}
       </header>
 
+      {dupFrom && (() => {
+        const src = c.properties.find(p => p.id === dupFrom)
+        return src ? <DuplicateDialog source={src} all={[...c.properties, ...(c.trash ?? [])]} onCancel={() => setDupFrom(null)} onCreate={t => dupProp(src.id, t)} /> : null
+      })()}
       {ask && (
         <div onClick={() => setAsk(null)} style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(20,20,20,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div ref={dlgRef} role="dialog" aria-modal="true" aria-labelledby="adm-ask-title" onClick={e => e.stopPropagation()} style={{ background: 'white', borderRadius: 20, width: '100%', maxWidth: 440, overflow: 'hidden', boxShadow: '0 25px 60px rgba(0,0,0,0.3)' }}>
@@ -1222,11 +1386,6 @@ export default function AdminPage() {
                       {l} <span style={{ opacity: 0.75, marginLeft: 4 }}>{cnt}</span>
                     </button>
                   ))}
-                  <select aria-label="Number of guests" value={guestFilter} onChange={e => setGuestFilter(e.target.value)}
-                    style={{ border: '1px solid ' + (guestFilter ? G : '#e2d8c6'), background: guestFilter ? G : 'white', color: guestFilter ? 'white' : '#3b3326', borderRadius: 999, padding: '8px 14px', minHeight: 38, fontWeight: 600, fontSize: 14, cursor: 'pointer' }}>
-                    <option value="">👥 Any number of guests</option>
-                    {GUEST_OPTIONS.map(o => <option key={o} value={o}>👥 {guestLabel(o)}</option>)}
-                  </select>
                   <span style={{ fontSize: 13, color: '#6b5e4b', marginLeft: 4 }}>
                     {usedN > 1 ? 'Website shows each tag as its own section.' : 'Give properties different tags (Property type) to show separate sections on the website.'}
                   </span>
@@ -1238,7 +1397,7 @@ export default function AdminPage() {
                 No {SK.get(kindFilter).label.toLowerCase()} yet. Open a property and change its type, or use "Move to…" on a card.
               </p>
             )}
-            <StayTypesEditor value={stayTypesOf(c.stayTypes, true)} counts={kindCounts} onChange={v => { update(x => ({ ...x, stayTypes: v })); if (kindFilter !== 'all' && !stayTypesOf(v).list.some(k => k.key === kindFilter)) setKindFilter('all') }} />
+            <StayTypesEditor value={stayTypesOf(c.stayTypes, true)} counts={kindCounts} onRemoveTag={removeTag} onChange={v => { update(x => ({ ...x, stayTypes: v })); if (kindFilter !== 'all' && !stayTypesOf(v).list.some(k => k.key === kindFilter)) setKindFilter('all') }} />
             {(() => {
               // same layout as the website: one section per type, cards side by side in a row that scrolls left ↔ right
               const g = guestsLow(guestFilter)
@@ -1275,14 +1434,18 @@ export default function AdminPage() {
                           {SK.list.map(k => <option key={k.key} value={k.key}>{k.key === kindOfP(p) ? `${k.icon} In: ${k.label}` : `Move to… ${k.icon} ${k.label}`}</option>)}
                         </select>
                         <div className="ab-bar">
+                          <div className="ab-grp ab-grp-main">
                           <button className={'ab ab-ghost' + (p.hidden ? ' ab-on' : '')} onClick={() => toggleHide(p.id)} title={p.hidden ? 'Show this property on the website' : 'Hide from the website without deleting'}>
                             <Icon d={p.hidden ? IC.eye : IC.eyeOff} />{p.hidden ? 'Unhide' : 'Hide'}
                           </button>
                           <a className="ab ab-ghost" href={`/property/${p.id}`} target="_blank" title="Open the property page in a new tab"><Icon d={IC.ext} />View</a>
-                          <span className="ab-sep" />
+                          <button className="ab ab-ghost" disabled={!!dupFrom} onClick={() => setDupFrom(p.id)} title="Make a new property from a copy of this one"><Icon d={IC.copy} />Duplicate</button>
+                          </div>
+                          <div className="ab-grp ab-grp-icons">
                           <button className="ab ab-ghost ab-icon" disabled={idx === 0} onClick={() => moveProp(p.id, -1)} title="Move up" aria-label="Move up"><Icon d={IC.up} /></button>
                           <button className="ab ab-ghost ab-icon" disabled={idx === c.properties.length - 1} onClick={() => moveProp(p.id, 1)} title="Move down" aria-label="Move down"><Icon d={IC.down} /></button>
                           <button className="ab ab-ghost ab-icon ab-danger" onClick={() => delProp(p.id)} title="Delete (moves to Recovery)" aria-label="Delete"><Icon d={IC.trash} /></button>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -1295,11 +1458,14 @@ export default function AdminPage() {
                 const list = all.filter(x => fitsGuests(x.p))
                 return (
                   <section key={k} style={{ marginTop: 18 }}>
-                    <div style={{ display: 'flex', gap: 14, alignItems: 'center', padding: '14px 18px', background: K.soft, borderLeft: `5px solid ${K.color}`, borderRadius: 14 }}>
-                      <span style={{ fontSize: 28 }} aria-hidden="true">{K.icon}</span>
-                      <div>
-                        <h2 style={{ margin: 0, font: "700 1.4rem 'Playfair Display', serif", color: '#111' }}>{K.label} <small style={{ font: '600 13px sans-serif', color: K.color, marginLeft: 8 }}>{list.length}{g ? ` of ${all.length}` : ''} properties</small></h2>
-                        <p style={{ margin: '4px 0 0', color: '#4b5563', fontSize: 14 }}>{K.points}</p>
+                    <div style={{ display: 'flex', gap: 14, alignItems: 'center', padding: '12px 16px', background: K.soft, border: `1px solid ${K.color}33`, borderRadius: 14 }}>
+                      <span aria-hidden="true" style={{ flexShrink: 0, width: 44, height: 44, display: 'grid', placeItems: 'center', fontSize: 24, background: '#fff', borderRadius: 12, boxShadow: `inset 0 0 0 1px ${K.color}33` }}>{K.icon}</span>
+                      <div style={{ minWidth: 0 }}>
+                        <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 18, fontWeight: 700, lineHeight: 1.3, color: '#1f2a22' }}>
+                          {K.label}
+                          <span style={{ fontSize: 12, fontWeight: 600, color: K.color, background: '#fff', border: `1px solid ${K.color}40`, borderRadius: 99, padding: '2px 10px', lineHeight: 1.5 }}>{list.length}{g ? ` of ${all.length}` : ''} {all.length === 1 ? 'property' : 'properties'}</span>
+                        </h2>
+                        {K.points && <p style={{ margin: '3px 0 0', color: '#5c5245', fontSize: 13.5, lineHeight: 1.45 }}>{K.points}</p>}
                       </div>
                     </div>
                     {list.length
@@ -1325,10 +1491,17 @@ export default function AdminPage() {
                 <button className="ab" title="Undo all changes since the last Save" disabled={!dirty} onClick={discardAll}><Icon d={IC.undoAll} />Undo all</button>
                 <a className="ab" href={`/property/${prop.id}`} target="_blank" title="Open the property page in a new tab"><Icon d={IC.ext} />View</a>
                 <button className={'ab' + (prop.hidden ? ' ab-on' : '')} onClick={() => toggleHide(prop.id)} title={prop.hidden ? 'Show this property on the website' : 'Hide from the website without deleting'}><Icon d={prop.hidden ? IC.eye : IC.eyeOff} />{prop.hidden ? 'Unhide' : 'Hide'}</button>
+                <button className="ab" disabled={!!dupFrom} onClick={() => setDupFrom(prop.id)} title="Make a new property from a copy of this one"><Icon d={IC.copy} />Duplicate</button>
                 <button className="ab ab-del" onClick={() => delProp(prop.id)} title="Delete (moves to Recovery)"><Icon d={IC.trash} />Delete</button>
                 <button className="ab ab-primary" disabled={!dirty || saving} onClick={() => save()}><Icon d={IC.save} />{saving ? 'Saving…' : dirty ? 'Save changes' : 'Saved'}</button>
               </div>
             </div>
+            {copiedFrom.current[prop.id] && (
+              <div role="note" style={{ background: '#eef4ff', border: '1px solid #b9cdf5', borderRadius: 12, padding: '12px 16px', margin: '0 0 16px', fontSize: 14, color: '#1e3a6b', lineHeight: 1.5 }}>
+                ⧉ <b>Copy of “{copiedFrom.current[prop.id]}”.</b> Change what is different, add this property's photos{prop.images.length ? ' ✓' : ''}
+                {' '}and booking links, then <b>Save</b>. It stays hidden from the website until you press <b>Unhide</b>.
+              </div>
+            )}
             {dirty && (
               <div className="ed-float" role="region" aria-label="Unsaved changes">
                 <span className="ed-float-t"><span className="adm-dot" />Unsaved changes</span>
@@ -1349,8 +1522,8 @@ export default function AdminPage() {
               <Field label="Button text" value={c.hero.buttonText} onChange={v => update(c => ({ ...c, hero: { ...c.hero, buttonText: v } }))} />
               <Field label="Button link" value={c.hero.buttonLink} onChange={v => update(c => ({ ...c, hero: { ...c.hero, buttonLink: v } }))} inputProps={{ maxLength: 500, 'aria-invalid': !okButtonLink(c.hero.buttonLink) }} />
               {okButtonLink(c.hero.buttonLink)
-                ? <p style={{ color: '#6b5e4b', fontSize: 13, margin: '4px 0 0' }}>A page on this website (starts with /, for example /Gallery) or a full link starting with https://</p>
-                : <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>{c.hero.buttonLink.trim() ? 'This link must start with / (for example /Gallery) or with https://' : 'Enter a link, for example /Gallery'} — changes cannot be saved until this is fixed.</p>}
+                ? <p style={{ color: '#6b5e4b', fontSize: 13, margin: '4px 0 0' }}>A page on this website (starts with /, for example /farmhouses-in-gurgaon) or a full link starting with https://</p>
+                : <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>{c.hero.buttonLink.trim() ? 'This link must start with / (for example /farmhouses-in-gurgaon) or with https://' : 'Enter a link, for example /farmhouses-in-gurgaon'} — changes cannot be saved until this is fixed.</p>}
             </div>
             <div style={S.card}>
               <h3 style={{ marginTop: 0 }}>Small texts on the website</h3>
@@ -1365,20 +1538,23 @@ export default function AdminPage() {
               ))}
             </div>
             {c.hero.slides.length === 0 && <p role="status" style={{ background: '#fbe7c6', color: '#8a5a12', borderRadius: 12, padding: '10px 14px', fontSize: 13, margin: '0 0 16px' }}>No slides — the homepage hero has no photo. Add at least one below.</p>}
-            {c.hero.slides.map((s, i) => {
+            {c.hero.slides.length > 1 && <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 10px' }}>Drag ⠿ to change the order of the slides.</p>}
+            <SortableRows items={c.hero.slides} onChange={v => update(c => ({ ...c, hero: { ...c.hero, slides: v } }))} name="slide">
+            {(s, i, handle) => {
               const setS = (ns: Slide) => update(c => ({ ...c, hero: { ...c.hero, slides: c.hero.slides.map((x, k) => k === i ? ns : x) } }))
               return (
-                <div key={i} style={S.card}>
-                  <strong>Slide {i + 1}</strong>
+                <div style={S.card}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>{handle}<strong>Slide {i + 1}</strong></div>
                   <SingleMedia label="Image" value={s.image} onChange={v => setS({ ...s, image: v })} />
-                  <Field label="Alt text (SEO)" value={s.alt} onChange={v => setS({ ...s, alt: v })} />
+                  <AltField label="Photo description (alt text, for Google search)" value={s.alt ?? ''} onChange={v => setS({ ...s, alt: v })} />
                   <button style={{ ...S.danger, marginTop: 10 }} onClick={() => {
                     if (c.hero.slides.length === 1 && !confirm('This is the last slide. Without it the homepage hero will have no photo.\n\nRemove it anyway?')) return
                     update(c => ({ ...c, hero: { ...c.hero, slides: c.hero.slides.filter((_, k) => k !== i) } }))
                   }}>Remove slide</button>
                 </div>
               )
-            })}
+            }}
+            </SortableRows>
             <UploadButton label="+ Add slides (upload images)" multiple onUrls={u => update(c => ({ ...c, hero: { ...c.hero, slides: [...c.hero.slides, ...u.map(image => ({ image, alt: '' }))] } }))} />
           </div>
         )}
@@ -1386,21 +1562,24 @@ export default function AdminPage() {
         {tab === 'reviews' && (
           <div>
             <div style={S.card}><Field label="Section title" value={c.reviews.title} onChange={v => update(c => ({ ...c, reviews: { ...c.reviews, title: v } }))} /></div>
-            {c.reviews.items.map((r, i) => {
+            {c.reviews.items.length > 1 && <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 10px' }}>Drag ⠿ to change the order of the reviews.</p>}
+            <SortableRows items={c.reviews.items} onChange={v => update(c => ({ ...c, reviews: { ...c.reviews, items: v } }))} name="review" keyOf={x => x.id}>
+            {(r, i, handle) => {
               const setR = (nr: Review) => update(c => ({ ...c, reviews: { ...c.reviews, items: c.reviews.items.map((x, k) => k === i ? nr : x) } }))
               return (
-                <div key={r.id} style={S.card}>
-                  <strong>Review {i + 1}</strong>
+                <div style={S.card}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>{handle}<strong>Review {i + 1}</strong></div>
                   <Field label="Reviewer name" value={r.reviewer} onChange={v => setR({ ...r, reviewer: v })} />
                   <Field label="Source (Google, Airbnb…)" value={r.source} onChange={v => setR({ ...r, source: v })} />
                   <RatingField value={r.rating} onChange={v => setR({ ...r, rating: v })} />
                   <Field label="Review text" area value={r.reviewText} onChange={v => setR({ ...r, reviewText: v })} />
                   <SingleMedia label="Source logo" value={r.image} onChange={v => setR({ ...r, image: v })} />
-                  <ImageList label="Guest photos" images={r.photos} onChange={v => setR({ ...r, photos: v })} />
+                  <ImageList label="Guest photos" images={r.photos} onChange={v => setR({ ...r, photos: v, photoAlts: Object.fromEntries(Object.entries(r.photoAlts ?? {}).filter(([src]) => v.includes(src))) })} alts={r.photoAlts ?? {}} onAltsChange={v => setR({ ...r, photoAlts: v })} />
                   <button style={{ ...S.danger, marginTop: 10 }} onClick={() => update(c => ({ ...c, reviews: { ...c.reviews, items: c.reviews.items.filter((_, k) => k !== i) } }))}>Remove review</button>
                 </div>
               )
-            })}
+            }}
+            </SortableRows>
             <button style={S.primary} onClick={() => update(c => ({ ...c, reviews: { ...c.reviews, items: [...c.reviews.items, { id: Math.max(0, ...c.reviews.items.map(x => x.id)) + 1, source: 'Google', reviewer: '', reviewText: '', image: '', rating: 5, photos: [] }] } }))}>+ Add review</button>
           </div>
         )}
@@ -1414,7 +1593,27 @@ export default function AdminPage() {
           <div>
             <h1 style={{ margin: 0, fontSize: 26, color: G }}>Recovery</h1>
             <p style={{ margin: '4px 0 20px', color: '#6b5e4b', fontSize: 14 }}>Deleted properties stay here. Restore them back to the website, or delete them permanently.</p>
-            {(c.trash ?? []).length === 0 && <div style={{ ...S.card, textAlign: 'center', color: '#6b5e4b', padding: 40 }}>Nothing here. Deleted properties will appear in this section.</div>}
+            {trashN === 0 && <div style={{ ...S.card, textAlign: 'center', color: '#6b5e4b', padding: 40 }}>Nothing here. Deleted properties and tags will appear in this section.</div>}
+            {tagTrash.length > 0 && (
+              <div style={{ marginBottom: 26 }}>
+                <h2 style={{ fontSize: 18, margin: '0 0 10px', color: '#3b3326' }}>🏷️ Deleted tags</h2>
+                <div style={{ display: 'grid', gap: 14, gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
+                  {tagTrash.map(t => {
+                    const props = (c.trash ?? []).filter(p => p.propertyType === t.id)
+                    return (
+                      <div key={t.id} style={{ background: 'white', borderRadius: 16, border: '1px solid #ece4d6', borderLeft: `5px solid ${t.color}`, padding: 18, boxShadow: '0 4px 14px rgba(60,45,20,0.07)' }}>
+                        <h3 style={{ margin: 0, fontSize: 16 }}>{t.icon} {t.label}</h3>
+                        <div style={{ color: '#6b5e4b', fontSize: 13, marginTop: 6 }}>Deleted {t.deletedAt ? new Date(t.deletedAt).toLocaleString() : ''}</div>
+                        <div style={{ color: '#3b3326', fontSize: 13, marginTop: 6 }}>{props.length ? `${props.length} ${props.length === 1 ? 'property' : 'properties'}: ${props.map(p => p.cardTitle || p.title).join(', ')}` : 'No properties in Recovery with this tag'}</div>
+                        <button style={{ ...S.primary, width: '100%', marginTop: 14 }} onClick={() => restoreTag(t.id)}>↩ Restore tag{props.length ? ` + ${props.length} ${props.length === 1 ? 'property' : 'properties'}` : ''}</button>
+                        <button style={{ ...S.danger, width: '100%', marginTop: 8, padding: '9px 12px', fontSize: 13 }} onClick={() => purgeTag(t.id)}>Delete tag permanently</button>
+                      </div>
+                    )
+                  })}
+                </div>
+                {(c.trash ?? []).length > 0 && <h2 style={{ fontSize: 18, margin: '26px 0 0', color: '#3b3326' }}>🏠 Deleted properties</h2>}
+              </div>
+            )}
             <div style={{ display: 'grid', gap: 20, gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
               {(c.trash ?? []).map(p => {
                 const img = p.coverImage || p.images[0]
@@ -1424,6 +1623,7 @@ export default function AdminPage() {
                     <div style={{ padding: 18 }}>
                       <h3 style={{ margin: 0, fontSize: 16 }}>{p.cardTitle || p.title}</h3>
                       <div style={{ color: '#6b5e4b', fontSize: 13, marginTop: 6 }}>Deleted {p.deletedAt ? new Date(p.deletedAt).toLocaleString() : ''}</div>
+                      {(() => { const t = tagTrash.find(x => x.id === p.propertyType); return t ? <div style={{ fontSize: 12, marginTop: 6, color: '#8a5a12' }}>🏷️ In deleted tag “{t.label}” (restoring brings the tag back too)</div> : null })()}
                       <button style={{ ...S.primary, width: '100%', marginTop: 14 }} onClick={() => restoreProp(p.id)}>↩ Restore property</button>
                       <button style={{ ...S.danger, width: '100%', marginTop: 8, padding: '9px 12px', fontSize: 13 }} onClick={() => purgeProp(p.id)}>Delete permanently</button>
                     </div>
@@ -1431,7 +1631,7 @@ export default function AdminPage() {
                 )
               })}
             </div>
-            {(c.trash ?? []).length > 0 && <p style={{ fontSize: 13, color: '#8a5a12', marginTop: 16 }}>Remember to click <b>Save changes</b> after restoring or deleting.</p>}
+            {trashN > 0 && <p style={{ fontSize: 13, color: '#8a5a12', marginTop: 16 }}>Remember to click <b>Save changes</b> after restoring or deleting.</p>}
           </div>
         )}
 
@@ -1465,7 +1665,7 @@ export default function AdminPage() {
               </div>
               <div style={S.card}>
                 <h3 style={{ marginTop: 0 }}>Property code (shown on every property page)</h3>
-                <Field label="Code letters (prefix)" value={ct.codePrefix ?? ''} onChange={v => setCt({ codePrefix: v.replace(/[^A-Za-z0-9-]/g, '').slice(0, 10) })} inputProps={{ placeholder: CONTACT_PAGE_DEFAULTS.codePrefix, maxLength: 10 }} />
+                <Field label="Code letters (prefix)" value={ct.codePrefix ?? ''} onChange={v => setCt({ codePrefix: v.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 10) })} inputProps={{ placeholder: CONTACT_PAGE_DEFAULTS.codePrefix, maxLength: 10 }} />
                 <Field label="Label before the code" value={ct.codeLabel ?? ''} onChange={v => setCt({ codeLabel: v })} inputProps={{ placeholder: CONTACT_PAGE_DEFAULTS.codeLabel, maxLength: 60 }} />
                 <p style={{ fontSize: 13, color: '#6b5e4b', margin: '6px 0 0' }}>Preview: {(ct.codeLabel?.trim() || CONTACT_PAGE_DEFAULTS.codeLabel)}: <b>{propertyCode(1, ct.codePrefix?.trim() || undefined)}</b></p>
               </div>
@@ -1474,14 +1674,17 @@ export default function AdminPage() {
                 <Field label="Success title" value={ct.successTitle} onChange={v => setCt({ successTitle: v })} />
                 <Field label="Success message" area value={ct.successMessage} onChange={v => setCt({ successMessage: v })} />
                 <div style={S.label}>Phone / WhatsApp numbers</div>
-                {ct.phones.map((ph, i) => (
-                  <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                <SortableRows items={ct.phones} onChange={v => setCt({ phones: v })} name="phone number">
+                {(ph, i, handle) => (
+                  <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    {handle}
                     <input style={{ ...S.input, flex: 1, minWidth: 160 }} aria-label={`Phone ${i + 1}: number shown to guests`} maxLength={30} placeholder="Shown number e.g. +91 92112 55393" value={ph.number} onChange={e => setCt({ phones: ct.phones.map((x, k) => k === i ? { ...x, number: e.target.value } : x) })} />
                     <input style={{ ...S.input, flex: 1, minWidth: 160 }} aria-label={`Phone ${i + 1}: WhatsApp number, digits with country code`} inputMode="numeric" placeholder="WhatsApp e.g. 919211255393" value={ph.whatsapp} onChange={e => setCt({ phones: ct.phones.map((x, k) => k === i ? { ...x, whatsapp: e.target.value.replace(/\D/g, '').slice(0, 15) } : x) })} />
                     <button style={S.danger} aria-label={`Remove phone ${i + 1}`} onClick={() => setCt({ phones: ct.phones.filter((_, k) => k !== i) })}>✕</button>
                     {!ph.whatsapp && <p style={{ flexBasis: '100%', color: '#92400e', fontSize: 13, margin: 0 }}>No WhatsApp number — the WhatsApp button will be hidden for this number. Add it with the country code (e.g. 919211255393) to show the button.</p>}
                   </div>
-                ))}
+                )}
+                </SortableRows>
                 <button style={S.btn} onClick={() => setCt({ phones: [...ct.phones, { number: '', whatsapp: '' }] })}>+ Add number</button>
               </div>
             </div>
@@ -1491,18 +1694,21 @@ export default function AdminPage() {
         {tab === 'trusted' && (
           <div>
             <div style={S.card}><Field label="Section title" value={c.trustedBy.title} onChange={v => update(c => ({ ...c, trustedBy: { ...c.trustedBy, title: v } }))} /></div>
-            {c.trustedBy.reels.map((r, i) => {
+            {c.trustedBy.reels.length > 1 && <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 10px' }}>Drag ⠿ to change the order of the videos.</p>}
+            <SortableRows items={c.trustedBy.reels} onChange={v => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: v } }))} name="video" keyOf={x => x.id}>
+            {(r, i, handle) => {
               const setR = (nr: Reel) => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: c.trustedBy.reels.map((x, k) => k === i ? nr : x) } }))
               return (
-                <div key={r.id} style={S.card}>
-                  <strong>Video {i + 1}</strong>
+                <div style={S.card}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>{handle}<strong>Video {i + 1}</strong></div>
                   <SingleMedia video label="Video" value={r.videoUrl} onChange={v => setR({ ...r, videoUrl: v })} />
                   <Field label="Title" value={r.title} onChange={v => setR({ ...r, title: v })} />
                   <Field label="Subtitle" value={r.subtitle} onChange={v => setR({ ...r, subtitle: v })} />
                   <button style={{ ...S.danger, marginTop: 10 }} onClick={() => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: c.trustedBy.reels.filter((_, k) => k !== i) } }))}>Remove video</button>
                 </div>
               )
-            })}
+            }}
+            </SortableRows>
             <UploadButton label="+ Add videos (upload)" accept="video/*" multiple onUrls={u => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: [...c.trustedBy.reels, ...u.map((videoUrl, k) => ({ id: Date.now() + k, title: 'Guest reel', subtitle: 'Guest moment', videoUrl }))] } }))} />
           </div>
         )}

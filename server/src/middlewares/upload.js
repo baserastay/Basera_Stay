@@ -5,6 +5,8 @@ import crypto from 'node:crypto'
 import multer from 'multer'
 import { env } from '../config/env.js'
 import { ApiError } from '../utils/ApiError.js'
+import { compressUploads } from '../utils/compressImage.js'
+import { s3Enabled, siteToS3, SITE, isPropertyId, storePropertyFiles } from '../utils/propertyStorage.js'
 
 fs.mkdirSync(env.uploadDir, { recursive: true })
 
@@ -82,7 +84,24 @@ export const upload = {
         next(err && !(err instanceof multer.MulterError) && !(err instanceof ApiError) && !err.syscall ? ApiError.badRequest('Invalid upload. Send the files as multipart/form-data.') : err))
     },
     checkContents,
+    // photos are made web-sized here, before storeUploads() puts them on S3 / disk
+    (req, _res, next) => compressUploads(req.files).then(() => next(), next),
   ],
 }
 
 export const publicUrl = file => `/uploads/${path.basename(file.path)}`
+
+// After upload.array(): photos of a property (form field "property" = its id) go to that property's S3 bucket
+// when S3 is set up; everything else (hero slides, logos, reviews…) goes to the site/ folder of the shared
+// bucket (S3_BUCKET_MODE=shared), or stays on disk under /uploads in per-property mode / without S3.
+export async function storeUploads(req) {
+  const pid = typeof req.body?.property === 'string' ? req.body.property.trim() : ''
+  if (pid && !isPropertyId(pid)) throw ApiError.badRequest('Invalid property id')
+  if (pid && s3Enabled()) {
+    // name/code the admin panel sent: only used for a property that is not saved yet (the database wins otherwise)
+    const text = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n) : '')
+    return storePropertyFiles(pid, req.files, { name: text(req.body?.propertyName, 200), code: text(req.body?.propertyCode, 20).toUpperCase() })
+  }
+  if (!pid && siteToS3()) return storePropertyFiles(SITE, req.files)
+  return req.files.map(publicUrl)
+}

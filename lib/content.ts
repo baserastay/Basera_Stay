@@ -10,20 +10,28 @@ const num = (v: unknown, d = 0) => (Number.isFinite(Number(v)) && Number(v) >= 0
 const strArr = (v: unknown) => (Array.isArray(v) ? v.filter(x => typeof x === 'string') : [])
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 
+// photo link → alt text; only kept for photos the property still has
+const altsOf = (v: unknown, images: string[]): Record<string, string> =>
+  v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>)
+    .filter(([src, alt]) => typeof alt === 'string' && alt.trim() && images.includes(src)).map(([src, alt]) => [src, (alt as string).trim().slice(0, 200)])) : {}
+
 function normProperty(p: any): PropertyItem {
   return {
     ...p,
     id: str(p.id), title: str(p.title), location: str(p.location), price: str(p.price),
     bedrooms: num(p.bedrooms), bathrooms: num(p.bathrooms),
-    images: strArr(p.images).filter(Boolean), description: str(p.description), amenities: strArr(p.amenities),
+    images: strArr(p.images).filter(Boolean), imageAlts: altsOf(p.imageAlts, [...strArr(p.images), str(p.coverImage)]), description: str(p.description), amenities: strArr(p.amenities),
     faqs: Array.isArray(p.faqs) ? p.faqs.map((q: any) => ({ question: str(q?.question), answer: str(q?.answer) })) : [],
     cardTitle: str(p.cardTitle), cardLocation: str(p.cardLocation), cardPrice: str(p.cardPrice), coverImage: str(p.coverImage),
     bookedDates: Array.from(new Set(strArr(p.bookedDates).filter(d => DATE.test(d)))).sort(),
-    houseRules: strArr(p.houseRules), hidden: !!p.hidden,
+    houseRules: strArr(p.houseRules), hidden: !!p.hidden, slug: str(p.slug).trim().toLowerCase(),
   }
 }
 
 /** Fill in any missing sections so old/partial files never crash the site */
+/** links saved before the move from /Gallery (keeps ?type=…) */
+const oldGallery = (l: string) => l.replace(/^\/gallery\/?(?=$|\?)/i, '/farmhouses-in-gurgaon')
+
 export function normalize(c: any): SiteContent {
   const props = (Array.isArray(c?.properties) ? c.properties : []).map(normProperty)
   // ids must be unique across live + deleted properties
@@ -31,11 +39,11 @@ export function normalize(c: any): SiteContent {
   let next = Math.max(0, ...props.map((p: PropertyItem) => Number(p.id) || 0), ...(c?.trash ?? []).map((p: any) => Number(p?.id) || 0)) + 1
   const fixId = (p: PropertyItem) => { if (!p.id || seen.has(p.id)) p.id = String(next++); seen.add(p.id); return p }
   return {
-    hero: { title: str(c?.hero?.title), buttonText: str(c?.hero?.buttonText, 'Explore Farmhouse'), buttonLink: str(c?.hero?.buttonLink, '/Gallery'),
+    hero: { title: str(c?.hero?.title), buttonText: str(c?.hero?.buttonText, 'Explore Farmhouse'), buttonLink: oldGallery(str(c?.hero?.buttonLink, '/farmhouses-in-gurgaon')),
       slides: (c?.hero?.slides ?? []).filter((s: any) => s?.image).map((s: any) => ({ image: str(s.image), alt: str(s.alt) })) },
     trustedBy: { title: str(c?.trustedBy?.title), reels: (c?.trustedBy?.reels ?? []).filter((r: any) => r?.videoUrl) },
     reviews: { title: str(c?.reviews?.title, 'What Our Guests Say'),
-      items: (c?.reviews?.items ?? []).map((r: any) => ({ ...r, rating: Math.min(5, Math.max(1, num(r?.rating, 5))), photos: strArr(r?.photos) })) },
+      items: (c?.reviews?.items ?? []).map((r: any) => ({ ...r, rating: Math.min(5, Math.max(1, num(r?.rating, 5))), photos: strArr(r?.photos), photoAlts: altsOf(r?.photoAlts, strArr(r?.photos)) })) },
     contact: { formTitle: 'Send Us a Message', formSubtitle: '', buttonText: 'Send Us a Message', successTitle: 'Message Sent Successfully!', successMessage: '', phones: [], ...(c?.contact ?? {}) },
     stayTypes: c?.stayTypes,
     texts: c?.texts ?? {},

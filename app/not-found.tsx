@@ -3,7 +3,7 @@ import { getInitialContent } from '@/lib/serverContent'
 import { textOf } from '@/lib/texts/groups'
 
 export async function generateMetadata() {
-  return { title: textOf(await getInitialContent(), 'site.notFoundSeoTitle'), robots: { index: false } }
+  return { title: textOf(await getInitialContent(), 'site.notFoundSeoTitle'), robots: { index: false }, alternates: { canonical: null } }
 }
 
 export default async function NotFound() {
@@ -19,7 +19,7 @@ export default async function NotFound() {
           {t('site.notFoundText')}
         </p>
         <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-          <Link href="/Gallery" style={{ background: '#1f3d2b', color: '#fff', padding: '12px 22px', borderRadius: 999, textDecoration: 'none', fontWeight: 600 }}>{t('site.notFoundStays')}</Link>
+          <Link href="/farmhouses-in-gurgaon" style={{ background: '#1f3d2b', color: '#fff', padding: '12px 22px', borderRadius: 999, textDecoration: 'none', fontWeight: 600 }}>{t('site.notFoundStays')}</Link>
           <Link href="/" style={{ border: '1px solid #1f3d2b', color: '#1f3d2b', padding: '12px 22px', borderRadius: 999, textDecoration: 'none', fontWeight: 600 }}>{t('site.notFoundHome')}</Link>
           <Link href="/contact" style={{ border: '1px solid #1f3d2b', color: '#1f3d2b', padding: '12px 22px', borderRadius: 999, textDecoration: 'none', fontWeight: 600 }}>{t('site.notFoundContact')}</Link>
         </div>

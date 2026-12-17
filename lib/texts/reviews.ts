@@ -12,7 +12,7 @@ export const reviewsTexts: TextGroup = {
     {"key": "reviews.nextReview", "label": "Reviews: next button description", "default": "Next review"},
     {"key": "reviews.paginationLabel", "label": "Reviews: dots description", "default": "Review pagination"},
     {"key": "reviews.goToReview", "label": "Reviews: dot button description", "default": "Go to review {number} of {total}", "hint": "{number} is the position, {total} the count"},
-    {"key": "reviews.sourceLogoAlt", "label": "Reviews: review-site logo description", "default": "{source} review for Aravali Farm - Luxury Farmhouse in Gurgaon", "hint": "{source} is the review site"},
+    {"key": "reviews.sourceLogoAlt", "label": "Reviews: review-site logo description", "default": "{source} review for Aravali Farm - Private Farmhouse in Gurgaon", "hint": "{source} is the review site"},
     {"key": "reviews.starsLabel", "label": "Reviews: star rating description", "default": "{rating} out of 5 stars", "hint": "{rating} is the number of stars"},
     {"key": "reviews.reviewFromLabel", "label": "Reviews: source description", "default": "Review from {source}", "hint": "{source} is the review site"},
     {"key": "reviews.photoLabel", "label": "Reviews: guest photo description", "default": "Guest photo {number} of {total}", "hint": "{number} is the position, {total} the count"},

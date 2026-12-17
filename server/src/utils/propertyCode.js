@@ -2,7 +2,7 @@
 // empty = automatic: the prefix (Admin → Contact → Property code letters, default BAS) + the id padded to 3 digits.
 // Codes must be unique across live properties and Recovery (so a restore never creates a duplicate).
 export const DEFAULT_CODE_PREFIX = 'BAS'
-export const autoCode = (id, prefix) => `${(prefix ?? '').trim() || DEFAULT_CODE_PREFIX}${String(id).padStart(3, '0')}`
+export const autoCode = (id, prefix) => `${(prefix ?? '').trim().toUpperCase() || DEFAULT_CODE_PREFIX}${String(id).padStart(3, '0')}`
 export const codeOf = (p, prefix) => ((p.code ?? '').trim() ? p.code.trim().toUpperCase() : autoCode(p.publicId ?? p.id, prefix))
 
 /** first clash as a readable message, or '' */

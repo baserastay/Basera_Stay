@@ -1,10 +1,12 @@
 'use client'
 
 import React from 'react'
+import { propertyPath } from '@/lib/urls'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { usePrimaryContact, useSiteDetails, useSiteText } from '@/lib/contactInfo'
 import { useT } from '@/lib/texts'
+import { useContent } from '@/lib/useContent'
 
 const Footer = () => {
   // "Go to Admin" only on the Contact page
@@ -14,23 +16,58 @@ const Footer = () => {
   const text = useSiteText()
   const t = useT()
   const site = useSiteDetails() // brand, email, Instagram, copyright: editable in Admin → Send Us a Message
+  // every visible property, linked by its card title — real links Google follows to each property page
+  const content = useContent()
+  const farms = (content?.properties ?? []).filter(p => !p.hidden && p.id)
   return (
     <>
       <style jsx>{`
         @media (max-width: 768px) {
+          /* phone: logo on top, Quick Links (left) and Get in Touch (right) side by side, email full width below */
           .footer-grid {
-            grid-template-columns: 1fr !important;
-            gap: 2rem !important;
-            padding: 2rem 1rem !important;
-            text-align: center !important;
+            grid-template-columns: auto auto !important;
+            justify-content: space-evenly; /* the two columns sit with equal space on both sides */
+            gap: 1.75rem 1rem !important;
+            padding: 2rem 1.25rem !important;
+          }
+          /* farmhouse list: full width, below Quick Links + Get in Touch (which stay side by side) */
+          .footer-grid > .footer-farms {
+            grid-column: 1 / -1;
+            order: 5;
+          }
+          .footer-grid > :first-child {
+            grid-column: 1 / -1;
+            text-align: center;
           }
           .footer-logo img {
             margin: 0 auto;
           }
           .footer-links,
           .footer-actions {
-            align-items: center !important;
+            align-items: flex-start !important;
+            gap: 0.15rem !important;
           }
+          .footer-links :global(.ft-link),
+          .footer-actions :global(.ft-link) {
+            min-height: 40px;
+            display: inline-flex !important;
+            align-items: center;
+            justify-content: flex-start !important;
+            padding: 0 !important; /* line up with the column heading */
+          }
+          .footer-actions :global(.ft-mail-col) {
+            display: none !important;
+          }
+          .ft-mail-row {
+            display: flex !important;
+            margin-top: -1rem; /* email sits just below the links */
+          }
+        }
+        .ft-mail-row {
+          display: none;
+          grid-column: 1 / -1;
+          justify-content: center;
+
         }
       `}</style>
 
@@ -46,26 +83,26 @@ const Footer = () => {
         <div
           className="footer-grid"
           style={{
-            maxWidth: '960px',
+            maxWidth: farms.length ? '1120px' : '960px',
             margin: '0 auto',
             padding: '2.5rem 1.5rem',
             display: 'grid',
-            gridTemplateColumns: '1fr auto auto',
+            gridTemplateColumns: farms.length ? 'minmax(200px, 1fr) auto auto auto' : '1fr auto auto',
             gap: '2.5rem',
             alignItems: 'start',
           }}
         >
           {/* Brand */}
  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-  <h2 className="footer-logo" style={{ margin: 0 }}>
+  <div className="footer-logo" style={{ margin: 0 }}>
     <Link href="/" style={{ display: 'inline-block' }}>
       <img
-        src="/Images/basera-stays-logo-dark.png"
+        src="/Images/basera-stays-logo-dark-240.png" width={110} height={89} loading="lazy" decoding="async"
         alt={site.footerBrand || "Basera Stay's"}
         style={{ width: '110px', height: 'auto', display: 'block' }}
       />
     </Link>
-  </h2>
+  </div>
 
   <p
     style={{
@@ -108,13 +145,31 @@ const Footer = () => {
             <Link className="ft-link" href="/" style={{ fontSize: '0.9rem', color: '#333', textDecoration: 'none' }}>
               {t('site.footerHome')}
             </Link>
-            <Link className="ft-link" href="/Gallery" style={{ fontSize: '0.9rem', color: '#333', textDecoration: 'none' }}>
+            <Link className="ft-link" href="/farmhouses-in-gurgaon" style={{ fontSize: '0.9rem', color: '#333', textDecoration: 'none' }}>
               {t('site.footerFarmhouse')}
+            </Link>
+            <Link className="ft-link" href="/farmhouse-for-party-in-gurgaon" style={{ fontSize: '0.9rem', color: '#333', textDecoration: 'none' }}>
+              {t('site.footerParty')}
+            </Link>
+            <Link className="ft-link" href="/amenities" style={{ fontSize: '0.9rem', color: '#333', textDecoration: 'none' }}>
+              {t('site.footerAmenities')}
             </Link>
             <Link className="ft-link" href="/contact" style={{ fontSize: '0.9rem', color: '#333', textDecoration: 'none' }}>
               {t('site.footerContact')}
             </Link>
           </div>
+
+          {/* Our farmhouses: one link per property */}
+          {farms.length > 0 && (
+            <div className="footer-links footer-farms" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', alignItems: 'flex-start', maxWidth: 260 }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: '700', color: '#000000', letterSpacing: '0.09em', textTransform: 'uppercase', marginBottom: '0.25rem' }}>{t('site.footerFarms')}</span>
+              {farms.map(p => (
+                <Link key={p.id} className="ft-link" href={propertyPath(p, content?.properties ?? [])} style={{ fontSize: '0.9rem', color: '#333', textDecoration: 'none' }}>
+                  {(p.cardTitle || p.title).trim()}
+                </Link>
+              ))}
+            </div>
+          )}
 
           {/* Contact */}
           <div
@@ -184,6 +239,24 @@ const Footer = () => {
               {t('site.footerInstagram')}
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#E1306C" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="0.6" fill="#E1306C"/></svg>
             </a>
+            <a className="ft-link ft-mail-col"
+              href={`mailto:${site.email}`}
+              style={{
+                fontSize: '0.9rem',
+                color: '#333',
+                textDecoration: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+              }}
+            >
+              {site.email}
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#EA4335" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/></svg>
+            </a>
+          </div>
+
+          {/* phone only: email on its own full-width row */}
+          <div className="ft-mail-row">
             <a className="ft-link"
               href={`mailto:${site.email}`}
               style={{

@@ -5,6 +5,7 @@ import Footer from '@/app/components/Footer'
 import ScrollToTopButton from '@/app/components/ScrollToTopButton'
 import Link from 'next/link'
 import { useT } from '@/lib/texts'
+import ExploreLinks from '@/app/components/ExploreLinks'
 
 export default function AmenitiesPage() {
   const t = useT()
@@ -46,6 +47,11 @@ export default function AmenitiesPage() {
         maxWidth: '1200px',
         margin: '0 auto'
       }}>
+        {t('amenities.mainTitle').trim() && (
+          <h2 style={{ textAlign: 'center', fontSize: 'clamp(1.75rem, 4vw, 2.5rem)', fontWeight: 700, color: '#1f3d2b', margin: '0 0 2.5rem' }}>
+            {t('amenities.mainTitle')}
+          </h2>
+        )}
         <div style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
@@ -233,7 +239,7 @@ export default function AmenitiesPage() {
           gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
           gap: '2rem'
         }}>
-          {/* Luxury & Comfort */}
+          {/* Comfort & Privacy */}
           <div style={{
             background: 'white',
             padding: '2rem',
@@ -368,6 +374,9 @@ export default function AmenitiesPage() {
       </section>
 
       {/* CTA Section */}
+      {/* Where these amenities are: links to each farmhouse and the party page */}
+      <ExploreLinks titleKey="explore.amenitiesTitle" farms pages={[['/farmhouse-for-party-in-gurgaon', 'explore.toParty'], ['/contact', 'explore.toContact']]} />
+
       <section style={{
         background: 'linear-gradient(135deg, #2a5139 0%, #1f3d2b 100%)',
         padding: '5rem 1rem',
@@ -395,7 +404,7 @@ export default function AmenitiesPage() {
           justifyContent: 'center',
           flexWrap: 'wrap'
         }}>
-          <Link href="/Gallery">
+          <Link href="/farmhouses-in-gurgaon">
             <button style={{
               background: 'white',
               color: '#2a5139',
@@ -419,7 +428,7 @@ export default function AmenitiesPage() {
               {t('amenities.ctaBook')}
             </button>
           </Link>
-          <Link href="/Gallery">
+          <Link href="/farmhouses-in-gurgaon">
             <button style={{
               background: 'transparent',
               color: 'white',

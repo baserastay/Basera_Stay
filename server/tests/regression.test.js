@@ -46,7 +46,7 @@ const row = async (text, params) => (await sql(text, params)).rows[0]
 test('B13: reading content/settings does not write to the database (and still works on an empty database)', async () => {
   assert.equal(await dbCount('settings'), 0)
   let r = await request(app).get('/api/content')
-  assert.equal(r.status, 200); assert.equal(r.body.version, '0'); assert.equal(r.body.hero.buttonLink, '/Gallery', 'defaults created on first read')
+  assert.equal(r.status, 200); assert.equal(r.body.version, '0'); assert.equal(r.body.hero.buttonLink, '/farmhouses-in-gurgaon', 'defaults created on first read')
   const before = (await row('SELECT * FROM settings')).updatedAt
   await new Promise(res => setTimeout(res, 15))
   r = await request(app).get('/api/content'); assert.equal(r.status, 200)
@@ -190,7 +190,7 @@ test('B3: every v1 content write bumps the version, so a stale full save gets 40
 test('B4: PATCH /settings with part of a section keeps the rest of it', async () => {
   const a = await adminAgent()
   assert.equal((await save(a, c => {
-    c.hero = { title: 'Hero', buttonText: 'Go', buttonLink: '/Gallery', slides: [{ image: '/s1.jpg', alt: 'one' }, { image: '/s2.jpg', alt: 'two' }] }
+    c.hero = { title: 'Hero', buttonText: 'Go', buttonLink: '/farmhouses-in-gurgaon', slides: [{ image: '/s1.jpg', alt: 'one' }, { image: '/s2.jpg', alt: 'two' }] }
     c.contact = { formTitle: 'Form', formSubtitle: 'Sub', buttonText: 'Send', successTitle: 'Done', successMessage: 'Bye', phones: [{ number: '+91 1', whatsapp: '911' }] }
     c.reviews = { title: 'Reviews', items: [{ id: 1, source: 'Google', reviewer: 'X', reviewText: 'Nice', image: '', rating: 4, photos: [] }] }
   })).status, 200)
@@ -353,7 +353,7 @@ test('B8: unsafe links (javascript:, data:, //host) are refused everywhere; the 
   })
   assert.equal(r.status, 200, JSON.stringify(r.body))
   r = await save(a, c => { c.hero.buttonLink = '' }); assert.equal(r.status, 200)
-  assert.equal((await getContent(a)).hero.buttonLink, '/Gallery', 'an emptied button link falls back to the default')
+  assert.equal((await getContent(a)).hero.buttonLink, '/farmhouses-in-gurgaon', 'an emptied button link falls back to the default')
 
   const seed = path.resolve(import.meta.dirname, '../../data/content.json')
   if (fs.existsSync(seed)) {
@@ -720,4 +720,46 @@ test('Property codes: own code saved (upper-cased), duplicates refused everywher
   const z = (await a.post('/api/v1/admin/properties').send({ title: 'Code U' })).body.data
   await a.patch(`/api/v1/admin/properties/${w.id}`).send({ code: `PQ${String(z.id).padStart(3, '0')}` })
   assert.equal((await a.patch('/api/v1/settings').send({ contact: { codePrefix: 'PQ' } })).status, 400)
+})
+
+test('QA: code letters are stored upper-case, so "xy" cannot hide a clash with "XY001"; map link must be https', async () => {
+  const a = await adminAgent()
+  const p = (await a.post('/api/v1/admin/properties').send({ title: 'Case A' })).body.data
+  const r = await a.patch('/api/v1/settings').send({ contact: { codePrefix: 'qa' } })
+  assert.equal(r.status, 200); assert.equal(r.body.data.contact.codePrefix, 'QA')
+  const clash = await a.post('/api/v1/admin/properties').send({ title: 'Case B', code: `qa${String(p.id).padStart(3, '0')}` })
+  assert.equal(clash.status, 400, 'own code equal to another property\'s automatic code (any case) is refused')
+  await a.patch('/api/v1/settings').send({ contact: { codePrefix: '' } })
+  assert.equal((await a.post('/api/v1/admin/properties').send({ title: 'Map', mapUrl: 'http://maps.google.com/?q=x' })).status, 400)
+  assert.equal((await a.post('/api/v1/admin/properties').send({ title: 'Map', mapUrl: 'https://maps.google.com/?q=x' })).status, 201)
+})
+
+test('Photo descriptions (alt text): saved per photo, kept by a full save, dropped with their photo, public on the website', async () => {
+  const a = await adminAgent()
+  const pool = '/uploads/pool.jpg', lawn = '/uploads/lawn.jpg'
+  const p = (await a.post('/api/v1/admin/properties').send({ title: 'Alt Text Farm', images: [pool, lawn], imageAlts: { [pool]: '  Private swimming pool at farmhouse in Gurgaon ', [lawn]: '', '/uploads/not-mine.jpg': 'x' } })).body.data
+  assert.deepEqual(p.imageAlts, { [pool]: 'Private swimming pool at farmhouse in Gurgaon' }) // trimmed, empty + unknown photos dropped
+  assert.equal((await a.post('/api/v1/admin/properties').send({ title: 'Too long', images: [pool], imageAlts: { [pool]: 'x'.repeat(201) } })).status, 400)
+  // full save from the admin panel keeps it, and it is public
+  let r = await save(a); assert.equal(r.status, 200, JSON.stringify(r.body))
+  let pub = (await request(app).get('/api/content')).body.properties.find(x => x.id === p.id)
+  assert.equal(pub.imageAlts[pool], 'Private swimming pool at farmhouse in Gurgaon')
+  // edit one, remove the pool photo (it was also the cover) → its description goes too
+  r = await save(a, c => { const x = c.properties.find(q => q.id === p.id); x.images = [lawn]; x.coverImage = lawn; x.imageAlts = { ...x.imageAlts, [lawn]: 'Lawn decorated for birthday party' } })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  pub = (await request(app).get('/api/content')).body.properties.find(x => x.id === p.id)
+  assert.deepEqual(pub.imageAlts, { [lawn]: 'Lawn decorated for birthday party' })
+})
+
+test('Alt text everywhere: cover image text kept even when the cover is not in the photo list; review photo texts saved and pruned', async () => {
+  const a = await adminAgent()
+  const cover = '/uploads/cover-only.jpg', ph = '/uploads/room.jpg'
+  const p = (await a.post('/api/v1/admin/properties').send({ title: 'Cover Alt Farm', images: [ph], coverImage: cover, imageAlts: { [cover]: 'Farmhouse entrance at sunset', [ph]: 'Bedroom' } })).body.data
+  assert.deepEqual(p.imageAlts, { [cover]: 'Farmhouse entrance at sunset', [ph]: 'Bedroom' })
+  const g1 = '/uploads/guest1.jpg', g2 = '/uploads/guest2.jpg'
+  let r = await save(a, c => { c.reviews.items = [{ id: 1, source: 'Google', reviewer: 'Asha', reviewText: 'Great', image: '', rating: 5, photos: [g1, g2], photoAlts: { [g1]: 'Birthday cake by the pool', [g2]: '', '/uploads/other.jpg': 'x' } }] })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  const pub = (await request(app).get('/api/content')).body
+  assert.deepEqual(pub.reviews.items[0].photoAlts, { [g1]: 'Birthday cake by the pool' })
+  assert.equal(pub.properties.find(x => x.id === p.id).imageAlts[cover], 'Farmhouse entrance at sunset')
 })

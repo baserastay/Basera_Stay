@@ -72,7 +72,7 @@ const Navigationforgallery = ({}: NavigationProps) => {
           }}>
             <Link href="/" style={{ display: 'flex', alignItems: 'center' }}>
               <img
-                src="/Images/basera-stays-logo-white-v2.png"
+                src="/Images/basera-stays-logo-white-v2-240.png" width={110} height={89}
                 alt={t('site.logoAlt')}
                 style={{
                   width: '110px',

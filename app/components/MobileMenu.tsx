@@ -10,7 +10,7 @@ import { useT } from '@/lib/texts'
 
 const LINKS = [
   { key: 'site.menuHome', href: '/', icon: '🏠' },
-  { key: 'site.menuFarmhouses', href: '/Gallery', icon: '🏡' },
+  { key: 'site.menuFarmhouses', href: '/farmhouses-in-gurgaon', icon: '🏡' },
   { key: 'site.menuContact', href: '/contact', icon: '✉️' },
 ]
 

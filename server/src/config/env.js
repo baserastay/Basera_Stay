@@ -30,10 +30,20 @@ const schema = z.object({
   ADMIN_NAME: z.string().default('Admin'),
   TIMEZONE: z.string().optional(),
   // Public sign-up (POST /api/v1/auth/register). The website has no sign-up page, so "false" is recommended.
+  // AWS S3 for property photos (empty = photos stay on this server's disk, as before).
+  // per-property: one bucket per property, named <S3_BUCKET_PREFIX>-property-<id> (created automatically).
+  // shared: one bucket S3_BUCKET, one folder per property (properties/<id>/).
+  S3_BUCKET_MODE: z.enum(['per-property', 'shared']).default('per-property'),
+  S3_BUCKET_PREFIX: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,40}$/, 'S3_BUCKET_PREFIX: 2-41 lowercase letters, digits or dashes').optional().or(z.literal('')),
+  S3_BUCKET: z.string().trim().optional(),
+  AWS_REGION: z.string().trim().optional(),
   ALLOW_REGISTRATION: z.enum(['true', 'false']).default('true').transform(v => v === 'true'),
 })
 
-const parsed = schema.safeParse(process.env)
+const parsed = schema.superRefine((v, ctx) => {
+  const on = v.S3_BUCKET_MODE === 'shared' ? !!v.S3_BUCKET : !!v.S3_BUCKET_PREFIX
+  if (on && !v.AWS_REGION) ctx.addIssue({ code: 'custom', path: ['AWS_REGION'], message: 'AWS_REGION is required when S3 is used (e.g. ap-south-1)' })
+}).safeParse(process.env)
 if (!parsed.success) {
   console.error('❌ Invalid environment configuration:')
   for (const i of parsed.error.issues) console.error(`   - ${i.path.join('.')}: ${i.message}`)
@@ -45,4 +55,7 @@ export const env = {
   isProd: parsed.data.NODE_ENV === 'production',
   corsOrigins: parsed.data.CORS_ORIGINS.split(',').map(s => s.trim()).filter(Boolean),
   uploadDir: path.resolve(process.cwd(), parsed.data.UPLOAD_DIR),
+  s3: (parsed.data.S3_BUCKET_MODE === 'shared' ? parsed.data.S3_BUCKET : parsed.data.S3_BUCKET_PREFIX)
+    ? { mode: parsed.data.S3_BUCKET_MODE, bucketPrefix: parsed.data.S3_BUCKET_PREFIX, bucket: parsed.data.S3_BUCKET, region: parsed.data.AWS_REGION }
+    : null,
 }

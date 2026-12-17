@@ -14,9 +14,11 @@
     "seed": "node --env-file-if-exists=.env src/scripts/seed.js",
     "create-admin": "node --env-file-if-exists=.env src/scripts/createAdmin.js",
     "test": "node --test --test-concurrency=1 \"tests/**/*.test.js\"",
-    "migrate-from-mongo": "node --env-file-if-exists=.env src/scripts/migrateFromMongo.js"
+    "migrate-from-mongo": "node --env-file-if-exists=.env src/scripts/migrateFromMongo.js",
+    "compress-photos": "node --env-file-if-exists=.env src/scripts/compressExisting.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1190.0",
     "bcryptjs": "^2.4.3",
     "compression": "^1.7.5",
     "cookie-parser": "^1.4.7",
@@ -28,11 +30,12 @@
     "morgan": "^1.10.0",
     "multer": "^2.5.0",
     "pg": "^8.23.1",
+    "sharp": "^0.33.5",
     "zod": "^3.24.1"
   },
   "devDependencies": {
     "mongodb-memory-server": "^10.1.3",
-    "supertest": "^7.0.0",
-    "mongoose": "^8.9.5"
+    "mongoose": "^8.9.5",
+    "supertest": "^7.0.0"
   }
 }

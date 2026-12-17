@@ -52,10 +52,10 @@ export default function SplitGallery({ stay, view: viewProp, onViewChange }: { s
         return (
           <section key={k} className="sg-sec" style={{ ['--ac' as any]: K.color, ['--soft' as any]: K.soft }}>
             <div className="sg-head">
-              <span className="sg-icon">{K.icon}</span>
-              <div>
+              <span className="sg-icon" aria-hidden="true">{K.icon}</span>
+              <div style={{ minWidth: 0 }}>
                 <h2>{K.label} <small>{t('gallery.sectionCount', { n: groups[k].length })}</small></h2>
-                <p>{K.points}</p>
+                {K.points && <p>{K.points}</p>}
               </div>
             </div>
             {groups[k].length
@@ -78,11 +78,11 @@ const CSS = `
 .sg-tabs button.on{background:#1f3d2b;color:#fff}
 .sg-tabs button.on b{background:rgba(255,255,255,.2)}
 .sg-sec{max-width:1400px;margin:8px auto 0}
-.sg-head{display:flex;gap:14px;align-items:center;margin:0 clamp(1rem,4vw,2rem);padding:18px 20px;background:var(--soft);border-left:5px solid var(--ac);border-radius:14px}
-.sg-icon{font-size:30px}
-.sg-head h2{margin:0;font:700 1.6rem 'Playfair Display',serif;color:#111}
-.sg-head h2 small{font:600 13px sans-serif;color:var(--ac);margin-left:8px}
-.sg-head p{margin:4px 0 0;color:#4b5563;font-size:14px}
+.sg-head{display:flex;gap:16px;align-items:center;margin:0 clamp(1rem,4vw,2rem);padding:16px 20px;background:var(--soft);border:1px solid color-mix(in srgb,var(--ac) 22%,transparent);border-radius:16px}
+.sg-icon{flex-shrink:0;width:52px;height:52px;display:grid;place-items:center;font-size:28px;line-height:1;background:#fff;border-radius:14px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 20%,transparent)}
+.sg-head h2{margin:0;display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;font:700 1.6rem/1.2 'Playfair Display',serif;color:#111}
+.sg-head h2 small{font:600 12.5px/1.5 sans-serif;color:var(--ac);background:#fff;border:1px solid color-mix(in srgb,var(--ac) 28%,transparent);border-radius:999px;padding:2px 11px}
+.sg-head p{margin:5px 0 0;color:#4b5563;font-size:14px;line-height:1.45}
 @media (max-width:640px){
   .sg-tabs-wrap{padding:10px 12px}
   .sg-tabs{min-width:100%;padding:3px;gap:2px}
@@ -92,10 +92,10 @@ const CSS = `
   .sg-tx{display:none}
   .sg-tl{min-width:0;overflow:hidden;text-overflow:ellipsis}
   .sg-tabs button b{margin-left:2px;padding:0 6px;font-size:11px;flex-shrink:0}
-  .sg-head{margin:0 12px;padding:12px 14px;gap:10px;align-items:flex-start;border-left-width:4px;border-radius:12px}
-  .sg-icon{font-size:22px;line-height:1.2}
-  .sg-head h2{font-size:1.2rem;display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px}
-  .sg-head h2 small{margin-left:0;font-size:12px}
+  .sg-head{margin:0 12px;padding:12px 14px;gap:12px;border-radius:14px}
+  .sg-icon{width:42px;height:42px;font-size:22px;border-radius:11px}
+  .sg-head h2{font-size:1.2rem;gap:4px 8px}
+  .sg-head h2 small{font-size:11.5px;padding:1px 9px}
   .sg-head p{font-size:12.5px;line-height:1.45;margin-top:3px}
 }
 @media (max-width:380px){

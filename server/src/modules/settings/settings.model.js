@@ -3,7 +3,7 @@
 
 // Section defaults: stored values are laid over these, so a field missing in the database reads as its default
 export const SECTION_DEFAULTS = {
-  hero: { title: '', buttonText: 'Explore Farmhouse', buttonLink: '/Gallery', scrollText: '', galleryTitle: '', tagline: '', taglineNote: '', slides: [] },
+  hero: { title: '', buttonText: 'Explore Farmhouse', buttonLink: '/farmhouses-in-gurgaon', scrollText: '', galleryTitle: '', tagline: '', taglineNote: '', slides: [] },
   trustedBy: { title: '', reels: [] },
   reviews: { title: 'What Our Guests Say', items: [] },
   texts: {},

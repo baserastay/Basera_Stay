@@ -8,12 +8,14 @@ import { useT } from '@/lib/texts'
 // Guest photo slideshow for a single review card
 const CardPhotoSlideshow = ({
   photos,
+  photoAlts,
   reviewId,
   currentPhotoIndex,
   onPhotoChange,
   isCenter,
 }: {
   photos: string[]
+  photoAlts?: Record<string, string>
   reviewId: number
   currentPhotoIndex: number
   onPhotoChange: (reviewId: number, index: number) => void
@@ -35,21 +37,23 @@ const CardPhotoSlideshow = ({
     }}>
       <div style={{ ...size, position: 'relative', overflow: 'hidden' }}>
         {photos.map((src, i) => (
-          <div
+          <img
             key={i}
-            role="img"
-            aria-label={t('reviews.photoLabel', { number: i + 1, total: photos.length })}
+            src={img(src, 828)}
+            // the admin's description of this guest photo, else "Photo 2 of 5"
+            alt={photoAlts?.[src]?.trim() || t('reviews.photoLabel', { number: i + 1, total: photos.length })}
+            loading="lazy"
+            decoding="async"
             style={{
               position: 'absolute',
               top: 0,
               left: 0,
-              right: 0,
-              bottom: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              objectPosition: 'center',
               opacity: i === index ? 1 : 0,
               transition: 'opacity 0.4s ease',
-              backgroundImage: `url(${img(src, 828)})`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
             }}
           />
         ))}
@@ -114,18 +118,22 @@ const ClientReview = () => {
   }
 
   // Generate structured data for SEO (JSON-LD)
+  // Reviews shown on the page, attached to the brand (same @id as the site-wide schema in app/layout.tsx).
+  // The average is worked out from these reviews only.
+  const rated = reviews.filter(r => r.rating)
+  const avg = rated.length ? rated.reduce((n, r) => n + Number(r.rating), 0) / rated.length : 0
   const structuredData = {
     "@context": "https://schema.org",
-    "@type": "LocalBusiness",
-    "name": "Aravali Farm",
-    "description": "Luxury farmhouse in Gurgaon with private pool, perfect for parties, weddings, and weekend getaways",
-    "aggregateRating": {
+    "@type": "Organization",
+    "@id": "https://baserastay.in/#organization",
+    "name": "Basera Stay's",
+    ...(rated.length ? { "aggregateRating": {
       "@type": "AggregateRating",
-      "ratingValue": "5",
-      "reviewCount": reviews.length.toString(),
+      "ratingValue": avg.toFixed(1),
+      "reviewCount": String(rated.length),
       "bestRating": "5",
-      "worstRating": "5"
-    },
+      "worstRating": "1"
+    } } : {}),
     "review": reviews.map(review => ({
       "@type": "Review",
       "author": {
@@ -398,8 +406,6 @@ const ClientReview = () => {
                 return (
                   <article
                     key={`${review.id}-${offset}`}
-                    itemScope
-                    itemType="https://schema.org/Review"
                     className={`review-card ${isCenter ? 'review-card-center' : 'review-card-side'}`}
                     style={{
                       flex: isCenter ? '0 0 420px' : '0 0 300px',
@@ -444,6 +450,7 @@ const ClientReview = () => {
                     {/* Guest photos slideshow */}
                     <CardPhotoSlideshow
                       photos={review.photos ?? []}
+                      photoAlts={review.photoAlts}
                       reviewId={review.id}
                       currentPhotoIndex={photoIndices[review.id] ?? 0}
                       onPhotoChange={handlePhotoChange}
@@ -470,7 +477,6 @@ const ClientReview = () => {
                       <img 
                         src={img(review.image, 828)} 
                         alt={t('reviews.sourceLogoAlt', { source: review.source })}
-                        itemProp="publisher"
                         style={{
                           width: '80%',
                           height: '80%',
@@ -489,9 +495,6 @@ const ClientReview = () => {
 
                     {/* Stars - Rating */}
                     <div 
-                      itemProp="reviewRating"
-                      itemScope
-                      itemType="https://schema.org/Rating"
                       className="review-rating"
                       style={{
                         marginBottom: '1.25rem',
@@ -499,15 +502,11 @@ const ClientReview = () => {
                       }}
                       aria-label={t('reviews.starsLabel', { rating: review.rating })}
                     >
-                      <meta itemProp="ratingValue" content={review.rating.toString()} />
-                      <meta itemProp="bestRating" content="5" />
-                      <meta itemProp="worstRating" content="1" />
                       <StarRating rating={review.rating} size={isCenter ? '1.4rem' : '1.1rem'} />
                     </div>
 
                     {/* Review Text */}  
                     <blockquote 
-                      itemProp="reviewBody"
                       className="review-text"
                       style={{
                         fontSize: isCenter ? '1.05rem' : '0.9rem',
@@ -537,9 +536,6 @@ const ClientReview = () => {
                       marginTop: 'auto'
                     }}>
                       <p 
-                        itemProp="author"
-                        itemScope
-                        itemType="https://schema.org/Person"
                         className="review-author"
                         style={{
                           fontSize: isCenter ? '1.1rem' : '0.95rem',
@@ -551,7 +547,7 @@ const ClientReview = () => {
                           letterSpacing: '0.01em'
                         }}
                       >
-                        <span itemProp="name">{review.reviewer}</span>
+                        <span>{review.reviewer}</span>
                       </p>
                       <p 
                         className="review-source"

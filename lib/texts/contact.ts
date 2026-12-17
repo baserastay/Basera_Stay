@@ -5,6 +5,7 @@ export const contactTexts: TextGroup = {
   id: 'contact',
   title: 'Contact page',
   items: [
+    { key: 'contact.h1Sub', label: 'Top banner: small line under the title (part of the main heading Google reads)', default: 'Book a Farmhouse in Gurgaon & Noida', hint: 'Leave empty to hide it' },
     { key: "contact.modalCloseLabel", label: "Success popup: close icon label (screen readers)", default: "Close" },
     { key: "contact.modalWhatsapp", label: "Success popup: WhatsApp button", default: "WhatsApp" },
     { key: "contact.modalClose", label: "Success popup: close button", default: "Close" },

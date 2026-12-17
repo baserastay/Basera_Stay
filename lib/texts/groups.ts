@@ -10,9 +10,11 @@ import { seoTexts } from './seo'
 import { siteTexts } from './site'
 import { reviewsTexts } from './reviews'
 import { guestsTexts } from './guests'
+import { homeTexts } from './home'
+import { exploreTexts } from './explore'
 
 export const GROUPS: TextGroup[] = [
-  siteTexts, galleryTexts, propertyTexts, contactTexts, amenitiesTexts, gurgaonTexts, reviewsTexts, guestsTexts, seoTexts,
+  siteTexts, homeTexts, galleryTexts, propertyTexts, contactTexts, amenitiesTexts, gurgaonTexts, reviewsTexts, guestsTexts, exploreTexts, seoTexts,
 ]
 
 const DEFAULTS: Record<string, string> = Object.fromEntries(GROUPS.flatMap(g => g.items.map(i => [i.key, i.default])))

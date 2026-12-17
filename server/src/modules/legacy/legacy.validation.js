@@ -35,6 +35,13 @@ const uniqueIds = (c, ctx) => {
     if (seen.has(p.id)) ctx.addIssue({ code: 'custom', path: [key, i, 'id'], message: `Two properties have the same id (${p.id}). Reload the admin page and try again.` })
     seen.add(p.id)
   })
+  // two properties with one web address would hide one of them
+  const slugs = new Map()
+  for (const key of ['properties', 'trash']) c[key].forEach((p, i) => {
+    if (!p.slug) return
+    if (slugs.has(p.slug)) ctx.addIssue({ code: 'custom', path: [key, i, 'slug'], message: `Two properties have the same web address (/farmhouse/${p.slug}). Change one of them.` })
+    slugs.set(p.slug, p.id)
+  })
 }
 
 // Seed script / restoring a backup

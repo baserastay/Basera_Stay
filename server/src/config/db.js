@@ -133,6 +133,10 @@ CREATE TABLE IF NOT EXISTS settings (
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS code text NOT NULL DEFAULT '';
 -- Exact Google Maps link for a property (Admin → property → Location link)
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS "mapUrl" text NOT NULL DEFAULT '';
+-- Photo descriptions (alt text) for SEO: { "<photo link>": "Private swimming pool at farmhouse in Gurgaon" }
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS "imageAlts" jsonb NOT NULL DEFAULT '{}';
+-- Web address of the property page: /farmhouse/<slug> (empty = made from its name + town)
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS slug text NOT NULL DEFAULT '';
 -- Website texts edited in Admin → Website Texts ({ "page.key": "text" }; a missing key = built-in default)
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS texts jsonb NOT NULL DEFAULT '{}';
 
@@ -170,6 +174,29 @@ CREATE TABLE IF NOT EXISTS content_snapshots (
   "createdAt" timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS content_snapshots_created_idx ON content_snapshots ("createdAt" DESC, seq DESC);
+
+-- S3 shared bucket: each property's folder ("Raj Residency/"), fixed once chosen (a later rename keeps it).
+-- Keyed by the property id, not the name. Rows are kept even if the property is deleted (its photos stay findable).
+CREATE TABLE IF NOT EXISTS property_folders (
+  "propertyId" text PRIMARY KEY,
+  folder text NOT NULL UNIQUE,
+  "createdAt" timestamptz NOT NULL DEFAULT now()
+);
+-- saved = the property existed in the database at some point (so its disappearing means "deleted permanently")
+ALTER TABLE property_folders ADD COLUMN IF NOT EXISTS saved boolean NOT NULL DEFAULT false;
+-- One row per photo/video uploaded to a property folder in S3 (the website links it as /media/<propertyId>/<file>)
+CREATE TABLE IF NOT EXISTS property_photos (
+  id text PRIMARY KEY,
+  "propertyId" text NOT NULL,
+  "propertyCode" text NOT NULL DEFAULT '',
+  "propertyName" text NOT NULL DEFAULT '',
+  "originalName" text NOT NULL DEFAULT '',
+  file text NOT NULL,
+  "storageKey" text NOT NULL UNIQUE,
+  url text NOT NULL,
+  "uploadedAt" timestamptz NOT NULL DEFAULT now(),
+  UNIQUE ("propertyId", file)
+);
 `
 
 async function migrate() {

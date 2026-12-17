@@ -40,6 +40,8 @@ const nextConfig = {
       beforeFiles: [
         { source: '/api/:path*', destination: `${BACKEND_URL}/api/:path*` },
         { source: '/uploads/:path*', destination: `${BACKEND_URL}/uploads/:path*` },
+        // property photos stored on AWS S3 (one bucket per property), streamed by the API
+        { source: '/media/:path*', destination: `${BACKEND_URL}/media/:path*` },
       ],
     }
   },

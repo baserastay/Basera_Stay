@@ -97,20 +97,22 @@ test('hero slides and reviews: changes show on the home page; an empty site stil
 
 test('"Delete" then "Delete permanently" before saving really removes the property (it does not come back after a refresh)', async () => {
   const admin = await adminApi()
-  const made = (await admin.post('/api/v1/admin/properties', { title: 'E2E Throwaway Stay', images: ['/Images/FarmStay/Gurgaon farm/Pool-1.png'] })).body.data
+  const made = (await admin.post('/api/v1/admin/properties', { title: 'E2E Throwaway Stay', images: ['/Images/real/aravali-farm-pool-day.jpg'] })).body.data
   const page = await newPage()
   page.on('dialog', d => d.accept())
   await uiLogin(page)
   await page.locator('nav.adm-tabs button', { hasText: 'Properties' }).first().click()
-  await page.getByRole('button', { name: /delete/i }).last().click() // newest card = the throwaway one
+  await page.locator('h3.pc-title', { hasText: 'E2E Throwaway Stay' }).first().click() // open the throwaway property
+  await page.locator('button.ab-del').first().click()
   let dlg = page.getByRole('dialog')
   if (await dlg.count()) await dlg.getByRole('button', { name: /delete|recovery|yes/i }).first().click()
   await page.locator('nav.adm-tabs button', { hasText: 'Recovery' }).first().click()
   await page.getByRole('button', { name: /delete permanently|delete forever/i }).first().click()
   dlg = page.getByRole('dialog')
   if (await dlg.count()) await dlg.getByRole('button', { name: /forever|permanent|delete/i }).first().click()
-  await page.locator('button.hb-save').click()
-  await page.getByText('Saved ✓').waitFor()
+  // delete and "delete permanently" are saved straight away; only save if something is still pending
+  await page.waitForTimeout(800)
+  if (await page.locator('button.hb-save').isEnabled()) { await page.locator('button.hb-save').click(); await page.getByText('Saved ✓').waitFor() }
   const c = await admin.content()
   assert.equal([...c.properties, ...c.trash].some(p => p.id === made.id), false, 'gone from the site and from Recovery')
   assert.deepEqual(c.properties.map(p => p.id), ['1', '2', '3'], 'the other properties are untouched')

@@ -40,7 +40,7 @@ test('unknown pages and unknown / malformed property ids are real 404s with a wa
   assert.match(await page.title(), /E2E Pool Farmhouse Gurgaon/)
   // "Back to Properties" must stay on the site even when the page was opened directly
   await page.getByRole('link', { name: /back to properties/i }).first().click()
-  await page.waitForURL(/\/Gallery$/)
+  await page.waitForURL(/\/farmhouses-in-gurgaon$/)
   await page.context().close()
 })
 

@@ -15,6 +15,7 @@ export const propertyFields = z.object({
   bedrooms: z.coerce.number().int().min(0).max(100).default(0),
   bathrooms: z.coerce.number().int().min(0).max(100).default(0),
   images: z.array(mediaUrl).max(200).default([]),
+  imageAlts: z.record(z.string().max(1000), z.string().trim().max(200)).refine(o => Object.keys(o).length <= 200, 'Too many photo descriptions').default({}), // photo link → alt text
   description: str(10000),
   amenities: z.array(z.string().trim().max(300)).max(100).default([]),
   faqs: z.array(z.object({ question: str(500), answer: str(3000) })).max(50).default([]),
@@ -27,7 +28,8 @@ export const propertyFields = z.object({
   houseRules: z.array(z.string().trim().max(500)).max(50).default([]),
   mapQuery: str(300),
   code: z.string().trim().max(20).regex(/^[A-Za-z0-9-]*$/, 'Property code: letters, numbers and - only').transform(s => s.toUpperCase()).default(''),
-  mapUrl: platformUrl, // Google Maps link the admin pasted ("Open in Google Maps" goes here)
+  slug: z.string().trim().toLowerCase().max(80).regex(/^([a-z0-9]+(-[a-z0-9]+)*)?$/, 'Web address: small letters, numbers and - only (e.g. aravali-farm-gurgaon)').default(''), // /farmhouse/<slug>
+  mapUrl: z.string().trim().max(1000).refine(v => v === '' || /^https:\/\/\S+$/i.test(v), 'Map link must start with https://').default(''), // Google Maps link the admin pasted ("Open in Google Maps" goes here)
   airbnbUrl: platformUrl,
   mmtUrl: platformUrl,
   bookingUrl: platformUrl,

@@ -1,5 +1,5 @@
 'use client'
-import { img } from '@/lib/img'
+import { img, imgSet } from '@/lib/img'
 import { useT } from '@/lib/texts'
 
 import { useEffect, useRef, useState } from 'react'
@@ -12,9 +12,10 @@ interface ImageModalProps {
   onPrev?: () => void
   currentIndex?: number
   totalImages?: number
+  alt?: string // what the photo shows (falls back to the generic viewer text)
 }
 
-const ImageModal = ({ imageSrc, onClose, onNext, onPrev, currentIndex, totalImages }: ImageModalProps) => {
+const ImageModal = ({ imageSrc, onClose, onNext, onPrev, currentIndex, totalImages, alt }: ImageModalProps) => {
   const [imageLoaded, setImageLoaded] = useState(false)
   const t = useT()
 
@@ -199,8 +200,8 @@ const ImageModal = ({ imageSrc, onClose, onNext, onPrev, currentIndex, totalImag
         onClick={(e) => e.stopPropagation()}
       >
         <img
-          src={img(imageSrc, 1920)}
-          alt={t('gallery.viewerAlt')}
+          src={img(imageSrc, 1920)} srcSet={imgSet(imageSrc, 2048)} sizes="100vw"
+          alt={alt || t('gallery.viewerAlt')}
           onLoad={() => setImageLoaded(true)}
           style={{
             maxWidth: '100%',

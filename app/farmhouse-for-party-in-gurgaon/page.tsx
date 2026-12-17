@@ -1,11 +1,13 @@
 'use client'
-import { img } from '@/lib/img'
+import { img, imgSet } from '@/lib/img'
 
 import Navigation from '@/app/components/Navigation'
 import Footer from '@/app/components/Footer'
 import ScrollToTopButton from '@/app/components/ScrollToTopButton'
 import Link from 'next/link'
 import { useT } from '@/lib/texts'
+import PropertyGallery from '@/app/components/PropertyGallery'
+import ExploreLinks from '@/app/components/ExploreLinks'
 
 export default function PartyPage() {
   const t = useT()
@@ -30,7 +32,7 @@ export default function PartyPage() {
       }}>
         {/* Image Background */}
         <img 
-          src={img("/Images/stock/exterior-6.jpg", 1920)}
+          src={img("/Images/real/aravali-farm-pool-day.jpg", 1920)} srcSet={imgSet("/Images/real/aravali-farm-pool-day.jpg", 1920)} sizes="100vw"
           alt={t('gurgaon.heroImageAlt')}
           style={{
             position: 'absolute',
@@ -355,6 +357,12 @@ export default function PartyPage() {
         </div>
       </section>
 
+      {/* Our farmhouses for parties: real links to each property page */}
+      <div style={{ background: '#f5f1eb', paddingTop: '1.5rem' }}>
+        <PropertyGallery />
+        <ExploreLinks titleKey="explore.partyTitle" pages={[['/amenities', 'explore.toAmenities'], ['/farmhouses-in-gurgaon', 'explore.toAll'], ['/contact', 'explore.toContact']]} />
+      </div>
+
       {/* FAQ Section */}
       <section style={{
         background: '#f8fafc',
@@ -460,7 +468,7 @@ export default function PartyPage() {
           justifyContent: 'center',
           flexWrap: 'wrap'
         }}>
-          <Link href="/Gallery">
+          <Link href="/farmhouses-in-gurgaon">
             <button style={{
               background: 'white',
               color: '#2a5139',
@@ -484,7 +492,7 @@ export default function PartyPage() {
               {t('gurgaon.ctaBook')}
             </button>
           </Link>
-          <Link href="/Gallery">
+          <Link href="/farmhouses-in-gurgaon">
             <button style={{
               background: 'transparent',
               color: 'white',

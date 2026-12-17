@@ -3,6 +3,7 @@ import { settingsRepository } from '../settings/settings.repository.js'
 import { ApiError } from '../../utils/ApiError.js'
 import { isDuplicate } from '../../config/db.js'
 import { duplicateCodeMessage } from '../../utils/propertyCode.js'
+import { scheduleMediaCleanup } from '../../utils/mediaCleanup.js'
 
 const uniqSorted = a => [...new Set(a)].sort()
 
@@ -19,7 +20,7 @@ function withDefaults(p) {
 
 // Every change here is a content change: bump the version so an admin panel that loaded the site BEFORE it
 // gets "changed elsewhere" (409) on Save instead of silently putting the old data back.
-const changed = async result => { await settingsRepository.bumpVersion(); return result }
+const changed = async result => { await settingsRepository.bumpVersion(); scheduleMediaCleanup(); return result }
 // the property as it would be saved must not share its code with another one (live or in Recovery)
 async function checkCode(p) {
   const [live, trash, s] = await Promise.all([repo.listLive(), repo.listTrash(), settingsRepository.get()])

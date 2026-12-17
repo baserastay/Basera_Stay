@@ -17,6 +17,7 @@ import { publicEnquiryRouter } from './modules/enquiries/enquiry.routes.js'
 import { adminRouter } from './modules/admin/admin.routes.js'
 import { uploadRouter } from './modules/uploads/upload.routes.js'
 import { legacyRouter } from './modules/legacy/legacy.routes.js'
+import { sendPropertyFile } from './utils/propertyStorage.js'
 
 export function createApp() {
   const app = express()
@@ -40,6 +41,8 @@ export function createApp() {
 
   // Uploaded photos/videos
   app.use('/uploads', express.static(env.uploadDir, { maxAge: '30d', immutable: true, index: false, dotfiles: 'deny' }))
+  // Property photos/videos stored on S3 (one bucket / folder per property)
+  app.get('/media/:pid/:file', sendPropertyFile)
 
   app.get('/health', (_req, res) => {
     const up = isDbUp()

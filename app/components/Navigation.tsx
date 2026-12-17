@@ -25,8 +25,8 @@ const Navigation = ({}: NavigationProps) => {
 
   const navItems = [
     // { name: 'Blogs', href: '#blogs' },
-    { name: t('site.navFarmhouse'), href: '/Gallery?type=farm' },
-    { name: t('site.navAirbnb'), href: '/Gallery?type=hotel' },
+    { name: t('site.navFarmhouse'), href: '/farmhouses-in-gurgaon?type=farm' },
+    { name: t('site.navAirbnb'), href: '/farmhouses-in-gurgaon?type=hotel' },
     // number comes from Admin → "Send Us a Message" (first phone); tapping it starts a call
     { name: t('site.navCall', { phone: contact.display }), href: '/contact' },
     
@@ -102,7 +102,7 @@ const Navigation = ({}: NavigationProps) => {
           }}>
             <Link href="/" style={{ display: 'flex', alignItems: 'center' }}>
               <img
-                src="/Images/basera-stays-logo-white-v2.png"
+                src="/Images/basera-stays-logo-white-v2-240.png" width={110} height={89}
                 alt={t('site.logoAlt')}
                 style={{
                   width: '110px',

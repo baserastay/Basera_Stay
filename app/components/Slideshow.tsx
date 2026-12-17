@@ -1,11 +1,12 @@
 'use client'
-import { img } from '@/lib/img'
+import { img, imgSet } from '@/lib/img'
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import './Slideshow.css'
 import { useContent } from '@/lib/useContent'
 import { useSiteText } from '@/lib/contactInfo'
+import { useT } from '@/lib/texts'
 
 const Slideshow = () => {
   const [currentSlide, setCurrentSlide] = useState(0)
@@ -13,6 +14,8 @@ const Slideshow = () => {
   const content = useContent()
   const hero = content?.hero
   const text = useSiteText()
+  const t = useT()
+  const h1Sub = t('site.heroH1Sub').trim()
   const slides = hero?.slides ?? []
 
   useEffect(() => {
@@ -38,8 +41,9 @@ const Slideshow = () => {
   }, [currentSlide, slides.length])
 
   // Admin-entered button link: only site paths ("/…", not "//…") or http(s) links are used
-  const rawLink = (hero?.buttonLink ?? '').trim()
-  const buttonHref = (/^\/(?!\/)/.test(rawLink) || /^https?:\/\//i.test(rawLink)) ? rawLink : '/Gallery'
+  // a link saved before the move from /Gallery goes straight to the new address (no redirect hop)
+  const rawLink = (hero?.buttonLink ?? '').trim().replace(/^\/gallery\/?(?=$|\?)/i, '/farmhouses-in-gurgaon')
+  const buttonHref = (/^\/(?!\/)/.test(rawLink) || /^https?:\/\//i.test(rawLink)) ? rawLink : '/farmhouses-in-gurgaon'
 
   return (
     <div className="slideshow-container" style={{ position: 'relative', top: '0', height: '100vh', margin: '0', padding: '0', overflow: 'hidden', borderRadius: '0', width: '100vw', left: '0', right: '0', zIndex: '1',
@@ -50,9 +54,6 @@ const Slideshow = () => {
           key={index}
           className={`slide ${index === currentSlide ? 'active' : ''}`}
           style={{
-            backgroundImage: loaded.has(index) ? `url('${img(slide.image, 1920)}')` : undefined,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
             position: 'absolute',
             top: 0,
             left: 0,
@@ -62,6 +63,12 @@ const Slideshow = () => {
             transition: 'opacity 1s ease-in-out'
           }}
         >
+          {/* a real <img> (not a CSS background) so Google indexes the photo and reads its alt text (Admin → Hero → Alt text) */}
+          {loaded.has(index) && (
+            <img src={img(slide.image, 1920)} srcSet={imgSet(slide.image, 2048)} sizes="100vw" alt={slide.alt?.trim() || hero?.title?.trim() || "Farmhouse in Gurgaon"}
+              fetchPriority={index === 0 ? 'high' : 'auto'} loading={index === 0 ? 'eager' : 'lazy'} decoding="async"
+              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center' }} />
+          )}
           <div style={{
             position: 'absolute',
             top: 0,
@@ -109,6 +116,7 @@ const Slideshow = () => {
                 lineHeight: 1.1
               }}>
                 {hero?.title ?? ''}
+                {h1Sub && <span className="slideshow-hero-sub" style={{ display: 'block', marginTop: '0.6rem', fontSize: 'clamp(0.95rem, 1.6vw, 1.5rem)', fontWeight: 400, letterSpacing: '0.08em', fontVariationSettings: 'normal', lineHeight: 1.3, opacity: 0.95 }}>{h1Sub}</span>}
               </h1>
             </div>
           </div>

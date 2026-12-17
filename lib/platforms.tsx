@@ -43,24 +43,30 @@ export function PlatformLogo({ l, size = 20 }: { l: Listing; size?: number }) {
   }
 }
 
+// compact (property cards): when the card is too narrow for the names, only the logos show, so every platform fits on one line
+const COMPACT_CSS = '.pb-wrap{container-type:inline-size}@container (max-width:340px){.pb-compact{flex-wrap:nowrap!important;gap:6px!important}.pb-compact .pb-name{display:none}.pb-compact .pb-chip{padding:4px!important;min-height:34px!important;min-width:34px;justify-content:center}}'
+
 /** "Also on [Airbnb] [MMT] …" row. Renders nothing when there is no valid link */
-export function PlatformBadges({ property, title, style }: { property: any; title?: string; style?: React.CSSProperties }) {
+export function PlatformBadges({ property, title, style, compact }: { property: any; title?: string; style?: React.CSSProperties; compact?: boolean }) {
   const list = listingsOf(property)
   if (!list.length) return null
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontFamily: 'sans-serif', minWidth: 0, ...style }}>
-      <span style={{ fontSize: '0.75rem', color: '#6B7280' }}>Also on</span>
+  const { marginBottom, ...rest } = style ?? {}
+  const row = (
+    <div className={compact ? 'pb-compact' : undefined} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontFamily: 'sans-serif', minWidth: 0, ...(compact ? rest : style) }}>
+      <span style={{ fontSize: '0.75rem', color: '#6B7280', whiteSpace: 'nowrap' }}>Also on</span>
       {list.map((l, i) => {
         const name = listingName(l)
         return (
-          <a key={i} href={l.url} target="_blank" rel="noopener noreferrer nofollow" onClick={e => e.stopPropagation()}
+          <a key={i} className="pb-chip" href={l.url} target="_blank" rel="noopener noreferrer nofollow" onClick={e => e.stopPropagation()}
             title={`View on ${name}`} aria-label={`View ${title ?? 'this property'} on ${name}`}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 10px 5px 6px', minHeight: 32, maxWidth: '100%', boxSizing: 'border-box', border: '1px solid #E5E7EB', borderRadius: 999, background: '#fff', textDecoration: 'none', color: '#111827', fontSize: '0.78rem', fontWeight: 600 }}>
             <PlatformLogo l={l} />
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 140 }}>{name}</span>
+            <span className="pb-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 140 }}>{name}</span>
           </a>
         )
       })}
     </div>
   )
+  if (!compact) return row
+  return <div className="pb-wrap" style={{ marginBottom }}><style dangerouslySetInnerHTML={{ __html: COMPACT_CSS }} />{row}</div>
 }

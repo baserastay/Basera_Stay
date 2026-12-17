@@ -1,14 +1,19 @@
 "use client";
-import { img } from '@/lib/img'
+import { img, imgSet } from '@/lib/img'
+import { propertyPath } from '@/lib/urls'
+import { photoAlt } from '@/lib/altText'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 
 // Cards sit side by side in one row that scrolls left ↔ right.
 // Cards per screen: 4 on wide screens, 3 on laptops, 2 on tablets, 1 (+ a peek of the next) on phones.
 const ROW_CSS = `
+/* no scroll-behavior:smooth here: with scroll-snap it makes Chrome do a tiny scroll on load, which stops Google's
+   LCP (page speed) measurement. The arrows still scroll smoothly (scrollBy behavior:'smooth'). */
 .pg-wrap{position:relative;max-width:1400px;margin:0 auto}
-.pg-row{--gap:1.5rem;--n:4;display:flex;gap:var(--gap);overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-behavior:smooth;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;padding:10px 4px 18px;scrollbar-width:thin;scrollbar-color:#c9bfae transparent}
+.pg-row{--gap:1.5rem;--n:4;display:flex;gap:var(--gap);overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;padding:10px 4px 18px;scrollbar-width:thin;scrollbar-color:#c9bfae transparent}
 .pg-row::-webkit-scrollbar{height:8px}
 .pg-row::-webkit-scrollbar-thumb{background:#c9bfae;border-radius:999px}
 .pg-row::-webkit-scrollbar-track{background:transparent}
@@ -61,7 +66,7 @@ export function capacityOf(guests?: string): number | null {
 
 
 // Shown (whole, on a neutral background) when a property has no photo yet
-export const NO_PHOTO = '/Images/stock/exterior-2.jpg'
+export const NO_PHOTO = '/Images/no-photo.jpg' // Basera logo: shown until the admin adds the property's own photos
 
 const showPlaceholder = (img: HTMLImageElement) => {
   if (img.dataset.fallback) return
@@ -69,6 +74,9 @@ const showPlaceholder = (img: HTMLImageElement) => {
   img.src = NO_PHOTO
   img.style.objectFit = 'contain'
 }
+
+// visually hidden but read by Google and screen readers
+const SR_ONLY: React.CSSProperties = { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0,0,0,0)', whiteSpace: 'nowrap', border: 0 }
 
 export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: string; checkOut: string; guestsMin?: number; guests?: string } | null; ids?: string[] }) {
   const router = useRouter()
@@ -83,7 +91,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
       const clash = nights.filter(n => booked.has(n))
       const cap = capacityOf(p.guests)
       const tooSmall = !!stay?.guestsMin && cap !== null && stay.guestsMin > cap
-      return { tooSmall, cap, id: p.id, title: p.cardTitle || p.title, location: p.cardLocation || p.location, price: p.cardPrice || p.price, bedrooms: p.bedrooms, bathrooms: p.bathrooms, image: p.coverImage || p.images?.[0] || NO_PHOTO, noPhoto: !(p.coverImage || p.images?.[0]), raw: p, unavailable: (nights.length > 0 && clash.length > 0) || tooSmall, clash }
+      return { tooSmall, cap, id: p.id, title: p.cardTitle || p.title, location: p.cardLocation || p.location, price: p.cardPrice || p.price, bedrooms: p.bedrooms, bathrooms: p.bathrooms, image: p.coverImage || p.images?.[0] || NO_PHOTO, imageAlt: photoAlt(p, p.coverImage || p.images?.[0], 1, true), noPhoto: !(p.coverImage || p.images?.[0]), raw: p, unavailable: (nights.length > 0 && clash.length > 0) || tooSmall, clash }
     })
     // when searching, show available farmhouses first
     .sort((a, b) => Number(a.unavailable) - Number(b.unavailable))
@@ -117,7 +125,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
     const q = new URLSearchParams()
     if (stay?.checkIn && stay.checkOut) { q.set('checkIn', stay.checkIn); q.set('checkOut', stay.checkOut) }
     if (stay?.guests) q.set('guests', stay.guests)
-    router.push(`/property/${propertyId}${q.size ? `?${q}` : ''}`)
+    router.push(`${propertyPath({ id: propertyId }, content?.properties ?? [])}${q.size ? `?${q}` : ''}`)
   }
 
   return (
@@ -133,6 +141,10 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
       }}
     >
       <style dangerouslySetInnerHTML={{ __html: ROW_CSS }} />
+      {!ids && (() => { const h = t('gallery.listTitle').trim(); return (
+        <h2 className={h ? undefined : 'sr-only'} style={h ? { textAlign: 'center', fontSize: 'clamp(1.4rem, 3vw, 2rem)', fontWeight: 600, color: '#1f3d2b', margin: '0 0 1.25rem' } : SR_ONLY}>
+          {h || 'Our farmhouses'}
+        </h2>) })()}
       <div className="pg-wrap">
       {/* arrows only when the row is wider than the screen (hidden on touch screens, where swiping is natural) */}
       {canScroll.left && <button type="button" className="pg-arrow pg-left" aria-label={t('gallery.ariaPrevProps')} onClick={() => scrollByPage(-1)}>‹</button>}
@@ -184,8 +196,8 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
               }}
             >
               <img
-                src={img(property.image, 828)}
-                alt={property.title}
+                src={img(property.image, 828)} srcSet={imgSet(property.image, 1080)} sizes="(max-width: 640px) 92vw, (max-width: 1024px) 45vw, 300px"
+                alt={property.imageAlt}
                 loading="lazy"
                 decoding="async"
                 // a photo that fails to load is replaced by the same placeholder
@@ -237,18 +249,24 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
 
             {/* Details */}
             <div style={{ padding: '1.25rem' }}>
+              <div style={{ marginBottom: '0.25rem', lineHeight: '1.4', fontSize: '1.125rem', fontFamily: 'sans-serif' }}>
               <h3 
                 style={{
+                  display: 'inline',
                   fontWeight: '600',
-                  fontSize: '1.125rem',
-                  marginBottom: '0.25rem',
+                  fontSize: 'inherit',
+                  margin: 0,
                   color: '#111827',
-                  lineHeight: '1.4',
-                  fontFamily: 'sans-serif'
+                  lineHeight: 'inherit',
+                  fontFamily: 'inherit'
                 }}
               >
-                {property.title}{(() => { const k = stayTypesOf(content?.stayTypes).get(stayKind(property.raw, content?.stayTypes ?? null)); return k.showTag && (k.icon || k.one) ? <span style={{ display: 'inline-block', marginLeft: '0.45em', padding: '0.12em 0.6em', fontSize: '0.72em', fontWeight: 600, lineHeight: 1.5, color: k.color, background: k.soft, border: `1px solid ${k.color}33`, borderRadius: 999, whiteSpace: 'nowrap', verticalAlign: '0.12em' }}>{k.icon}{k.icon && k.one ? ' ' : ''}{k.one}</span> : null })()}
-              </h3>
+                {/* real link (Google follows it); a click anywhere else on the card still opens the property */}
+                <Link href={propertyPath(property, content?.properties ?? [])} onClick={e => { e.stopPropagation(); e.preventDefault(); handleCheckAvailability(property.id) }} style={{ color: 'inherit', textDecoration: 'none' }}>
+                  {property.title}
+                </Link>
+              </h3>{(() => { const k = stayTypesOf(content?.stayTypes).get(stayKind(property.raw, content?.stayTypes ?? null)); return k.showTag && (k.icon || k.one) ? <span style={{ display: 'inline-block', marginLeft: '0.45em', padding: '0.12em 0.6em', fontSize: '0.72em', fontWeight: 600, lineHeight: 1.5, color: k.color, background: k.soft, border: `1px solid ${k.color}33`, borderRadius: 999, whiteSpace: 'nowrap', verticalAlign: '0.12em' }}>{k.icon}{k.icon && k.one ? ' ' : ''}{k.one}</span> : null })()}
+              </div>
               <p 
                 style={{
                   color: '#6B7280',
@@ -296,7 +314,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
                 </span>
               </div>
 
-              <PlatformBadges property={property.raw} title={property.title} style={{ marginBottom: '0.9rem' }} />
+              <PlatformBadges compact property={property.raw} title={property.title} style={{ marginBottom: '0.9rem' }} />
 
             <button className="pg-cta" 
                 onClick={(e) => {

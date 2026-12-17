@@ -14,7 +14,7 @@ test('login: wrong password is refused, right one opens the panel, refresh keeps
   await page.locator('#adm-user').fill(ADMIN.username)
   await page.locator('input[type="password"]').fill('definitely-wrong-1')
   await page.locator('form button[type="submit"]').click()
-  await page.getByText(/wrong id or password/i).waitFor()
+  await page.getByText(/wrong .*password/i).waitFor()
   assert.equal(await page.getByRole('button', { name: /log ?out/i }).count(), 0)
 
   await uiLogin(page)

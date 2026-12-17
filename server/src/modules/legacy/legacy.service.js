@@ -9,6 +9,7 @@ import { ApiError } from '../../utils/ApiError.js'
 import { duplicateCodeMessage } from '../../utils/propertyCode.js'
 import { snapshotRepository } from './snapshot.model.js'
 import { contentBody } from './legacy.validation.js'
+import { scheduleMediaCleanup } from '../../utils/mediaCleanup.js'
 
 // Everything in a full save happens in one PostgreSQL transaction: all of it is saved, or nothing is.
 const inTransaction = fn => tx(() => fn(undefined))
@@ -26,6 +27,12 @@ async function snapshot() {
   await snapshotRepository.prune(KEEP_BACKUPS)
 }
 
+// Deleted tags (in Recovery) are only for the admin panel
+const stayTypesFor = (raw, isAdmin) => {
+  const { trash, ...st } = stayTypesSchema.parse(raw ?? {})
+  return isAdmin ? { ...st, trash } : st
+}
+
 export const legacyService = {
   async getContent({ isAdmin }) {
     const [settings, live, trash] = await Promise.all([
@@ -35,7 +42,7 @@ export const legacyService = {
     ])
     const s = settings.toJSON()
     return {
-      version: String(s.contentVersion ?? 0), hero: s.hero, trustedBy: s.trustedBy, reviews: s.reviews, contact: s.contact, stayTypes: stayTypesSchema.parse(s.stayTypes ?? {}), texts: s.texts ?? {},
+      version: String(s.contentVersion ?? 0), hero: s.hero, trustedBy: s.trustedBy, reviews: s.reviews, contact: s.contact, stayTypes: stayTypesFor(s.stayTypes, isAdmin), texts: s.texts ?? {},
       properties: live.map(p => p.toJSON()), trash: trash.map(p => p.toJSON()),
       // id a new property must get: one that was never used, even by a permanently deleted property
       ...(isAdmin && { nextPropertyId: String(Math.max(settings.propertySeq ?? 0, ...[...live, ...trash].map(p => propertyRepository.numericId(p.publicId))) + 1) }),
@@ -56,7 +63,7 @@ export const legacyService = {
     }
     // only the sections that were sent are written
     const sections = Object.fromEntries(['hero', 'trustedBy', 'reviews', 'contact', 'stayTypes', 'texts'].filter(k => c[k] !== undefined).map(k => [k, c[k]]))
-    return inTransaction(async session => {
+    const result = await inTransaction(async session => {
       // Optimistic lock: refuse to overwrite changes saved from another tab/device in the meantime
       const current = await settingsRepository.get()
       const cur = current.contentVersion ?? 0
@@ -69,6 +76,8 @@ export const legacyService = {
       await propertyRepository.replaceAll(docs, session, { keepOtherTrash })
       return { version: String(version) }
     })
+    scheduleMediaCleanup() // photos removed by this save are deleted from S3 (unless a backup still uses them)
+    return result
   },
 
   // Backups (admin): list without the heavy content, and restore one

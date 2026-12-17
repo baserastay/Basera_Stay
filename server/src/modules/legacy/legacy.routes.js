@@ -3,7 +3,7 @@ import { asyncHandler as h } from '../../utils/asyncHandler.js'
 import { authenticate, authorize, optionalAuth } from '../../middlewares/auth.js'
 import { validate } from '../../middlewares/validate.js'
 import { loginLimiter } from '../../middlewares/rateLimit.js'
-import { upload, publicUrl } from '../../middlewares/upload.js'
+import { upload, storeUploads } from '../../middlewares/upload.js'
 import { cookieOptions, deviceCookieOptions } from '../../utils/jwt.js'
 import { ApiError } from '../../utils/ApiError.js'
 import { authService } from '../auth/auth.service.js'
@@ -32,10 +32,11 @@ legacyRouter.put('/content', authenticate, authorize('admin'), validate({ body: 
   res.json({ ok: true, version })
 }))
 
-legacyRouter.post('/upload', authenticate, authorize('admin'), upload.array('files', 30), (req, res, next) => {
-  if (!req.files?.length) return next(ApiError.badRequest('No files received'))
-  res.json({ urls: req.files.map(publicUrl) })
-})
+// optional form field "property": the property the photos belong to (stored in its own S3 bucket)
+legacyRouter.post('/upload', authenticate, authorize('admin'), upload.array('files', 30), h(async (req, res) => {
+  if (!req.files?.length) throw ApiError.badRequest('No files received')
+  res.json({ urls: await storeUploads(req) })
+}))
 
 // Admin login used by /admin. "Admin ID" can be the admin's username or email.
 legacyRouter.get('/admin/login', optionalAuth, (req, res) => res.set('Cache-Control', 'no-store').json({ loggedIn: req.user?.role === 'admin', openLogin: openLogin() }))

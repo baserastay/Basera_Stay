@@ -34,7 +34,7 @@ img, video, iframe { max-width: 100%; }
   /* contact page: the full form below is used on phones (no second mini-form in the hero) */
   .contact-hero-form-container { display: none !important; }
   .contact-hero-section { min-height: auto !important; }
-  .contact-hero-container a[href="/Gallery"] { min-height: 38px !important; height: 38px !important; display: inline-flex !important; align-items: center; padding: 0 18px !important; font-size: 0.9rem !important; margin-bottom: 28px !important; }
+  .contact-hero-container a[href="/farmhouses-in-gurgaon"] { min-height: 38px !important; height: 38px !important; display: inline-flex !important; align-items: center; padding: 0 18px !important; font-size: 0.9rem !important; margin-bottom: 28px !important; }
   .contact-hero-container { padding-bottom: 48px !important; }
 
   /* contact "Why Basera" cards: compact 2-column grid */

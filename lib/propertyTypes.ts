@@ -62,7 +62,8 @@ export function stayTypesOf(st?: Partial<StayTypes> | null, raw = false): StayVi
   const extra: StayExtra[] = (Array.isArray(st?.extra) ? st!.extra : [])
     .filter(e => e && typeof e.id === 'string' && isTagId(e.id) && !seen.has(e.id) && seen.add(e.id))
     .map(e => ({ id: e.id, ...norm(e, NEW_TAG_DEFAULTS) }))
-  const view = { farm, hotel, splitSections: st?.splitSections !== false, extra } as StayView
+  const trash = (Array.isArray(st?.trash) ? st!.trash : []).filter(e => e && typeof e.id === 'string' && isTagId(e.id) && !seen.has(e.id) && seen.add(e.id))
+  const view = { farm, hotel, splitSections: st?.splitSections !== false, extra, trash } as StayView
   const list: KindEntry[] = [{ key: 'farm', custom: false, ...farm }, { key: 'hotel', custom: false, ...hotel }, ...extra.map(({ id, ...s }) => ({ key: id, custom: true, ...s }))]
   // not saved with the settings: helpers only
   Object.defineProperties(view, {

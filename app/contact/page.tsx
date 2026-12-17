@@ -757,9 +757,10 @@ export default function ContactPage() {
               textShadow: '0 4px 20px rgba(0, 0, 0, 0.2)'
             }}>
               {t('contact.heroTitle')}
+              {t('contact.h1Sub').trim() && <span style={{ display: 'block', marginTop: '0.5rem', fontSize: 'clamp(0.95rem, 1.8vw, 1.35rem)', fontWeight: 400, letterSpacing: '0.04em', lineHeight: 1.3, opacity: 0.95 }}>{t('contact.h1Sub')}</span>}
             </h1>
             <Link
-              href="/Gallery"
+              href="/farmhouses-in-gurgaon"
               style={{
                 fontSize: 'clamp(0.8125rem, 1.5vw, 0.9375rem)',
                 fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',

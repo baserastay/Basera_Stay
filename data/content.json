@@ -2,7 +2,7 @@
   "hero": {
     "title": "Basera",
     "buttonText": "Explore Farmhouse",
-    "buttonLink": "/Gallery",
+    "buttonLink": "/farmhouses-in-gurgaon",
     "slides": [
       {
         "image": "/Images/Aravali Farm Images/Property-1.png",

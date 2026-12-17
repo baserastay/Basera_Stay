@@ -1,12 +1,13 @@
 import { Router } from 'express'
 import { authenticate, authorize } from '../../middlewares/auth.js'
-import { upload, publicUrl } from '../../middlewares/upload.js'
+import { upload, storeUploads } from '../../middlewares/upload.js'
+import { asyncHandler as h } from '../../utils/asyncHandler.js'
 import { ApiError } from '../../utils/ApiError.js'
 import { ok } from '../../utils/response.js'
 
-// POST /api/v1/admin/uploads  (multipart, field "files") → { urls: [...] }
+// POST /api/v1/admin/uploads  (multipart, field "files", optional field "property" = property id) → { urls: [...] }
 export const uploadRouter = Router()
-uploadRouter.post('/', authenticate, authorize('admin'), upload.array('files', 30), (req, res, next) => {
-  if (!req.files?.length) return next(ApiError.badRequest('No files received'))
-  ok(res, { urls: req.files.map(publicUrl) }, 201)
-})
+uploadRouter.post('/', authenticate, authorize('admin'), upload.array('files', 30), h(async (req, res) => {
+  if (!req.files?.length) throw ApiError.badRequest('No files received')
+  ok(res, { urls: await storeUploads(req) }, 201)
+}))

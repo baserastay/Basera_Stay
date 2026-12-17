@@ -3,10 +3,12 @@ import { useEffect, useState } from 'react'
 import type { PropertyItem, Faq, Listing } from '@/lib/types'
 import type { ReactNode } from 'react'
 import { isMapLink } from '@/lib/mapLink'
+import { ALT_MAX, ALT_HINT, ALT_EXAMPLES } from '@/lib/altText'
 import { propertyCode, codeTakenBy } from '@/lib/contactInfo'
 import { isLink, PLATFORM_PRESETS } from '@/lib/platforms'
 import { DEFAULT_PROPERTY_TYPE, kindOptions } from '@/lib/propertyTypes'
 import type { StayTypes } from '@/lib/types'
+import SortableRows from './SortableRows'
 
 /* ---------- presets (taken from the existing properties) ---------- */
 const AMENITY_PRESETS = [
@@ -41,9 +43,14 @@ const defaultFaqs = (pool: boolean, maxGuests: string): Faq[] => [
 
 const inr = (n: string) => (Number(n) ? Number(n).toLocaleString('en-IN') : '')
 
-async function upload(files: FileList | null): Promise<string[]> {
+// property: id of the property the photos belong to → the server stores them in that property's S3 bucket
+// meta: the property's name/code, so a property that is not saved yet still gets its own named folder
+async function upload(files: FileList | null, property?: string, meta?: { name?: string; code?: string }): Promise<string[]> {
   if (!files?.length) return []
   const fd = new FormData()
+  if (property) fd.append('property', property)
+  if (property && meta?.name) fd.append('propertyName', meta.name)
+  if (property && meta?.code) fd.append('propertyCode', meta.code)
   Array.from(files).forEach(f => fd.append('files', f))
   try {
     const r = await fetch('/api/upload', { method: 'POST', body: fd })
@@ -56,14 +63,14 @@ async function upload(files: FileList | null): Promise<string[]> {
 type Draft = {
   title: string; propertyType: string; location: string; mapQuery: string; mapUrl: string; code: string; cardTitle: string
   price: string; bedrooms: string; bathrooms: string; guestsMin: string; guestsMax: string; pool: boolean
-  images: string[]; description: string; amenities: string[]; houseRules: string[]; faqs: Faq[]; faqsTouched: boolean
+  images: string[]; imageAlts: Record<string, string>; description: string; amenities: string[]; houseRules: string[]; faqs: Faq[]; faqsTouched: boolean
   listings: Listing[]
   publish: boolean
 }
 const EMPTY: Draft = {
   title: '', propertyType: DEFAULT_PROPERTY_TYPE, location: '', mapQuery: '', mapUrl: '', code: '', cardTitle: '',
   price: '', bedrooms: '2', bathrooms: '2', guestsMin: '', guestsMax: '', pool: true,
-  images: [], description: '', amenities: [], houseRules: DEFAULT_RULES, faqs: [], faqsTouched: false,
+  images: [], imageAlts: {}, description: '', amenities: [], houseRules: DEFAULT_RULES, faqs: [], faqsTouched: false,
   listings: [],
   publish: true,
 }
@@ -150,7 +157,7 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
       id: newId,
       title: d.title.trim(), location: d.location.trim(), price: priceText,
       bedrooms: Number(d.bedrooms), bathrooms: Number(d.bathrooms),
-      images: d.images, description: d.description.trim(),
+      images: d.images, imageAlts: Object.fromEntries(Object.entries(d.imageAlts).map(([s, a]) => [s, a.trim()]).filter(([s, a]) => a && d.images.includes(s))), description: d.description.trim(),
       amenities: d.amenities.filter(a => a.trim()),
       faqs: d.faqs.filter(f => f.question.trim() && f.answer.trim()),
       cardTitle: d.cardTitle.trim() || d.title.trim(), cardLocation: d.location.trim(), cardPrice: `${priceText} / night`, coverImage: d.images[0],
@@ -170,7 +177,7 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
     ;[a[i], a[j]] = [a[j], a[i]]; set({ images: a })
   }
   const [drag, setDrag] = useState<number | null>(null)
-  const addFiles = async (files: FileList | null) => { setBusy(true); const u = await upload(files); setBusy(false); if (u.length) { set({ images: [...d.images, ...u] }); setErrors(e => ({ ...e, images: '' })) } }
+  const addFiles = async (files: FileList | null) => { setBusy(true); const u = await upload(files, newId, { name: d.title, code: d.code }); setBusy(false); if (u.length) { set({ images: [...d.images, ...u] }); setErrors(e => ({ ...e, images: '' })) } }
 
   const Err = ({ k }: { k: string }) => errors[k] ? <div className="wz-err">{errors[k]}</div> : null
 
@@ -276,10 +283,11 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
                 <span>or drag & drop images here · JPG, PNG, WebP</span>
               </label>
               <Err k="images" />
-              {d.images.length > 0 && <p className="wz-hint">Drag to reorder. The <b>first photo is the cover</b> on the website.</p>}
+              {d.images.length > 0 && <p className="wz-hint">Drag to reorder. The <b>first photo is the cover</b> on the website. Under each photo, write what it shows (helps you appear in Google search). You can also add or change these later.</p>}
               <div className="wz-photos">
                 {d.images.map((src, i) => (
-                  <div key={src + i} className={'wz-ph' + (drag === i ? ' drag' : '')} draggable
+                  <div key={src + i} className="wz-phw">
+                  <div className={'wz-ph' + (drag === i ? ' drag' : '')} draggable
                     onDragStart={() => setDrag(i)} onDragEnd={() => setDrag(null)}
                     onDragOver={e => e.preventDefault()}
                     onDrop={e => { e.preventDefault(); if (drag !== null && drag !== i) { const a = [...d.images]; const [x] = a.splice(drag, 1); a.splice(i, 0, x); set({ images: a }) } setDrag(null) }}>
@@ -290,6 +298,10 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
                       <button type="button" onClick={() => set({ images: d.images.filter((_, k) => k !== i) })} aria-label="Remove">✕</button>
                       <button type="button" onClick={() => move(i, 1)} disabled={i === d.images.length - 1} aria-label="Move right">›</button>
                     </div>
+                  </div>
+                  <textarea rows={2} maxLength={ALT_MAX} value={d.imageAlts[src] ?? ''} title={ALT_HINT}
+                    placeholder={`What's in this photo? e.g. ${ALT_EXAMPLES[i % ALT_EXAMPLES.length]}`} aria-label={`Description of photo ${i + 1} (alt text)`}
+                    onChange={e => set({ imageAlts: { ...d.imageAlts, [src]: e.target.value.replace(/\s*\n\s*/g, ' ').trimStart() } })} />
                   </div>
                 ))}
               </div>
@@ -321,23 +333,29 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
 
           {step === 3 && (
             <div>
-              <div className="wz-label">House rules</div>
-              {d.houseRules.map((r, i) => (
-                <div key={i} className="wz-row tight" style={{ marginBottom: 8 }}>
+              <div className="wz-label">House rules {d.houseRules.length > 1 && <span className="opt">drag ⠿ to reorder</span>}</div>
+              <SortableRows items={d.houseRules} onChange={v => set({ houseRules: v })} name="house rule">
+              {(r, i, handle) => (
+                <div className="wz-row tight" style={{ marginBottom: 8, alignItems: 'center' }}>
+                  {handle}
                   <input value={r} onChange={e => set({ houseRules: d.houseRules.map((x, k) => k === i ? e.target.value : x) })} />
                   <button type="button" className="wz-btn del" onClick={() => set({ houseRules: d.houseRules.filter((_, k) => k !== i) })} aria-label="Remove rule">✕</button>
                 </div>
-              ))}
+              )}
+              </SortableRows>
               <button type="button" className="wz-btn" onClick={() => set({ houseRules: [...d.houseRules, ''] })}>+ Add rule</button>
 
-              <div className="wz-label" style={{ marginTop: 22 }}>FAQs <span className="opt">pre-filled — edit as needed</span></div>
-              {d.faqs.map((f, i) => (
-                <div key={i} className="wz-faq">
+              <div className="wz-label" style={{ marginTop: 22 }}>FAQs <span className="opt">pre-filled — edit as needed{d.faqs.length > 1 ? ' · drag ⠿ to reorder' : ''}</span></div>
+              <SortableRows items={d.faqs} onChange={v => set({ faqsTouched: true, faqs: v })} name="FAQ">
+              {(f, i, handle) => (
+                <div className="wz-faq">
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>{handle}</div>
                   <input value={f.question} placeholder="Question" onChange={e => set({ faqsTouched: true, faqs: d.faqs.map((x, k) => k === i ? { ...x, question: e.target.value } : x) })} />
                   <textarea rows={2} value={f.answer} placeholder="Answer" onChange={e => set({ faqsTouched: true, faqs: d.faqs.map((x, k) => k === i ? { ...x, answer: e.target.value } : x) })} />
                   <button type="button" className="wz-btn del" onClick={() => set({ faqsTouched: true, faqs: d.faqs.filter((_, k) => k !== i) })}>Remove</button>
                 </div>
-              ))}
+              )}
+              </SortableRows>
               <button type="button" className="wz-btn" onClick={() => set({ faqsTouched: true, faqs: [...d.faqs, { question: '', answer: '' }] })}>+ Add FAQ</button>
             </div>
           )}
@@ -445,6 +463,8 @@ const CSS = `
 .wz-photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .wz-ph{position:relative;border-radius:10px;overflow:hidden;border:1px solid #ece4d6;background:#f3efe7;aspect-ratio:4/3;cursor:grab}
 .wz-ph.drag{opacity:.4}
+.wz-phw{display:flex;flex-direction:column;gap:6px}
+.wz-phw textarea{width:100%;box-sizing:border-box;font:inherit;font-size:12px;padding:6px 8px;border:1px solid #e3d9c6;border-radius:8px;resize:vertical;background:#fff}
 .wz-ph img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .wz-ph .cover{position:absolute;top:6px;left:6px;background:#1f3d2b;color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px}
 .wz-ph .ctl{position:absolute;bottom:6px;left:6px;right:6px;display:flex;justify-content:space-between}
