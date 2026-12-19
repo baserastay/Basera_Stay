@@ -57,7 +57,7 @@ export default function SplitGallery({ stay, view: viewProp, onViewChange }: { s
               <span className="sg-icon" aria-hidden="true">{K.icon}</span>
               <div style={{ minWidth: 0 }}>
                 <h2>{K.label} <small>{t('gallery.sectionCount', { n: groups[k].length })}</small></h2>
-                {K.points && <p>{K.points}</p>}
+                {K.points && <ul className="sg-pts">{K.points.split('·').map(x => x.trim()).filter(Boolean).map(x => <li key={x}><span aria-hidden="true">✓</span>{x}</li>)}</ul>}
               </div>
             </div>
             {groups[k].length
@@ -80,11 +80,15 @@ const CSS = `
 .sg-tabs button.on{background:#1f3d2b;color:#fff}
 .sg-tabs button.on b{background:rgba(255,255,255,.2)}
 .sg-sec{max-width:1400px;margin:8px auto 0}
-.sg-head{display:flex;gap:16px;align-items:center;margin:0 clamp(1rem,4vw,2rem);padding:16px 20px;background:var(--soft);border:1px solid color-mix(in srgb,var(--ac) 22%,transparent);border-radius:16px}
-.sg-icon{flex-shrink:0;width:52px;height:52px;display:grid;place-items:center;font-size:28px;line-height:1;background:#fff;border-radius:14px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 20%,transparent)}
-.sg-head h2{margin:0;display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;font:700 1.6rem/1.2 'Playfair Display',serif;color:#111}
-.sg-head h2 small{font:600 12.5px/1.5 sans-serif;color:var(--ac);background:#fff;border:1px solid color-mix(in srgb,var(--ac) 28%,transparent);border-radius:999px;padding:2px 11px}
-.sg-head p{margin:5px 0 0;color:#4b5563;font-size:14px;line-height:1.45}
+.sg-head{position:relative;overflow:hidden;display:flex;gap:18px;align-items:center;margin:0 clamp(1rem,4vw,2rem);padding:20px 24px 20px 28px;background:linear-gradient(110deg,var(--soft) 0%,#fff 85%);border:1px solid color-mix(in srgb,var(--ac) 20%,transparent);border-radius:18px;box-shadow:0 6px 20px color-mix(in srgb,var(--ac) 10%,transparent)}
+.sg-head::before{content:'';position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--ac)}
+.sg-head::after{content:'';position:absolute;right:-60px;top:-60px;width:200px;height:200px;border-radius:50%;background:var(--ac);opacity:.06}
+.sg-icon{flex-shrink:0;width:60px;height:60px;display:grid;place-items:center;font-size:30px;line-height:1;background:#fff;border-radius:16px;box-shadow:0 4px 12px color-mix(in srgb,var(--ac) 22%,transparent),inset 0 0 0 1px color-mix(in srgb,var(--ac) 22%,transparent)}
+.sg-head h2{margin:0;display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;font:700 1.75rem/1.2 'Playfair Display',serif;color:color-mix(in srgb,var(--ac) 70%,#111)}
+.sg-head h2 small{font:600 12.5px/1.5 'Poppins',sans-serif;color:#fff;background:var(--ac);border-radius:999px;padding:3px 12px;letter-spacing:.01em}
+.sg-pts{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.sg-pts li{display:inline-flex;align-items:center;gap:6px;font:500 13px/1.3 'Poppins',sans-serif;color:#374151;background:#fff;border:1px solid color-mix(in srgb,var(--ac) 18%,transparent);border-radius:999px;padding:5px 12px}
+.sg-pts li span{display:grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--soft);color:var(--ac);font-size:10px;font-weight:700}
 @media (max-width:640px){
   .sg-tabs-wrap{padding:10px 12px}
   .sg-tabs{min-width:100%;padding:3px;gap:2px}
@@ -94,11 +98,12 @@ const CSS = `
   .sg-tx{display:none}
   .sg-tl{min-width:0;overflow:hidden;text-overflow:ellipsis}
   .sg-tabs button b{margin-left:2px;padding:0 6px;font-size:11px;flex-shrink:0}
-  .sg-head{margin:0 12px;padding:12px 14px;gap:12px;border-radius:14px}
+  .sg-head{margin:0 12px;padding:14px 14px 14px 20px;gap:12px;border-radius:14px}
   .sg-icon{width:42px;height:42px;font-size:22px;border-radius:11px}
   .sg-head h2{font-size:1.2rem;gap:4px 8px}
   .sg-head h2 small{font-size:11.5px;padding:1px 9px}
-  .sg-head p{font-size:12.5px;line-height:1.45;margin-top:3px}
+  .sg-pts{gap:6px;margin-top:8px}
+  .sg-pts li{font-size:11.5px;padding:4px 9px}
 }
 @media (max-width:380px){
   .sg-tabs-wrap{padding:10px 8px}

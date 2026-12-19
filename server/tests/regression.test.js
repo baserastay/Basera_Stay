@@ -695,41 +695,39 @@ test('Property map link: saved and returned, non-https refused, kept by a full s
   assert.equal(pub.properties.find(x => x.id === p.id).mapUrl, 'https://maps.app.goo.gl/abc123')
 })
 
-test('Property codes: own code saved (upper-cased), duplicates refused everywhere', async () => {
+test('Property codes: FM / HL / AB by type, next free number, own code saved (upper-cased), duplicates refused everywhere', async () => {
   const a = await adminAgent()
-  const x = (await a.post('/api/v1/admin/properties').send({ title: 'Code X', code: 'res-01' })).body.data
-  assert.equal(x.code, 'RES-01')
-  let r = await a.post('/api/v1/admin/properties').send({ title: 'Code Y', code: 'RES-01' })
-  assert.equal(r.status, 400); assert.match(r.body.error ?? r.body.message ?? JSON.stringify(r.body), /RES-01/)
-  // own code equal to another property's automatic code
-  const y = (await a.post('/api/v1/admin/properties').send({ title: 'Code Z' })).body.data
-  const s = (await getContent(a)).contact.codePrefix || 'BAS'
-  const autoY = `${s}${String(y.id).padStart(3, '0')}`
-  r = await a.patch(`/api/v1/admin/properties/${x.id}`).send({ code: autoY }); assert.equal(r.status, 400)
-  assert.equal((await a.post('/api/v1/admin/properties').send({ title: 'bad', code: 'no spaces!' })).status, 400)
-  // full save with a clash refused, nothing changed
-  r = await save(a, c => { c.properties.find(p => p.id === y.id).code = 'RES-01' }); assert.equal(r.status, 400)
-  assert.equal((await getContent(a)).properties.find(p => p.id === y.id).code ?? '', '')
-  // a code in Recovery still counts
+  const all = async () => { const c = await getContent(a); return [...c.properties, ...(c.trash ?? [])] }
+  const next = async L => L + String(Math.max(0, ...(await all()).map(p => p.code ?? '').filter(c => c.startsWith(L)).map(c => Number(c.slice(2)) || 0)) + 1).padStart(3, '0')
+  // no code → next free number of its type
+  let want = await next('FM')
+  const x = (await a.post('/api/v1/admin/properties').send({ title: 'Code Farm' })).body.data
+  assert.equal(x.code, want)
+  want = await next('HL')
+  const h = (await a.post('/api/v1/admin/properties').send({ title: 'Code Hotel', propertyType: 'tag:hotel' })).body.data
+  assert.equal(h.code, want)
+  want = await next('AB')
+  const b = (await a.post('/api/v1/admin/properties').send({ title: 'Code Airbnb', propertyType: 'Hotel' })).body.data
+  assert.equal(b.code, want)
+  // own code: saved upper-case; wrong form or wrong letters refused
+  const free = await next('FM'), own = 'fm' + String(Number(free.slice(2)) + 10).padStart(3, '0')
+  let r = await a.patch(`/api/v1/admin/properties/${x.id}`).send({ code: own }); assert.equal(r.status, 200); assert.equal(r.body.data.code, own.toUpperCase())
+  assert.equal((await a.patch(`/api/v1/admin/properties/${x.id}`).send({ code: 'RES-01' })).status, 400)
+  assert.equal((await a.patch(`/api/v1/admin/properties/${x.id}`).send({ code: 'HL900' })).status, 400, 'a farm cannot have an HL code')
+  // duplicates refused: create, update, full save, and a code in Recovery still counts
+  r = await a.post('/api/v1/admin/properties').send({ title: 'Dup', code: own.toUpperCase() })
+  assert.equal(r.status, 400); assert.match(r.body.error ?? r.body.message ?? JSON.stringify(r.body), new RegExp(own.toUpperCase()))
+  r = await save(a, c => { c.properties.find(p => p.id === h.id).propertyType = 'Farmhouse'; c.properties.find(p => p.id === h.id).code = own.toUpperCase() }); assert.equal(r.status, 400)
+  r = await save(a, c => { c.properties.find(p => p.id === h.id).code = 'XX1' }); assert.equal(r.status, 400)
   await a.delete(`/api/v1/admin/properties/${x.id}`)
-  assert.equal((await a.post('/api/v1/admin/properties').send({ title: 'Code W', code: 'RES-01' })).status, 400)
-  // new code letters that would clash are refused: give a property the code PQ00<id of y> then switch prefix to PQ
-  r = await a.patch(`/api/v1/admin/properties/${y.id}`).send({ code: 'ZZ-1' }); assert.equal(r.status, 200)
-  const w = (await a.post('/api/v1/admin/properties').send({ title: 'Code V', code: `PQ${String(y.id).padStart(3, '0')}` })).body.data
-  assert.ok(w.id)
-  const z = (await a.post('/api/v1/admin/properties').send({ title: 'Code U' })).body.data
-  await a.patch(`/api/v1/admin/properties/${w.id}`).send({ code: `PQ${String(z.id).padStart(3, '0')}` })
-  assert.equal((await a.patch('/api/v1/settings').send({ contact: { codePrefix: 'PQ' } })).status, 400)
+  assert.equal((await a.post('/api/v1/admin/properties').send({ title: 'Code W', code: own.toUpperCase() })).status, 400)
+  // a change of type with the code left out of the patch: the server gives the next free code of the new type
+  want = await next('FM')
+  r = await a.patch(`/api/v1/admin/properties/${b.id}`).send({ propertyType: 'Farmhouse' }); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.data.code, want)
 })
 
-test('QA: code letters are stored upper-case, so "xy" cannot hide a clash with "XY001"; map link must be https', async () => {
+test('QA: map link must be https', async () => {
   const a = await adminAgent()
-  const p = (await a.post('/api/v1/admin/properties').send({ title: 'Case A' })).body.data
-  const r = await a.patch('/api/v1/settings').send({ contact: { codePrefix: 'qa' } })
-  assert.equal(r.status, 200); assert.equal(r.body.data.contact.codePrefix, 'QA')
-  const clash = await a.post('/api/v1/admin/properties').send({ title: 'Case B', code: `qa${String(p.id).padStart(3, '0')}` })
-  assert.equal(clash.status, 400, 'own code equal to another property\'s automatic code (any case) is refused')
-  await a.patch('/api/v1/settings').send({ contact: { codePrefix: '' } })
   assert.equal((await a.post('/api/v1/admin/properties').send({ title: 'Map', mapUrl: 'http://maps.google.com/?q=x' })).status, 400)
   assert.equal((await a.post('/api/v1/admin/properties').send({ title: 'Map', mapUrl: 'https://maps.google.com/?q=x' })).status, 201)
 })

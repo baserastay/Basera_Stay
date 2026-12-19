@@ -35,7 +35,7 @@ export async function GET() {
     const kind = kinds.get(stayKind(p, c?.stayTypes ?? null))
     const facts = [
       kind?.one, clean(p.location), p.bedrooms ? `${p.bedrooms} bedrooms` : '', p.bathrooms ? `${p.bathrooms} bathrooms` : '',
-      clean(p.guests) ? `guests: ${clean(p.guests)}` : '', p.showPool ? clean(p.poolLabel) || 'swimming pool' : '', clean(p.price || p.cardPrice),
+      clean(p.guests) ? `guests: ${clean(p.guests)}` : '', p.showPool ? clean(p.poolLabel) || 'swimming pool' : '', clean(p.price || p.cardPrice), (p.roomTypes ?? []).length ? `rooms: ${(p.roomTypes ?? []).map(r => `${clean(r.name)} ₹${r.price}`).join(', ')}` : '',
     ].filter(Boolean).join(' · ')
     lines.push(`- [${clean(p.title || p.cardTitle)}](${SITE_URL}${propertyPath(p, c?.properties ?? [])}): ${facts}`)
     if (p.amenities?.length) lines.push(`  Amenities: ${p.amenities.map(clean).filter(Boolean).join(', ')}`)

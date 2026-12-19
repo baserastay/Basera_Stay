@@ -3,14 +3,14 @@
 
 // Every column with its default (used when a full save or a create leaves a field out)
 export const PROPERTY_DEFAULTS = {
-  title: '', location: '', price: '', bedrooms: 0, bathrooms: 0, images: [], imageAlts: {}, description: '', amenities: [], faqs: [],
+  title: '', location: '', price: '', bedrooms: 0, bathrooms: 0, beds: 0, images: [], imageAlts: {}, description: '', amenities: [], faqs: [],
   cardTitle: '', cardLocation: '', cardPrice: '', coverImage: '',
-  propertyType: 'Farmhouse', guests: '', showPool: false, poolLabel: 'Swimming Pool', houseRules: [], mapQuery: '', mapUrl: '', code: '', slug: '',
+  propertyType: 'Farmhouse', guests: '', showPool: false, poolLabel: 'Swimming Pool', houseRules: [], roomTypes: [], mapQuery: '', mapUrl: '', code: '', slug: '',
   airbnbUrl: '', mmtUrl: '', bookingUrl: '', listings: null,
   bookedDates: [], hidden: false, order: 0, deletedAt: null,
 }
 export const PROPERTY_COLUMNS = Object.keys(PROPERTY_DEFAULTS)
-export const JSON_COLUMNS = new Set(['images', 'imageAlts', 'amenities', 'faqs', 'houseRules', 'listings', 'bookedDates'])
+export const JSON_COLUMNS = new Set(['images', 'imageAlts', 'amenities', 'faqs', 'houseRules', 'roomTypes', 'listings', 'bookedDates'])
 const TRIMMED = ['title', 'location', 'price']
 
 // Only known columns; FAQ / listing entries keep only their own fields (like the old schema did)
@@ -26,6 +26,7 @@ export function cleanProperty(data) {
       .map(([src, alt]) => [src, alt.trim()]))
   }
   if (Array.isArray(out.faqs)) out.faqs = out.faqs.map(f => ({ question: f?.question, answer: f?.answer }))
+  if (Array.isArray(out.roomTypes)) out.roomTypes = out.roomTypes.map(r => ({ name: r?.name ?? '', price: Number(r?.price) || 0, count: Number(r?.count) || 0, guests: Number(r?.guests) || 0, features: r?.features ?? '', images: Array.isArray(r?.images) ? r.images : [], amenities: Array.isArray(r?.amenities) ? r.amenities : [], bookedDates: Array.isArray(r?.bookedDates) ? [...new Set(r.bookedDates)].sort() : [] }))
   if (Array.isArray(out.listings)) out.listings = out.listings.map(l => ({ platform: l?.platform ?? 'custom', name: l?.name ?? '', url: l?.url ?? '', logo: l?.logo ?? '', hidden: !!l?.hidden }))
   return out
 }

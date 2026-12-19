@@ -60,6 +60,7 @@ export const galleryTexts: TextGroup = {
     { key: 'gallery.wordGuests', label: 'Word "guests" (2+)', default: 'guests' },
     { key: 'gallery.wordBedrooms', label: 'Card: word "bedrooms"', default: 'bedrooms' },
     { key: 'gallery.wordBathrooms', label: 'Card: word "bathrooms"', default: 'bathrooms' },
+    { key: 'gallery.wordBeds', label: 'Card: word "beds"', default: 'beds' },
     { key: 'gallery.ctaCheck', label: 'Card button: check availability', default: 'Check Availability' },
     { key: 'gallery.ctaUnavailable', label: 'Card button: not available', default: 'Not Available · See other dates' },
     { key: 'gallery.ctaTooSmall', label: 'Card button: too small for group', default: '📞 Call us for a better deal' },

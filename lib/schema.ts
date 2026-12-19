@@ -42,7 +42,7 @@ export function propertySchema(p: PropertyItem, all: PropertyItem[]) {
     parentOrganization: { '@id': `${SITE_URL}/#organization` },
     address: clean(p.location) ? { '@type': 'PostalAddress', addressLocality: clean(p.location), addressCountry: 'IN' } : undefined,
     hasMap: p.mapUrl || undefined,
-    priceRange: clean(p.price || p.cardPrice) || undefined,
+    priceRange: (() => { const pr = (p.roomTypes ?? []).map(r => r.price).filter(n => n > 0); return pr.length ? `₹${Math.min(...pr).toLocaleString('en-IN')} – ₹${Math.max(...pr).toLocaleString('en-IN')}` : undefined })() || clean(p.price || p.cardPrice) || undefined,
     numberOfRooms: p.bedrooms || undefined,
     maximumAttendeeCapacity: guests || undefined,
     amenityFeature: (p.amenities ?? []).filter(a => clean(a)).map(a => ({ '@type': 'LocationFeatureSpecification', name: clean(a), value: true })),

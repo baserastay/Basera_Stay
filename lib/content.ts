@@ -19,7 +19,7 @@ function normProperty(p: any): PropertyItem {
   return {
     ...p,
     id: str(p.id), title: str(p.title), location: str(p.location), price: str(p.price),
-    bedrooms: num(p.bedrooms), bathrooms: num(p.bathrooms),
+    bedrooms: num(p.bedrooms), bathrooms: num(p.bathrooms), beds: num(p.beds),
     images: strArr(p.images).filter(Boolean), imageAlts: altsOf(p.imageAlts, [...strArr(p.images), str(p.coverImage)]), description: str(p.description), amenities: strArr(p.amenities),
     faqs: Array.isArray(p.faqs) ? p.faqs.map((q: any) => ({ question: str(q?.question), answer: str(q?.answer) })) : [],
     cardTitle: str(p.cardTitle), cardLocation: str(p.cardLocation), cardPrice: str(p.cardPrice), coverImage: str(p.coverImage),

@@ -3,6 +3,7 @@ import { Children, useEffect, useId, useRef, useState } from 'react'
 import type { SiteContent, PropertyItem, Review, Reel, Slide, ContactSettings } from '@/lib/types'
 import AvailabilityCalendar from '@/app/components/AvailabilityCalendar'
 import AddPropertyWizard from './AddPropertyWizard'
+import CodeInput, { digitsOf, padDigits } from './CodeInput'
 import { ALT_MAX, ALT_HINT, ALT_EXAMPLES } from '@/lib/altText'
 import DuplicateDialog, { duplicateOf } from './DuplicateDialog'
 import SortableRows from './SortableRows'
@@ -15,14 +16,15 @@ import { isMapLink } from '@/lib/mapLink'
 import { GROUPS as TEXT_GROUPS } from '@/lib/texts/groups'
 import { SITE_DEFAULTS, TEXT_DEFAULTS, CONTACT_PAGE_DEFAULTS, propertyCode, codeOfProperty, codeTakenBy } from '@/lib/contactInfo'
 import { PLATFORM_PRESETS, PlatformLogo, isLink, listingsOf } from '@/lib/platforms'
-import type { Listing } from '@/lib/types'
-import { autoSlug, propertyPath, slugTakenBy, SLUG_RE } from '@/lib/urls'
+import type { Listing, RoomType } from "@/lib/types"
+import { autoSlug, propertyPath, slugTakenBy, SLUG_RE, baseFor, isHotelStay } from '@/lib/urls'
+import { nextCode, codeProblem, codeLetters } from '@/lib/propertyCodes'
 
 const G = '#1f3d2b' // forest green
 const S = {
   input: { width: '100%', padding: '10px 12px', border: '1px solid #e4dccf', borderRadius: 10, fontSize: 14, boxSizing: 'border-box' as const, fontFamily: 'inherit', background: '#fffdf9' },
-  label: { display: 'block', fontSize: 12, fontWeight: 600, color: '#6b5e4b', margin: '14px 0 6px', textTransform: 'uppercase' as const, letterSpacing: '0.06em' },
-  card: { background: 'white', border: '1px solid #ece4d6', borderRadius: 16, padding: 22, marginBottom: 16, boxShadow: '0 1px 3px rgba(60,45,20,0.06)' },
+  label: { display: 'block', fontSize: 12, fontWeight: 600, color: '#6b5e4b', margin: '20px 0 8px', textTransform: 'uppercase' as const, letterSpacing: '0.06em' },
+  card: { background: 'white', border: '1px solid #ece4d6', borderRadius: 16, padding: 28, marginBottom: 24, boxShadow: '0 1px 3px rgba(60,45,20,0.06)' },
   btn: { padding: '8px 14px', borderRadius: 999, border: '1px solid #e4dccf', background: 'white', cursor: 'pointer', fontSize: 13, color: '#2b2b2b' },
   primary: { padding: '9px 20px', borderRadius: 999, border: 'none', background: G, color: 'white', cursor: 'pointer', fontSize: 14, fontWeight: 600 },
   danger: { padding: '6px 12px', borderRadius: 999, border: '1px solid #f3d1cc', background: '#fdf3f1', color: '#a3352a', cursor: 'pointer', fontSize: 12 },
@@ -59,6 +61,49 @@ const ACTION_CSS = `
 .ab:disabled{opacity:.45;cursor:default}
 .ab-primary{background:#1f3d2b;border-color:#1f3d2b;color:#fff;font-weight:600}
 .ab-primary:hover:not(:disabled){background:#2a5139;border-color:#2a5139}
+.ed-ch{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin:0 0 16px}
+/* highlights on the edit page */
+.ed-sq h3,.ed-sq .ed-ch h3{position:relative;padding-left:14px;color:#1f3d2b;font-size:19px}
+.ed-sq h3::before{content:'';position:absolute;left:0;top:3px;bottom:3px;width:4px;background:#c9a24a}
+.ed-sq .ed-ch span{background:#f7f1e4;color:#7a5c1e;padding:2px 8px;font-weight:600;font-size:12px}
+.ed-sq .ed-head h1{border-bottom:3px solid #c9a24a;padding-bottom:6px;display:inline-block}
+.ed-sq>div>div[style*="background: white"],.ed-sq>div[style*="background: white"]{border-top:3px solid #1f3d2b !important}
+.adm-all div[style*="background: white"][style*="padding: 28px"]{border-top:3px solid #1f3d2b !important;border-radius:18px !important}
+.adm-all>div>h1,.adm-all>div>div>div>h1,.adm-all>div>div>h1{display:inline-block;border-bottom:3px solid #c9a24a;padding-bottom:6px;border-radius:0 !important;color:#1f3d2b}
+.ed-sq label,.ed-sq [style*="text-transform: uppercase"]{color:#3f3526 !important}
+.ed-sq input:not([type=checkbox]):not([type=radio]):not([type=color]):focus,.ed-sq textarea:focus,.ed-sq select:focus{border-color:#1f3d2b !important;background:#fff !important;box-shadow:0 0 0 3px rgba(201,162,74,.28) !important;outline:none}
+.ed-sq input:not([type=checkbox]):not([type=radio]):hover,.ed-sq textarea:hover,.ed-sq select:hover{border-color:#c9b48a}
+.ed-sq code{font-weight:700}
+/* breathing room on the edit page */
+.ed-sq h3{margin-bottom:16px}
+.ed-sq .ed-head{margin-bottom:24px}
+.ed-sq label{line-height:1.5}
+.ed-sq label>input,.ed-sq label>select,.ed-sq label>textarea{margin-top:6px}
+.ed-sq p{line-height:1.6}
+.ed-sq [role=group]+[role=group]{margin-top:20px}
+.ed-ch h3{margin:0}
+.ed-ch span{font-size:12.5px;color:#8a7d6a}
+/* edit page: square corners everywhere (round dots / colour pickers excepted) */
+.ed-sq *:not(.adm-dot):not(input[type=checkbox]):not(input[type=radio]){border-radius:10px !important}
+.ed-sq *::before,.ed-sq *::after{border-radius:0 !important}
+.ed-sq>div>div[style*="background: white"],.ed-sq>div[style*="background: white"],.ed-sq .ed-float{border-radius:18px !important}
+.ed-sq span,.ed-sq code,.ed-sq td,.ed-sq th{border-radius:6px !important}
+.ed-sq .ed-head,.ed-sq .ed-head h1,.ed-sq .ed-title{border-radius:0 !important}
+/* Properties & Availability: everything square */
+.sq0:not(#_) *:not(.adm-dot):not(input[type=checkbox]):not(input[type=radio]),.sq0:not(#_) *::before,.sq0:not(#_) *::after,.sq0:not(#_) .adm-card{border-radius:0 !important}
+.sq0:not(#_)>div>div[style*="background: white"][style*="padding"]{border-radius:18px !important}
+/* property list: same look */
+.pl-sq:not(#_) .adm-card{border-radius:18px !important;border-top:3px solid #1f3d2b !important}
+.pl-sq .adm-card:hover{box-shadow:0 10px 26px rgba(60,45,20,.14) !important;border-color:#c9b48a !important}
+.pl-sq:not(#_) .adm-card img{border-radius:0 !important}
+.pl-sq h1,.pl-sq h2{color:#1f3d2b}
+.pl-sq:not(#_) h1{display:inline-block;border-bottom:3px solid #c9a24a;padding-bottom:6px;border-radius:0 !important}
+.pl-sq .pc-title{color:#1f3d2b !important}
+.pl-sq .pc-title{padding-left:0 !important;font-size:17px !important}
+.pl-sq .pc-title::before{display:none}
+.pl-sq:not(#_) .adm-card .pc-img,.pl-sq:not(#_) .adm-card .pc-img>div{border-radius:0 !important}
+.pl-sq .adm-row{gap:24px !important}
+.ed-sq input:not([type=checkbox]):not([type=radio]):not([type=color]):focus-visible,.ed-sq textarea:focus-visible,.ed-sq select:focus-visible{outline:2px solid #1f3d2b;outline-offset:-1px}
 .ab-bar{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin-top:10px;padding:4px;border:1px solid #efe8dc;border-radius:11px;background:#faf7f2}
 .ab-grp{display:flex;align-items:center;gap:2px;min-width:0}
 .ab-grp-main{flex:1 1 100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
@@ -250,7 +295,7 @@ function Field({ label, value, onChange, area, inputProps }: { label: string; va
       <label style={S.label} htmlFor={id}>{label}</label>
       {area
         ? <textarea id={id} style={{ ...S.input, minHeight: 110 }} value={value} onChange={e => onChange(e.target.value)} />
-        : <input id={id} {...inputProps} style={S.input} value={value} onChange={e => onChange(e.target.value)} />}
+        : <input id={id} {...inputProps} style={{ ...S.input, ...inputProps?.style }} value={value} onChange={e => onChange(e.target.value)} />}
     </div>
   )
 }
@@ -266,9 +311,29 @@ function TextBox({ label, value, onChange, placeholder, max }: { label: string; 
   )
 }
 
-// Admin → Website Texts: every fixed text on the website, grouped by page, with search
-function TextsEditor({ value, onChange }: { value: Record<string, string>; onChange: (v: Record<string, string>) => void }) {
+// Admin → Website Texts: every fixed text on the website, grouped by page and by part of the page,
+// each one showing exactly what guests see now, whether it was changed, and where it appears
+const TEXT_WHERE: Record<string, { where: string; url?: string; icon: string }> = {
+  site: { icon: '🧭', where: 'Top menu, phone menu and footer — shown on every page of the website', url: '/' },
+  gallery: { icon: '🏡', where: 'The list pages (Farmhouses / Hotels / Airbnb) and the property cards', url: '/farmhouses-in-gurgaon' },
+  property: { icon: '🛏️', where: 'Every property page: price box, rooms, calendar, enquiry form, FAQs', url: 'PROPERTY' },
+  contact: { icon: '✉️', where: 'The Contact Us page', url: '/contact' },
+  reviews: { icon: '⭐', where: 'The guest reviews and videos sections on the home page', url: '/' },
+  guests: { icon: '👥', where: 'The “number of guests” dropdown inside every form', url: 'PROPERTY' },
+  explore: { icon: '🔗', where: 'The “Explore more” links at the bottom of pages', url: 'PROPERTY' },
+  seo: { icon: '🔎', where: 'Not visible on the page — used by Google search results and WhatsApp / Facebook link previews' },
+}
+const isHiddenText = (label: string) => /screen reader/i.test(label)
+// "Footer: Home link" → part "Footer", name "Home link"
+const splitLabel = (label: string) => {
+  const m = label.match(/^([^:]{2,40}):\s+(.+)$/)
+  const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1)
+  return m ? { part: m[1], name: cap(m[2]) } : { part: '', name: label }
+}
+
+function TextsEditor({ value, onChange, propertyUrl }: { value: Record<string, string>; onChange: (v: Record<string, string>) => void; propertyUrl?: string }) {
   const [q, setQ] = useState('')
+  const [onlyChanged, setOnlyChanged] = useState(false)
   const [open, setOpen] = useState<string | null>(TEXT_GROUPS[0]?.id ?? null)
   const set = (key: string, v: string) => {
     const next = { ...value }
@@ -276,33 +341,106 @@ function TextsEditor({ value, onChange }: { value: Record<string, string>; onCha
     onChange(next)
   }
   const needle = q.trim().toLowerCase()
-  const groups = TEXT_GROUPS.map(g => ({ ...g, items: needle ? g.items.filter(i => (i.label + ' ' + i.default + ' ' + (value[i.key] ?? '')).toLowerCase().includes(needle)) : g.items })).filter(g => g.items.length)
+  const isChanged = (k: string) => !!value[k]?.trim()
+  const totalChanged = Object.keys(value).filter(isChanged).length
+  const groups = TEXT_GROUPS.map(g => ({ ...g, items: g.items.filter(i =>
+    (!onlyChanged || isChanged(i.key)) && (!needle || (i.label + ' ' + i.default + ' ' + (value[i.key] ?? '')).toLowerCase().includes(needle))) }))
+    .filter(g => g.items.length)
+  const urlOf = (u?: string) => u === 'PROPERTY' ? propertyUrl : u
+
+  const row = (i: (typeof TEXT_GROUPS)[number]['items'][number]) => {
+    const changed = isChanged(i.key)
+    const shown = changed ? value[i.key] : i.default
+    const { name } = splitLabel(i.label)
+    const long = i.long || i.default.length > 90
+    return (
+      <div key={i.key} className={'tx-row' + (changed ? ' on' : '')}>
+        <div className="tx-top">
+          <b>{name}</b>
+          <span className={'tx-badge' + (changed ? ' on' : '')}>{changed ? '✎ Changed by you' : 'Original text'}</span>
+          {changed && <button type="button" className="tx-reset" onClick={() => set(i.key, '')} title="Go back to the original text">↺ Back to original</button>}
+        </div>
+        <div className="tx-now"><span>Guests see:</span> “{shown}”</div>
+        {long
+          ? <textarea style={{ ...S.input, minHeight: 90 }} aria-label={i.label} value={value[i.key] ?? ''} placeholder={'Type new text… (empty = original)'} maxLength={5000} onChange={e => set(i.key, e.target.value)} />
+          : <input style={S.input} aria-label={i.label} value={value[i.key] ?? ''} placeholder={'Type new text… (empty = original)'} maxLength={5000} onChange={e => set(i.key, e.target.value)} />}
+        {changed && <div className="tx-orig">Original: “{i.default}”</div>}
+        {i.hint && <div className="tx-hint">ℹ️ {i.hint}</div>}
+      </div>
+    )
+  }
+
   return (
     <div>
+      <style dangerouslySetInnerHTML={{ __html: `
+.tx-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:20px}
+.tx-bar input[type=search]{flex:1;min-width:220px}
+.tx-chip{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#3f3526;background:#fff;border:1px solid #e4dccf;padding:9px 14px;cursor:pointer}
+.tx-chip.on{background:#1f3d2b;color:#fff;border-color:#1f3d2b}
+.tx-where{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#f7f3ec;padding:10px 14px;margin:14px 0 18px;font-size:13px;color:#5b4f3e}
+.tx-where a{margin-left:auto;font-weight:700;color:#1f3d2b;white-space:nowrap}
+.tx-part{display:flex;align-items:center;gap:10px;margin:22px 0 12px;font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#7a5c1e}
+.tx-part::after{content:'';flex:1;height:1px;background:#e9dfcc}
+.tx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
+.tx-row{border:1px solid #ece4d6;background:#fffdf9;padding:14px;display:flex;flex-direction:column;gap:8px}
+.tx-row.on{border-color:#c9a24a;background:#fffaf0;box-shadow:inset 4px 0 0 #c9a24a}
+.tx-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tx-top b{font-size:14px;color:#1f3d2b}
+.tx-badge{font-size:11px;font-weight:700;padding:2px 8px;background:#eee8dd;color:#7a6d5a}
+.tx-badge.on{background:#c9a24a;color:#fff}
+.tx-reset{all:unset;cursor:pointer;margin-left:auto;font-size:12px;font-weight:600;color:#a3352a}
+.tx-reset:hover{text-decoration:underline}
+.tx-now{font-size:13px;color:#2b2b2b;line-height:1.5;word-break:break-word}
+.tx-now span{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#1f5f35;margin-right:4px}
+.tx-orig,.tx-hint{font-size:12px;color:#8a7a62;line-height:1.5}
+.tx-adv{margin-top:18px}
+.tx-adv summary{cursor:pointer;font-size:13px;font-weight:600;color:#6b5e4b}
+` }} />
       <h1 style={{ margin: 0, fontSize: 26, color: G }}>Website Texts</h1>
-      <p style={{ margin: '4px 0 16px', color: '#6b5e4b', fontSize: 14 }}>Change any text on the website. Leave a box empty to keep the text shown in grey. Click <b>Save changes</b> when done.</p>
-      <input style={{ ...S.input, marginBottom: 16 }} placeholder="Search texts… (e.g. pool, booking, footer)" value={q} onChange={e => setQ(e.target.value)} aria-label="Search website texts" />
-      {groups.length === 0 && <div style={{ ...S.card, textAlign: 'center', color: '#6b5e4b' }}>No text matches “{q}”.</div>}
+      <p style={{ margin: '8px 0 18px', color: '#6b5e4b', fontSize: 14, lineHeight: 1.6 }}>
+        Every fixed word on the website. Open a section, find the text by its name — <b>“Guests see”</b> shows exactly what is on the website now.
+        Type in the box to change it, or clear the box to go back to the original. Click <b>Save changes</b> when done.
+      </p>
+      <div className="tx-bar">
+        <input type="search" style={S.input} placeholder="Search any word you see on the website… (e.g. Enquire, footer, pool)" value={q} onChange={e => setQ(e.target.value)} aria-label="Search website texts" />
+        <button type="button" className={'tx-chip' + (onlyChanged ? ' on' : '')} onClick={() => setOnlyChanged(v => !v)} aria-pressed={onlyChanged}>✎ Only my changes ({totalChanged})</button>
+      </div>
+      {groups.length === 0 && <div style={{ ...S.card, textAlign: 'center', color: '#6b5e4b' }}>{onlyChanged && !needle ? 'You have not changed any text yet.' : <>No text matches “{q}”.</>}</div>}
       {groups.map(g => {
-        const isOpen = !!needle || open === g.id
-        const changed = g.items.filter(i => value[i.key]?.trim()).length
+        const isOpen = !!needle || onlyChanged || open === g.id
+        const changed = g.items.filter(i => isChanged(i.key)).length
+        const w = TEXT_WHERE[g.id]
+        const url = urlOf(w?.url)
+        const visible = g.items.filter(i => !isHiddenText(i.label)), hidden = g.items.filter(i => isHiddenText(i.label))
+        // keep the file order, but group items by the part of the page ("Footer", "Phone menu"…)
+        const parts: { part: string; items: typeof visible }[] = []
+        for (const i of visible) { const part = splitLabel(i.label).part || 'Main texts'; const last = parts.find(x => x.part === part); if (last) last.items.push(i); else parts.push({ part, items: [i] }) }
         return (
           <div key={g.id} style={S.card}>
-            <button onClick={() => setOpen(isOpen && !needle ? null : g.id)} aria-expanded={isOpen}
-              style={{ all: 'unset', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', width: '100%', fontWeight: 700, fontSize: 16 }}>
-              <span>{g.title} <span style={{ fontWeight: 400, fontSize: 13, color: '#6b5e4b' }}>({g.items.length} texts{changed ? `, ${changed} changed` : ''})</span></span>
-              <span>{isOpen ? '▾' : '▸'}</span>
+            <button onClick={() => setOpen(isOpen && !needle && !onlyChanged ? null : g.id)} aria-expanded={isOpen}
+              style={{ all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10, width: '100%' }}>
+              <span style={{ fontSize: 22 }} aria-hidden="true">{w?.icon ?? '📝'}</span>
+              <span style={{ flex: 1 }}>
+                <span style={{ display: 'block', fontWeight: 700, fontSize: 17, color: G }}>{g.title}</span>
+                <span style={{ fontSize: 13, color: '#6b5e4b' }}>{g.items.length} text{g.items.length === 1 ? '' : 's'}{changed ? <> · <b style={{ color: '#a16207' }}>{changed} changed</b></> : ''}</span>
+              </span>
+              <span style={{ fontSize: 13, fontWeight: 600, color: G }}>{isOpen ? 'Close ▴' : 'Open ▾'}</span>
             </button>
-            {isOpen && <div style={{ marginTop: 12 }}>
-              {g.items.map(i => (
-                <div key={i.key} style={{ marginBottom: 6 }}>
-                  {i.long || i.default.length > 90
-                    ? <TextBox label={i.label} value={value[i.key] ?? ''} placeholder={i.default} max={5000} onChange={v => set(i.key, v)} />
-                    : <Field label={i.label} value={value[i.key] ?? ''} onChange={v => set(i.key, v)} inputProps={{ placeholder: i.default, maxLength: 5000 }} />}
-                  {i.hint && <div style={{ fontSize: 12, color: '#8a7a62', marginTop: -4 }}>{i.hint}</div>}
+            {isOpen && <>
+              {w && <div className="tx-where"><span>📍 <b>Where:</b> {w.where}</span>{url && <a href={url} target="_blank" rel="noreferrer">See it on the website ↗</a>}</div>}
+              {parts.map(pt => (
+                <div key={pt.part}>
+                  {(parts.length > 1 || pt.part !== 'Main texts') && <div className="tx-part">{pt.part}</div>}
+                  <div className="tx-grid">{pt.items.map(row)}</div>
                 </div>
               ))}
-            </div>}
+              {hidden.length > 0 && (
+                <details className="tx-adv" open={!!needle || onlyChanged}>
+                  <summary>Hidden texts read aloud to blind visitors ({hidden.length}) — usually no need to change</summary>
+                  <div className="tx-grid" style={{ marginTop: 12 }}>{hidden.map(row)}</div>
+                </details>
+              )}
+            </>}
           </div>
         )
       })}
@@ -369,14 +507,14 @@ function AltField({ value, onChange, disabled, note, label = 'Photo description 
   )
 }
 
-function ImageList({ label, images, onChange, property, meta, alts, onAltsChange }: { label: string; images: string[]; onChange: (v: string[]) => void; property?: string; meta?: { name?: string; code?: string }; alts?: Record<string, string>; onAltsChange?: (v: Record<string, string>) => void }) {
+function ImageList({ label, images, onChange, property, meta, alts, onAltsChange, head }: { head?: boolean; label: string; images: string[]; onChange: (v: string[]) => void; property?: string; meta?: { name?: string; code?: string }; alts?: Record<string, string>; onAltsChange?: (v: Record<string, string>) => void }) {
   const setAlt = (src: string, text: string) => { const next = { ...(alts ?? {}) }; if (text) next[src] = text; else delete next[src]; onAltsChange?.(next) }
   const missing = onAltsChange ? images.filter(s => !alts?.[s]?.trim()).length : 0
   const move = (i: number, d: number) => { const a = [...images]; const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; onChange(a) }
   const dnd = useDragSortProps(images, onChange)
   return (
     <div>
-      <div style={S.label}>{label} ({images.length}) — drag photos to reorder, first photo shows first</div>
+      {head ? <CardHead title={`${label} (${images.length})`} hint="Drag to reorder · the first photo shows first" /> : <div style={S.label}>{label} ({images.length}) — drag photos to reorder, first photo shows first</div>}
       {onAltsChange && images.length > 0 && (
         <p style={{ fontSize: 13, color: '#555', margin: '0 0 10px' }} title={ALT_HINT}>
           ✍️ Under each photo, write what it shows (alt text, for Google search). {missing ? <b style={{ color: '#b45309' }}>{missing} photo{missing > 1 ? 's' : ''} without a description.</b> : <b style={{ color: G }}>All photos described ✓</b>}
@@ -409,13 +547,102 @@ function ImageList({ label, images, onChange, property, meta, alts, onAltsChange
   )
 }
 
-function StringList({ label, items, onChange }: { label: string; items: string[]; onChange: (v: string[]) => void }) {
+/** A change to the room categories updates everything that depends on them, so the website never shows old info:
+ *  starting price + card price (cheapest room), guests (most per room), 1 bedroom / 1 washroom,
+ *  and the property's photos / amenities (a room's photo or amenity is added; one no room has any more is removed). */
+const uniqStr = (a: string[]) => a.filter((x, i) => x && a.indexOf(x) === i)
+function syncRooms(p: PropertyItem, v: RoomType[]): PropertyItem {
+  const old = p.roomTypes ?? []
+  const was = (k: 'images' | 'amenities') => uniqStr(old.flatMap(r => r[k] ?? []))
+  const now = (k: 'images' | 'amenities') => uniqStr(v.flatMap(r => r[k] ?? []))
+  const merge = (cur: string[], k: 'images' | 'amenities') => {
+    const gone = was(k).filter(x => !now(k).includes(x))
+    return uniqStr([...cur.filter(x => !gone.includes(x)), ...now(k)])
+  }
+  const images = merge(p.images, 'images')
+  const q: PropertyItem = { ...p, roomTypes: v, images, amenities: merge(p.amenities, 'amenities') }
+  if (p.coverImage && !images.includes(p.coverImage) && was('images').includes(p.coverImage)) q.coverImage = images[0] ?? ''
+  if (!p.coverImage && images[0]) q.coverImage = images[0]
+  if (q.imageAlts) q.imageAlts = Object.fromEntries(Object.entries(q.imageAlts).filter(([src]) => images.includes(src) || src === q.coverImage))
+  const prices = v.map(r => r.price).filter(n => n > 0)
+  if (prices.length) {
+    q.price = `Starting From ₹${Math.min(...prices).toLocaleString('en-IN')}`
+    q.cardPrice = `${q.price} / night`
+  }
+  if (v.length) {
+    const g = Math.max(2, ...v.map(r => r.guests || 2))
+    q.guests = `${g} Guests`; q.bedrooms = 1; q.bathrooms = 1; q.showPool = false
+  }
+  return q
+}
+
+/** Hotel room categories (Standard, Deluxe, …): price per night, number of rooms, guests, short features line */
+// only: index of the room picked in the Availability tabs → just that room is shown (to edit); undefined/-1 = whole hotel: all rooms + add
+function RoomTypesEditor({ items, onChange, property, meta, only = -1, onShowAll }: { items: RoomType[]; onChange: (v: RoomType[]) => void; property?: string; meta?: { name?: string; code?: string }; only?: number; onShowAll?: () => void }) {
+  const [open, setOpen] = useState<number | null>(null)
+  const single = only >= 0 && only < items.length
+  const up = (i: number, p: Partial<RoomType>) => onChange(items.map((x, k) => (k === i ? { ...x, ...p } : x)))
+  const num = (v: string, max: number) => Math.min(max, Number(v.replace(/\D/g, '')) || 0)
+  const total = items.reduce((n, r) => n + (r.count || 0), 0)
+  const row = (r: RoomType, i: number, handle: React.ReactNode) => (
+          <div style={{ border: '1px solid #eee', borderRadius: 10, padding: 16, marginBottom: 14 }}>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12 }}>
+              {handle}
+              <input style={{ ...S.input, fontWeight: 600 }} aria-label={`Room category ${i + 1} name`} placeholder="e.g. Deluxe" maxLength={60} value={r.name} onChange={e => up(i, { name: e.target.value })} />
+              {!single && <button style={S.danger} aria-label={`Remove room category ${i + 1}`} onClick={() => onChange(items.filter((_, k) => k !== i))}>✕</button>}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12, marginBottom: 12 }}>
+              <label style={{ fontSize: 12 }}>Price / night (₹)<input style={S.input} inputMode="numeric" value={r.price || ''} onChange={e => up(i, { price: num(e.target.value, 10000000) })} /></label>
+              <label style={{ fontSize: 12 }}>Number of rooms<input style={S.input} inputMode="numeric" value={r.count || ''} onChange={e => up(i, { count: num(e.target.value, 1000) })} /></label>
+              <label style={{ fontSize: 12 }}>Guests per room<input style={S.input} inputMode="numeric" value={r.guests || ''} placeholder="2" onChange={e => up(i, { guests: num(e.target.value, 50) })} /></label>
+            </div>
+            <input style={S.input} aria-label={`Room category ${i + 1} features`} placeholder="Optional: King bed · City view · Bathtub" maxLength={300} value={r.features ?? ''} onChange={e => up(i, { features: e.target.value })} />
+            <button style={{ ...S.btn, marginTop: 8 }} onClick={() => setOpen(open === i ? null : i)} disabled={single}>
+              {open === i || single ? '▾' : '▸'} Photos ({(r.images ?? []).length}) & amenities ({(r.amenities ?? []).length}) of {r.name.trim() || 'this room'}
+            </button>
+            {(open === i || single) && (
+              <div style={{ marginTop: 10, display: 'grid', gap: 12 }}>
+                <ImageList label={`${r.name.trim() || 'Room'} photos (first = this room's cover)`} images={r.images ?? []} property={property} meta={meta} onChange={v => up(i, { images: v })} />
+                <StringList label={`${r.name.trim() || 'Room'} amenities`} items={r.amenities ?? []} onChange={v => up(i, { amenities: v })} />
+              </div>
+            )}
+          </div>
+)
+  return (
+    <div role="group" aria-label="Room categories">
+      <CardHead title="Room categories" hint={[items.length ? `${total} room${total === 1 ? '' : 's'} in total` : '', items.length > 1 && !single ? 'drag ⠿ to reorder' : ''].filter(Boolean).join(' · ') || undefined} />
+      <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 8px' }}>Shown on the property page as price cards, in the enquiry form and in the room calendars. Leave empty for farmhouses.</p>
+      {single
+        ? <>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: '#eef5f0', borderRadius: 10, padding: '10px 14px', marginBottom: 14, fontSize: 13, color: G }}>
+            Editing only <b>{items[only].name || `Room ${only + 1}`}</b> (picked in Availability above).
+            {onShowAll && <button type="button" onClick={onShowAll} style={{ all: 'unset', cursor: 'pointer', textDecoration: 'underline', fontWeight: 600 }}>🏨 Show all rooms / add a room</button>}
+          </div>
+          {row(items[only], only, null)}
+        </>
+        : <SortableRows items={items} onChange={onChange} name="Room category">{(r, i, handle) => row(r, i, handle)}</SortableRows>}
+      {!single && <button style={S.btn} onClick={() => { let n = 'New Room', k = 2; while (items.some(r => r.name.trim().toLowerCase() === n.toLowerCase())) n = `New Room ${k++}`; onChange([...items, { name: n, price: 0, count: 1, guests: 2, features: '', images: [], amenities: [], bookedDates: [] }]); setOpen(items.length) }}>+ Add room category</button>}
+      {(() => {
+        const names = items.map(r => r.name.trim().toLowerCase())
+        const msg = names.some(n => !n) ? 'Every room category needs a name.' : names.some((n, i) => names.indexOf(n) !== i) ? 'Two room categories have the same name — give each a different name.' : items.some(r => !(r.price > 0)) ? 'Enter a price for every room category.' : ''
+        return msg ? <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '8px 0 0' }}>⚠ {msg}</p> : <p style={{ color: '#6b5e4b', fontSize: 12, margin: '8px 0 0' }}>Price, card price, guests, photos and amenities of the property update automatically from these rooms.</p>
+      })()}
+    </div>
+  )
+}
+
+// card heading used on the edit page: big title + a small grey hint on the same line
+function CardHead({ title, hint }: { title: React.ReactNode; hint?: React.ReactNode }) {
+  return <div className="ed-ch"><h3>{title}</h3>{hint && <span>{hint}</span>}</div>
+}
+
+function StringList({ label, items, onChange, head }: { label: string; items: string[]; onChange: (v: string[]) => void; head?: boolean }) {
   return (
     <div role="group" aria-label={label}>
-      <div style={S.label}>{label}{items.length > 1 ? ' — drag ⠿ to reorder' : ''}</div>
+      {head ? <CardHead title={label} hint={items.length > 1 ? 'Drag ⠿ to reorder' : undefined} /> : <div style={S.label}>{label}{items.length > 1 ? ' — drag ⠿ to reorder' : ''}</div>}
       <SortableRows items={items} onChange={onChange} name={label}>
         {(it, i, handle) => (
-          <div style={{ display: 'flex', gap: 6, marginBottom: 6, alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 10, marginBottom: 10, alignItems: 'center' }}>
             {handle}
             <input style={S.input} aria-label={`${label} ${i + 1}`} value={it} onChange={e => onChange(items.map((x, k) => k === i ? e.target.value : x))} />
             <button style={S.danger} aria-label={`Remove ${label} ${i + 1}`} onClick={() => onChange(items.filter((_, k) => k !== i))}>✕</button>
@@ -585,7 +812,15 @@ function ListingsEditor({ p, onChange, onCopyAll }: { p: PropertyItem; onChange:
 
 function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: { p: PropertyItem; set: (p: PropertyItem) => void; onCopyAll?: (v: Listing[]) => void; stayTypes?: StayTypes; codePrefix?: string; allProps?: PropertyItem[] }) {
   const f = <K extends keyof PropertyItem>(k: K, v: PropertyItem[K]) => set({ ...p, [k]: v })
-  const toggle = (k: string) => f('bookedDates', p.bookedDates.includes(k) ? p.bookedDates.filter(d => d !== k) : [...p.bookedDates, k].sort())
+  // hotels: each room category has its own calendar (cal = its index); -1 = whole property (blocks every room)
+  const rooms = p.roomTypes ?? []
+  const [cal, setCal] = useState(-1)
+  const calIdx = cal < rooms.length ? cal : -1
+  const dates = calIdx < 0 ? p.bookedDates : rooms[calIdx].bookedDates ?? []
+  const setDates = (v: string[]) => (calIdx < 0 ? f('bookedDates', v) : f('roomTypes', rooms.map((r, k) => (k === calIdx ? { ...r, bookedDates: v } : r))))
+  const isHotelProp = isHotelStay(p) // the Room categories box is for hotels (or a property that already has rooms)
+  const calName = calIdx < 0 ? (rooms.length ? 'the whole hotel (all rooms)' : 'this property') : `${rooms[calIdx].name || 'this room'}`
+  const toggle = (k: string) => setDates(dates.includes(k) ? dates.filter(d => d !== k) : [...dates, k].sort())
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const uid = useId()
@@ -598,23 +833,48 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
   }
   const blockRange = (block: boolean) => {
     const days = range(); if (!days.length) return alert('Pick a valid From and To date')
-    const set = new Set(p.bookedDates); days.forEach(d => block ? set.add(d) : set.delete(d))
-    f('bookedDates', Array.from(set).sort()); setFrom(''); setTo('')
+    const set = new Set(dates); days.forEach(d => block ? set.add(d) : set.delete(d))
+    setDates(Array.from(set).sort()); setFrom(''); setTo('')
   }
   return (
     <div>
       <div style={S.card}>
-        <h3 style={{ marginTop: 0 }}>Availability</h3>
+        <h3 style={{ marginTop: 0, marginBottom: rooms.length ? 14 : undefined }}>Availability</h3>
+        {rooms.length > 0 && (
+          <div style={{ marginBottom: 12 }}>
+            <div style={{ ...S.label, marginTop: 0 }}>Show calendar &amp; details for</div>
+            <div role="tablist" aria-label="Calendar for" style={{ display: 'flex', gap: 4, flexWrap: 'wrap', background: '#f3ede3', padding: 4, borderRadius: 12, width: 'fit-content', maxWidth: '100%' }}>
+              {[{ i: -1, name: '🏨 Whole hotel', n: p.bookedDates.length }, ...rooms.map((r, i) => ({ i, name: r.name || `Room ${i + 1}`, n: (r.bookedDates ?? []).length }))].map(o => {
+                const on = calIdx === o.i
+                return (
+                  <button key={o.i} role="tab" aria-selected={on} onClick={() => setCal(o.i)}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', borderRadius: 9, padding: '8px 14px', cursor: 'pointer', fontFamily: 'inherit', fontSize: 14, fontWeight: 600,
+                      background: on ? G : 'transparent', color: on ? '#fff' : '#3b3328', boxShadow: on ? '0 1px 3px rgba(0,0,0,.15)' : 'none' }}>
+                    {o.name}
+                    <span style={{ fontSize: 11, fontWeight: 600, borderRadius: 999, padding: '1px 7px', background: on ? 'rgba(255,255,255,.18)' : o.n ? '#fde2e2' : '#e7e0d4', color: on ? '#fff' : o.n ? '#b91c1c' : '#8a7d6a' }}>
+                      {o.n ? `${o.n} ${o.n === 1 ? 'Day' : 'Days'} Blocked` : 'All days free'}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+        {rooms.length > 0 && <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 10px' }}>Editing the calendar of <b>{calName}</b>.{calIdx < 0 ? ' Dates blocked here are booked for every room.' : ' Guests see these dates as booked when they pick this room.'}</p>}
         <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap', background: '#f7f3ec', padding: 14, borderRadius: 12, marginBottom: 16 }}>
           <div><label style={{ ...S.label, marginTop: 0 }} htmlFor={uid + 'from'}>From</label><input id={uid + 'from'} type="date" style={S.input} value={from} onChange={e => setFrom(e.target.value)} /></div>
           <div><label style={{ ...S.label, marginTop: 0 }} htmlFor={uid + 'to'}>To</label><input id={uid + 'to'} type="date" style={S.input} value={to} min={from} onChange={e => setTo(e.target.value)} /></div>
           <button style={{ ...S.danger, padding: '10px 16px', fontSize: 14 }} onClick={() => blockRange(true)}>🚫 Block these dates</button>
           <button style={{ ...S.btn, padding: '10px 16px', borderColor: '#9db89f', color: '#1f5f35' }} onClick={() => blockRange(false)}>✅ Make available</button>
-          {p.bookedDates.length > 0 && <button style={{ ...S.btn, padding: '10px 16px' }} onClick={() => confirm('Clear ALL booked dates for this property?') && f('bookedDates', [])}>Clear all</button>}
+          {dates.length > 0 && <button style={{ ...S.btn, padding: '10px 16px' }} onClick={() => confirm(`Clear ALL booked dates for ${calName}?`) && setDates([])}>Clear all</button>}
         </div>
         <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 8px' }}>Or click a single date below to switch it between Booked / Available.</p>
-        <AvailabilityCalendar bookedDates={p.bookedDates} onToggle={toggle} months={3} />
+        <AvailabilityCalendar bookedDates={dates} onToggle={toggle} months={3} />
       </div>
+      {/* room categories: right under the calendar; a room tab shows only that room */}
+      {(isHotelProp || rooms.length > 0) && <div style={{ ...S.card, ...(calIdx >= 0 ? { borderColor: G } : {}) }}><RoomTypesEditor items={p.roomTypes ?? []} property={p.id} meta={{ name: p.title, code: p.code }} only={calIdx} onShowAll={() => setCal(-1)} onChange={v => set(syncRooms(p, v))} /></div>}
+      {/* everything about the whole property: shown on the Whole hotel tab only */}
+      {calIdx < 0 && <>
       <div style={S.card}>
         <h3 style={{ marginTop: 0 }}>Home page card</h3>
         <Field label="Card title (shown on Gallery & Home page)" value={p.cardTitle} onChange={v => f('cardTitle', v)} />
@@ -628,20 +888,22 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
       <div style={S.card}>
         <h3 style={{ marginTop: 0 }}>Property page</h3>
         {(() => {
-          const auto = propertyCode(p.id, codePrefix?.trim() || undefined)
-          const mine = codeOfProperty(p, codePrefix)
-          const taken = codeTakenBy(mine, p, allProps ?? [], codePrefix)
+          // FM / HL / AB + number; "automatic" = the next free number of this property's type
+          // suggestion: the next number after the highest one in use for this type (HL001, HL002 used → HL003)
+          const auto = nextCode({ ...p, id: '' }, allProps ?? [p])
+          const L = codeLetters(p)
+          const digits = digitsOf(p.code, L)
+          const full = L + padDigits(digits)
           return (
             <div style={{ marginBottom: 8 }}>
-              <Field label="Property code (shown on the property page)" value={p.code ?? ''} onChange={v => f('code', v.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20))} inputProps={{ placeholder: `${auto} (automatic)`, maxLength: 20 }} />
-              {taken
-                ? <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '-4px 0 0' }}>⚠ {mine} is already used by “{taken}”. Choose a different code — this can't be saved.</p>
-                : <p style={{ fontSize: 13, color: '#6b5e4b', margin: '-4px 0 0' }}>Shown as <b>{mine}</b>{p.code?.trim() ? <> · <button type="button" onClick={() => f('code', '')} style={{ all: 'unset', color: G, cursor: 'pointer', textDecoration: 'underline' }}>use automatic ({auto})</button></> : ' · leave empty for the automatic code'}</p>}
+              <CodeInput label="Property code (shown on the property page)" letters={L} digits={digits} suggested={auto}
+                takenBy={digits ? codeTakenBy(full, p, allProps ?? [], codePrefix) || undefined : undefined}
+                onDigits={d => f('code', d ? L + d : '')} />
             </div>
           )
         })()}
         {(() => {
-          // Web address of the property page: https://baserastay.in/farmhouse/<slug>
+          // Web address of the property page: https://baserastay.in/farmhouse/<slug> (hotels: /hotel/<slug>)
           const all = allProps ?? [p]
           const autoS = autoSlug(p)
           // same list the live site uses (hidden properties are not on it), so the address shown is the real one
@@ -651,10 +913,23 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
           const taken = own ? slugTakenBy(own, p.id, all) : undefined
           return (
             <div style={{ marginBottom: 8 }}>
-              <Field label="Web address (URL) of this property page" value={p.slug ?? ''} onChange={v => f('slug', v.toLowerCase().replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-{2,}/g, '-').slice(0, 80))} inputProps={{ placeholder: `${autoS} (automatic)`, maxLength: 80 }} />
+              <label style={S.label} htmlFor={`${p.id}-slug`}>Web address (URL) of this property page</label>
+              <div style={{ display: 'flex', alignItems: 'stretch', border: `1px solid ${bad || taken ? '#fca5a5' : '#e4dccf'}`, borderRadius: 10, background: '#fffdf9', overflow: 'hidden' }}>
+                <span style={{ display: 'flex', alignItems: 'center', padding: '0 10px', background: '#f3ede3', color: '#8a7d6a', fontSize: 13, whiteSpace: 'nowrap', borderRight: '1px solid #e4dccf' }}>baserastay.in{baseFor(p)}/</span>
+                <input id={`${p.id}-slug`} style={{ ...S.input, border: 'none', borderRadius: 0, minWidth: 0, flex: 1 }} value={p.slug ?? ''} placeholder={`${autoS} (automatic)`} maxLength={80} aria-invalid={!!(bad || taken)}
+                  onChange={e => f('slug', e.target.value.toLowerCase().replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-{2,}/g, '-').slice(0, 80))} />
+              </div>
               {bad || taken
-                ? <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '-4px 0 0' }}>⚠ {taken ? <>“{own}” is already used by “{taken.title || taken.cardTitle}”. Choose a different one — this can&apos;t be saved.</> : 'Use small letters, numbers and - only, and do not start or end with -.'}</p>
-                : <p style={{ fontSize: 13, color: '#6b5e4b', margin: '-4px 0 0' }}>Page address: <b>baserastay.in{live}</b>{own ? <> · <button type="button" onClick={() => f('slug', '')} style={{ all: 'unset', color: G, cursor: 'pointer', textDecoration: 'underline' }}>use automatic ({autoS})</button></> : ' · made from the name + town'}. Short words with the place work best, e.g. aravali-farm-gurgaon. Set it once and keep it: if you change it later, the old address stops working and Google has to learn the new one.</p>}
+                ? <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '8px 0 0' }}>⚠ {taken ? <>“{own}” is already used by “{taken.title || taken.cardTitle}”. Choose a different one — this can&apos;t be saved.</> : 'Use small letters, numbers and - only, and do not start or end with -.'}</p>
+                : <>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 8, fontSize: 13 }}>
+                    <span style={{ color: '#6b5e4b' }}>Live address:</span>
+                    <code style={{ background: '#eef5f0', color: G, borderRadius: 6, padding: '3px 8px', fontSize: 12.5, wordBreak: 'break-all' }}>baserastay.in{live}</code>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: own ? G : '#8a7d6a', background: own ? '#e8f3ec' : '#f3ede3', borderRadius: 999, padding: '2px 8px' }}>{own ? 'Custom' : 'Automatic · name + town'}</span>
+                    {own && <button type="button" onClick={() => f('slug', '')} style={{ all: 'unset', color: G, cursor: 'pointer', textDecoration: 'underline', fontSize: 12.5 }}>use automatic ({autoS})</button>}
+                  </div>
+                  <p style={{ fontSize: 12, color: '#8a7d6a', margin: '6px 0 0', lineHeight: 1.5 }}>Tip: short words with the place work best, e.g. <i>aravali-farm-gurgaon</i>. Set it once and keep it — changing it later breaks the old link and Google has to learn the new one.</p>
+                </>}
             </div>
           )
         })()}
@@ -665,6 +940,7 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
         <div style={{ display: 'flex', gap: 12 }}>
           <div style={{ flex: 1 }}><Field label="Bedrooms" value={p.bedrooms} onChange={v => f('bedrooms', wholeNumber(v))} inputProps={{ inputMode: 'numeric' }} /></div>
           <div style={{ flex: 1 }}><Field label="Bathrooms" value={p.bathrooms} onChange={v => f('bathrooms', wholeNumber(v))} inputProps={{ inputMode: 'numeric' }} /></div>
+          {!isHotelProp && <div style={{ flex: 1 }}><Field label="Beds (0 = not shown)" value={p.beds ?? 0} onChange={v => f('beds', wholeNumber(v, 200))} inputProps={{ inputMode: 'numeric' }} /></div>}
         </div>
         <Field label="Description" area value={p.description} onChange={v => f('description', v)} />
       </div>
@@ -677,7 +953,7 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
           {kindOptions(stayTypes).map(t => <option key={t.value} value={t.value}>{t.icon} {t.label}</option>)}
         </select>
         <Field label="Guests" value={p.guests ?? ''} onChange={v => f('guests', v)} />
-        <p style={{ fontSize: 13, margin: '-6px 0 0', color: maxGuestsOf(p.guests) ? '#6b5e4b' : '#b91c1c' }}>
+        <p style={{ fontSize: 13, margin: '8px 0 0', color: maxGuestsOf(p.guests) ? '#6b5e4b' : '#b91c1c' }}>
           {maxGuestsOf(p.guests)
             ? `👥 Max ${maxGuestsOf(p.guests)} guests: the website will not take enquiries for more people`
             : '⚠ Enter the maximum guests, e.g. “Up to 15 Guests” or “10-15 Guests” (required)'}
@@ -691,19 +967,19 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
         <h3 style={{ marginTop: 0 }}>Location map</h3>
         <Field label="Address / place for Google Map (if empty, the Location above is used)" value={p.mapQuery ?? ''} onChange={v => f('mapQuery', v)} />
         <Field label="Google Maps link (optional, paste from Google Maps → Share → Copy link)" value={p.mapUrl ?? ''} onChange={v => f('mapUrl', v.trim())} inputProps={{ placeholder: 'https://maps.app.goo.gl/…', maxLength: 1000 }} />
-        {!!p.mapUrl?.trim() && !isMapLink(p.mapUrl) && <p style={{ color: '#b91c1c', fontSize: 13, margin: '-4px 0 8px' }}>Link must start with https://</p>}
+        {!!p.mapUrl?.trim() && !isMapLink(p.mapUrl) && <p style={{ color: '#b91c1c', fontSize: 13, margin: '8px 0 8px' }}>Link must start with https://</p>}
         {isMapLink(p.mapUrl) && <a href={p.mapUrl!.trim()} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13, color: G }}>Test link ↗</a>}
         {p.mapQuery && <iframe title="map" src={`https://www.google.com/maps?q=${encodeURIComponent(p.mapQuery)}&output=embed`} style={{ width: '100%', height: 220, border: 0, borderRadius: 10, marginTop: 10 }} />}
       </div>
       <div style={S.card}><ListingsEditor p={p} onChange={v => f('listings', v)} onCopyAll={onCopyAll} /></div>
-      <div style={S.card}><StringList label="House rules" items={p.houseRules ?? []} onChange={v => f('houseRules', v)} /></div>
-      <div style={S.card}><ImageList label="Photos" images={p.images} property={p.id} meta={{ name: p.title, code: p.code }} onChange={v => set({ ...p, images: v, imageAlts: Object.fromEntries(Object.entries(p.imageAlts ?? {}).filter(([src]) => v.includes(src) || src === p.coverImage)) })} alts={p.imageAlts ?? {}} onAltsChange={v => f('imageAlts', v)} /></div>
-      <div style={S.card}><StringList label="Amenities" items={p.amenities} onChange={v => f('amenities', v)} /></div>
+      <div style={S.card}><StringList head label="House rules" items={p.houseRules ?? []} onChange={v => f('houseRules', v)} /></div>
+      <div style={S.card}><ImageList head label="Photos" images={p.images} property={p.id} meta={{ name: p.title, code: p.code }} onChange={v => set({ ...p, images: v, imageAlts: Object.fromEntries(Object.entries(p.imageAlts ?? {}).filter(([src]) => v.includes(src) || src === p.coverImage)) })} alts={p.imageAlts ?? {}} onAltsChange={v => f('imageAlts', v)} /></div>
+      <div style={S.card}><StringList head label="Amenities" items={p.amenities} onChange={v => f('amenities', v)} /></div>
       <div style={S.card}>
-        <div style={S.label}>FAQs{p.faqs.length > 1 ? ' — drag ⠿ to reorder' : ''}</div>
+        <CardHead title="FAQs" hint={p.faqs.length > 1 ? 'Drag ⠿ to reorder' : undefined} />
         <SortableRows items={p.faqs} onChange={v => f('faqs', v)} name="FAQ">
         {(q, i, handle) => (
-          <div style={{ borderBottom: '1px solid #eee', paddingBottom: 10, marginBottom: 10 }}>
+          <div style={{ borderBottom: '1px solid #eee', paddingBottom: 20, marginBottom: 20 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>{handle}<b style={{ fontSize: 13, color: '#6b5e4b' }}>FAQ {i + 1}</b></div>
             <Field label={`Question ${i + 1}`} value={q.question} onChange={v => f('faqs', p.faqs.map((x, k) => k === i ? { ...x, question: v } : x))} />
             <Field label="Answer" area value={q.answer} onChange={v => f('faqs', p.faqs.map((x, k) => k === i ? { ...x, answer: v } : x))} />
@@ -713,6 +989,7 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
         </SortableRows>
         <button style={S.btn} onClick={() => f('faqs', [...p.faqs, { question: '', answer: '' }])}>+ Add FAQ</button>
       </div>
+      </>}
     </div>
   )
 }
@@ -745,7 +1022,7 @@ const sameContent = (a: SiteContent, b: SiteContent) => a === b || JSON.stringif
 const FIELD_LABELS: Record<string, string> = {
   title: 'Title', location: 'Location', price: 'Price', bedrooms: 'Bedrooms', bathrooms: 'Bathrooms', images: 'Photos', description: 'Description',
   amenities: 'Amenities', faqs: 'FAQs', cardTitle: 'Card title', cardLocation: 'Card location', cardPrice: 'Card price', coverImage: 'Cover image',
-  propertyType: 'Property type', guests: 'Guests', poolLabel: 'Pool tag text', houseRules: 'House rules', mapQuery: 'Map address', mapUrl: 'Google Maps link',
+  propertyType: 'Property type', guests: 'Guests', poolLabel: 'Pool tag text', houseRules: 'House rules', roomTypes: 'Room categories', mapQuery: 'Map address', mapUrl: 'Google Maps link',
   listings: 'Also listed on', airbnbUrl: 'Airbnb link', mmtUrl: 'MakeMyTrip link', bookingUrl: 'Booking.com link', bookedDates: 'Booked dates', id: 'ID',
 }
 const SECTION_LABELS: Record<string, string> = { hero: 'Hero / Slideshow', reviews: 'What Our Guests Say', trustedBy: 'Trusted By (Videos)', contact: 'Send Us a Message', stayTypes: 'Farmhouse / Airbnb tags' }
@@ -963,6 +1240,8 @@ export default function AdminPage() {
       const all = [...x.properties, ...(x.trash ?? [])]
       const clashes = all.filter(p => codeTakenBy(codeOfProperty(p, x.contact.codePrefix), p, all, x.contact.codePrefix))
       // stay on the property being edited if it is one of them
+      const wrong = x.properties.find(p => p.id === sel && codeProblem(p)) ?? x.properties.find(p => edited(p) && codeProblem(p))
+      if (wrong) { setTab('properties'); setSel(wrong.id); return `Not saved — property code of “${(wrong.title || wrong.cardTitle).trim()}”: ${codeProblem(wrong)}.` }
       const clash = clashes.find(p => p.id === sel) ?? clashes[0]
       if (clash) {
         const code = codeOfProperty(clash, x.contact.codePrefix)
@@ -1143,7 +1422,11 @@ export default function AdminPage() {
   const nextId = () => { const id = Math.max(Number((c as Loaded).nextPropertyId) || 0, idHigh.current + 1); idHigh.current = id; return String(id) }
 
   const prop = c.properties.find(p => p.id === sel)
-  const setProp = (np: PropertyItem) => update(c => ({ ...c, properties: c.properties.map(p => p.id === np.id ? np : p) }))
+  // a change of type (Farm ↔ Hotel ↔ Airbnb) gives the property the next free code of its new type (FM / HL / AB)
+  const setProp = (np: PropertyItem) => update(c => ({ ...c, properties: c.properties.map(p => {
+    if (p.id !== np.id) return p
+    return codeLetters(p) !== codeLetters(np) ? { ...np, code: nextCode(np, [...c.properties, ...(c.trash ?? [])]) } : np
+  }) }))
   const addProp = () => {
     const id = nextId()
     update(c => ({ ...c, properties: [...c.properties, newProperty(id)] })); setSel(id)
@@ -1156,7 +1439,8 @@ export default function AdminPage() {
     update(c => {
       const list = [...c.properties]
       const at = list.findIndex(p => p.id === fromId)
-      list.splice(at < 0 ? list.length : at + 1, 0, duplicateOf(src, id, title)) // right after the original
+      const copy = duplicateOf(src, id, title)
+      list.splice(at < 0 ? list.length : at + 1, 0, { ...copy, code: nextCode(copy, [...c.properties, ...(c.trash ?? [])]) }) // right after the original; next free code of its type
       return { ...c, properties: list }
     })
     setDupFrom(null); setTab('properties'); setSel(id)
@@ -1366,9 +1650,9 @@ export default function AdminPage() {
           }}
         />
       )}
-      <main style={{ maxWidth: 1200, margin: '0 auto', padding: '24px 20px 60px' }}>
+      <main className="ed-sq adm-all" style={{ maxWidth: 1200, margin: '0 auto', padding: '24px 20px 60px' }}>
         {tab === 'properties' && !prop && (
-          <div>
+          <div className="ed-sq pl-sq">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 20 }}>
               <div>
                 <h1 style={{ margin: 0, fontSize: 26, color: G }}>All Properties</h1>
@@ -1479,7 +1763,7 @@ export default function AdminPage() {
         )}
 
         {tab === 'properties' && prop && (
-          <div>
+          <div className="ed-sq sq0">
             <div className="ed-head">
               <button className="ab ab-back" onClick={() => setSel(null)}><Icon d={IC.back} />All properties</button>
               <div className="ed-title">
@@ -1585,7 +1869,7 @@ export default function AdminPage() {
         )}
 
         {tab === 'overview' && <DashboardPanel onGo={t => { setSel(null); setTab(t) }} onOpenProperty={id => { setTab('properties'); setSel(id); window.scrollTo({ top: 0 }) }} unsaved={dirty} stayTypes={c.stayTypes} onDiscard={() => refreshAdmin(true)} />}
-        {tab === 'texts' && <TextsEditor value={c.texts ?? {}} onChange={v => update(c => ({ ...c, texts: v }))} />}
+        {tab === 'texts' && <TextsEditor value={c.texts ?? {}} onChange={v => update(c => ({ ...c, texts: v }))} propertyUrl={(() => { const v = c.properties.find(x => !x.hidden); return v ? propertyPath(v, c.properties) : undefined })()} />}
         {tab === 'enquiries' && <EnquiriesPanel />}
         {tab === 'users' && <UsersPanel />}
 
@@ -1665,9 +1949,9 @@ export default function AdminPage() {
               </div>
               <div style={S.card}>
                 <h3 style={{ marginTop: 0 }}>Property code (shown on every property page)</h3>
-                <Field label="Code letters (prefix)" value={ct.codePrefix ?? ''} onChange={v => setCt({ codePrefix: v.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 10) })} inputProps={{ placeholder: CONTACT_PAGE_DEFAULTS.codePrefix, maxLength: 10 }} />
+                <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 6px' }}>Each property has its own code by type: <b>FM</b> farm (FM001), <b>HL</b> hotel (HL001), <b>AB</b> Airbnb (AB001). A new property gets the next free number; you can change it on the property&apos;s page. Two properties can never share a code.</p>
                 <Field label="Label before the code" value={ct.codeLabel ?? ''} onChange={v => setCt({ codeLabel: v })} inputProps={{ placeholder: CONTACT_PAGE_DEFAULTS.codeLabel, maxLength: 60 }} />
-                <p style={{ fontSize: 13, color: '#6b5e4b', margin: '6px 0 0' }}>Preview: {(ct.codeLabel?.trim() || CONTACT_PAGE_DEFAULTS.codeLabel)}: <b>{propertyCode(1, ct.codePrefix?.trim() || undefined)}</b></p>
+                <p style={{ fontSize: 13, color: '#6b5e4b', margin: '6px 0 0' }}>Preview: {(ct.codeLabel?.trim() || CONTACT_PAGE_DEFAULTS.codeLabel)}: <b>FM001</b></p>
               </div>
               <div style={S.card}>
                 <h3 style={{ marginTop: 0 }}>After the message is sent</h3>

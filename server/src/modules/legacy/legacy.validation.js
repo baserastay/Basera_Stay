@@ -39,7 +39,7 @@ const uniqueIds = (c, ctx) => {
   const slugs = new Map()
   for (const key of ['properties', 'trash']) c[key].forEach((p, i) => {
     if (!p.slug) return
-    if (slugs.has(p.slug)) ctx.addIssue({ code: 'custom', path: [key, i, 'slug'], message: `Two properties have the same web address (/farmhouse/${p.slug}). Change one of them.` })
+    if (slugs.has(p.slug)) ctx.addIssue({ code: 'custom', path: [key, i, 'slug'], message: `Two properties have the same web address (${p.slug}). Change one of them.` })
     slugs.set(p.slug, p.id)
   })
 }

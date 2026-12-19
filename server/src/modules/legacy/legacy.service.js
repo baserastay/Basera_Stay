@@ -6,7 +6,7 @@ import { tx } from '../../config/db.js'
 import { propertyRepository } from '../properties/property.repository.js'
 import { settingsRepository } from '../settings/settings.repository.js'
 import { ApiError } from '../../utils/ApiError.js'
-import { duplicateCodeMessage } from '../../utils/propertyCode.js'
+import { duplicateCodeMessage, assignCodes, codeError } from '../../utils/propertyCode.js'
 import { snapshotRepository } from './snapshot.model.js'
 import { contentBody } from './legacy.validation.js'
 import { scheduleMediaCleanup } from '../../utils/mediaCleanup.js'
@@ -58,6 +58,9 @@ export const legacyService = {
     {
       const prefix = c.contact?.codePrefix ?? (await settingsRepository.get()).contact?.codePrefix
       const kept = keepOtherTrash ? [...docs, ...(await propertyRepository.listTrash()).filter(t => !docs.some(d => d.publicId === t.publicId))] : docs
+      // FM / HL / AB codes. A typed code that does not fit is refused; a missing one (or any, in a backup restore) gets the next free one
+      if (!force) { const bad = docs.map(codeError).find(Boolean); if (bad) throw ApiError.badRequest(bad) }
+      assignCodes(kept) // docs are changed in place
       const dup = duplicateCodeMessage(kept, prefix)
       if (dup) throw ApiError.badRequest(dup)
     }

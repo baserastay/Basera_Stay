@@ -1,5 +1,6 @@
 'use client'
 
+import PropertyPicker from '../components/PropertyPicker'
 import { stayKind, stayTypesOf } from '@/lib/propertyTypes'
 import { saveEnquiry, sendEnquiryEmail, validPhone, todayKey } from '@/lib/saveEnquiry'
 import { maxGuestsOf } from '@/lib/guestOptions'
@@ -494,7 +495,7 @@ export default function ContactPage() {
   const pageTexts = useContactPageTexts()
   const t = useT()
   const G = useGuestText()
-  const properties = (siteContent?.properties ?? []).map(p => ({ id: p.id, title: p.cardTitle || p.title, kind: stayKind(p, siteContent?.stayTypes ?? null), maxGuests: maxGuestsOf(p.guests) }))
+  const properties = (siteContent?.properties ?? []).map(p => ({ id: p.id, title: p.cardTitle || p.title, location: p.cardLocation || p.location, price: p.cardPrice || p.price, image: p.coverImage || p.images?.[0] || '', kind: stayKind(p, siteContent?.stayTypes ?? null), maxGuests: maxGuestsOf(p.guests) }))
   const KINDS = stayTypesOf(siteContent?.stayTypes)
   const usedKinds = KINDS.list.filter(k => properties.some(p => p.kind === k.key))
   const bothKinds = KINDS.splitSections && usedKinds.length > 1
@@ -1402,40 +1403,11 @@ export default function ContactPage() {
                     color: '#374151',
                     marginBottom: '0.5rem'
                   }}>{t('contact.formPropertyLabel')}</label>
-                  <select
-                    id="contact-property"
-                    name="property"
-                    value={formData.property}
-                    onChange={handleChange}
-                    style={{
-                      width: '100%',
-                      padding: '1rem',
-                      border: '2px solid #e5e7eb',
-                      borderRadius: '8px',
-                      fontSize: '1rem',
-                      transition: 'all 0.3s ease',
-                      background: '#ffffff',
-                      cursor: 'pointer'
-                    }}
-                    onFocus={(e) => {
-                      e.target.style.borderColor = '#5a7d5a';
-                      e.target.style.boxShadow = '0 0 0 3px rgba(90, 125, 90, 0.15)';
-                    }}
-                    onBlur={(e) => {
-                      e.target.style.borderColor = '#e5e7eb';
-                      e.target.style.boxShadow = 'none';
-                    }}
-                  >
-                    <option value="">{t('contact.formPropertySelect')}</option>
-                    {bothKinds
-                      ? usedKinds.map(K => (
-                        <optgroup key={K.key} label={`${K.icon} ${K.label}`}>
-                          {properties.filter(p => p.kind === K.key).map(property => <option key={property.id} value={property.id}>{property.title}</option>)}
-                        </optgroup>))
-                      : properties.map(property => (
-                        <option key={property.id} value={property.id}>{property.title}</option>
-                      ))}
-                  </select>
+                  <PropertyPicker id="contact-property" value={formData.property} placeholder={t('contact.formPropertySelect')}
+                    invalid={!!(errors as Record<string, string>).property}
+                    onChange={v => handleChange({ target: { name: 'property', value: v } } as React.ChangeEvent<HTMLSelectElement>)}
+                    options={properties.map(p => ({ id: p.id, title: p.title, kind: p.kind, location: p.location, price: p.price, image: p.image }))}
+                    groups={bothKinds ? usedKinds.map(K => ({ key: K.key, label: K.label, icon: K.icon, color: K.color, soft: K.soft })) : undefined} />
                 </div>
               </div>
 

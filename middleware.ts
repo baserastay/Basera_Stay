@@ -7,7 +7,7 @@ import { ALL_STAYS } from '@/lib/urls'
 // Done here, not in next.config redirects (those run before letter case can be checked reliably).
 export function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname.replace(/\/+$/, '').toLowerCase()
-  if (path === '/gallery' || path === '/farmhouse' || path === '/property') {
+  if (path === '/gallery' || path === '/farmhouse' || path === '/property' || path === '/hotel' || path === '/airbnb') {
     // Next.js sends a same-site redirect as a relative Location ("/farmhouses-in-gurgaon"): no http/https mix-up behind nginx
     const url = req.nextUrl.clone()
     url.pathname = ALL_STAYS
@@ -17,4 +17,4 @@ export function middleware(req: NextRequest) {
 }
 
 // only these addresses run the middleware (any letter case of "gallery"); every other request skips it
-export const config = { matcher: ['/:g([gG][aA][lL][lL][eE][rR][yY])', '/:f([fF][aA][rR][mM][hH][oO][uU][sS][eE])', '/:p([pP][rR][oO][pP][eE][rR][tT][yY])'] }
+export const config = { matcher: ['/:g([gG][aA][lL][lL][eE][rR][yY])', '/:f([fF][aA][rR][mM][hH][oO][uU][sS][eE])', '/:p([pP][rR][oO][pP][eE][rR][tT][yY])', '/:h([hH][oO][tT][eE][lL])', '/:a([aA][iI][rR][bB][nN][bB])'] }

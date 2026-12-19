@@ -21,7 +21,8 @@ async function connectWithRetry() {
 function start() {
   const server = createApp().listen(env.PORT, ...(env.HOST ? [env.HOST] : []), () => console.log(`🚀 API running on http://${env.HOST || 'localhost'}:${env.PORT} (${env.NODE_ENV})`))
   server.on('error', err => { console.error(err.code === 'EADDRINUSE' ? `❌ Port ${env.PORT} is already in use. Stop the other server or change PORT in .env` : err); process.exit(1) })
-  connectWithRetry().then(() => {
+  connectWithRetry().then(async () => {
+    await import('./utils/propertyCode.js').then(m => m.migratePropertyCodes()).catch(e => console.error('Property code update failed:', e?.message ?? e))
     if (!s3Enabled()) return
     console.log(`🪣 Property photos are stored on S3 (${env.s3.mode === 'shared' ? `bucket ${env.s3.bucket}` : `one bucket per property: ${env.s3.bucketPrefix}-property-<id>`}, ${env.s3.region})`)
     scheduleMediaCleanup() // once at start, then daily: removes photos uploaded but never saved

@@ -33,6 +33,7 @@ interface Property {
   price: string
   bedrooms: number
   bathrooms: number
+  beds?: number
   images: string[]
   description: string
   amenities: string[]
@@ -440,16 +441,23 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
   const couldNotLoad = !loaded && (slow || !!content)
   // Fallbacks so a half-filled property (no photos, no amenities…) still renders
   // Memoised so the object identity is stable (an effect below depends on it)
+  // hotel: room categories, cheapest first; the picked one decides which photos and amenities are shown
+  const rooms = React.useMemo(() => [...(found?.roomTypes ?? [])].filter(r => r?.name).sort((x, y) => x.price - y.price), [found])
+  const [roomName, setRoomName] = useState('')
+  const room = rooms.find(r => r.name === roomName) ?? rooms[0]
+  const roomImgs = room?.images?.length ? room.images : null
+  const roomAms = room?.amenities?.length ? room.amenities : null
   const property = React.useMemo(() => found && {
     ...found,
-    images: found.images?.length ? found.images : [NO_PHOTO],
-    noPhoto: !found.images?.length, // placeholder is shown whole (contain), not cropped
-    amenities: found.amenities ?? [],
+    images: roomImgs ?? (found.images?.length ? found.images : [NO_PHOTO]),
+    noPhoto: !roomImgs && !found.images?.length, // placeholder is shown whole (contain), not cropped
+    amenities: roomAms ?? found.amenities ?? [],
     faqs: found.faqs ?? [],
-    bookedDates: found.bookedDates ?? [],
-  }, [found])
+    // the picked room's own blocked dates + dates blocked for the whole hotel
+    bookedDates: [...(found.bookedDates ?? []), ...(room?.bookedDates ?? [])],
+  }, [found, roomImgs, roomAms, room])
   // most people this property allows (admin "Guests" field); the guest choices and the form check use it
-  const maxGuests = maxGuestsOf(found?.guests)
+  const maxGuests = room?.guests || maxGuestsOf(found?.guests) // hotel: the picked room's guests
 
   // Enquiry form state: sending flag, per-field messages, and the "could not send" message
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -541,10 +549,11 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
 
     // The enquiry is stored in the admin panel AND emailed (web3forms), both at once.
     // It counts as sent when at least one of the two worked; the error shows only if both failed.
+    const roomLabel = rooms.length && room ? `${inquiryForm.selectedProperty} — ${room.name} (₹${room.price.toLocaleString('en-IN')}/night)` : inquiryForm.selectedProperty
     const [saved, emailed] = await Promise.all([
-      saveEnquiry({ source: 'property', propertyId, propertyTitle: inquiryForm.selectedProperty, name, phone: phone ?? '', email, guests: inquiryForm.numberOfGuests, checkIn: inquiryForm.checkInDate, checkOut: inquiryForm.checkOutDate, message: inquiryForm.message }),
+      saveEnquiry({ source: 'property', propertyId, propertyTitle: roomLabel, name, phone: phone ?? '', email, guests: inquiryForm.numberOfGuests, checkIn: inquiryForm.checkInDate, checkOut: inquiryForm.checkOutDate, message: inquiryForm.message }),
       sendEnquiryEmail({
-        selectedProperty: inquiryForm.selectedProperty,
+        selectedProperty: roomLabel,
         name,
         phone: phone ?? '',
         email,
@@ -732,7 +741,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
         </h1>{(() => { const k = stayTypesOf(content?.stayTypes).get(stayKind(property, content?.stayTypes ?? null)); return k.showTag && (k.icon || k.one) ? <span style={{ display: 'inline-block', marginLeft: '0.45em', padding: '0.12em 0.6em', fontSize: '0.72em', fontWeight: 600, lineHeight: 1.5, color: k.color, background: k.soft, border: `1px solid ${k.color}33`, borderRadius: 999, whiteSpace: 'nowrap', verticalAlign: '0.12em' }}>{k.icon}{k.icon && k.one ? ' ' : ''}{k.one}</span> : null })()}
         </div>
         {!(property.title || '').toLowerCase().includes(unitSuffix.toLowerCase()) && (
-          <p style={{ fontSize: '0.95rem', fontWeight: 500, color: '#6b7280', margin: '-0.4rem 0 0.75rem 0' }}>
+          <p style={{ fontSize: '0.95rem', fontWeight: 500, color: '#6b7280', margin: '-0.4rem 0 0.75rem 0', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', textTransform: 'none', letterSpacing: 'normal' }}>
             – {unitSuffix}
           </p>
         )}
@@ -810,7 +819,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
               <line x1="9" y1="3" x2="9" y2="21"></line>
             </svg>
-            {t('property.bedrooms', { n: property.bedrooms })}
+            {t(property.bedrooms === 1 ? 'property.bedroomOne' : 'property.bedrooms', { n: property.bedrooms })}
           </div>
 
           {/* Bathrooms Tag */}
@@ -830,8 +839,18 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               <line x1="9" y1="3" x2="9" y2="21"></line>
               <line x1="3" y1="9" x2="21" y2="9"></line>
             </svg>
-            {t('property.bathrooms', { n: property.bathrooms })}
+            {t(rooms.length && property.bathrooms === 1 ? 'property.washroomOne' : 'property.bathrooms', { n: property.bathrooms })}
           </div>
+
+          {/* Beds Tag (only when the admin set it) */}
+          {!!property.beds && property.beds > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem', background: '#f3f4f6', borderRadius: '8px', fontSize: '0.875rem', color: '#374151', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M2 18v-7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v7" /><path d="M2 15h20" /><path d="M2 18v2M22 18v2" /><path d="M6 9V6h5v3" />
+              </svg>
+              {t(property.beds === 1 ? 'property.bedOne' : 'property.beds', { n: property.beds })}
+            </div>
+          )}
 
           {/* Swimming Pool Tag (if in amenities) */}
           {(property.showPool ?? property.amenities.some(a => a.toLowerCase().includes('pool'))) && (
@@ -1306,6 +1325,67 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
             </p>
           </div>
 
+          {/* Hotel room categories (Standard / Deluxe / …): picking one switches the photos above and the amenities below */}
+          {rooms.length > 0 && room && (
+            <section className="rc" aria-labelledby="rc-title">
+              <h2 id="rc-title" className="rc-title">{t('property.roomsTitle')}</h2>
+              <p className="rc-note">{t('property.roomsNote')}</p>
+              <div className="rc-grid" role="radiogroup" aria-label={t('property.roomsTitle')}>
+                {rooms.map(r => {
+                  const on = r.name === room.name
+                  const cover = r.images?.[0]
+                  return (
+                    <div key={r.name} role="radio" aria-checked={on} tabIndex={0} className={'rc-card' + (on ? ' on' : '')}
+                      onClick={() => { setRoomName(r.name); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+                      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setRoomName(r.name) } }}>
+                      {cover && <img className="rc-img" src={img(cover, 640)} alt={`${r.name} room`} loading="lazy" />}
+                      <div className="rc-body">
+                        <div className="rc-head">
+                          <h3 className="rc-name">{r.name}</h3>
+                          {on ? <span className="rc-badge">✓ {t('property.roomSelected')}</span> : r.count > 0 && <span className="rc-count">{t(r.count === 1 ? 'property.roomsLeftOne' : 'property.roomsLeft', { n: r.count })}</span>}
+                        </div>
+                        <div className="rc-price">₹{r.price.toLocaleString('en-IN')}<span> {t('property.roomPerNight')}</span></div>
+                        <div className="rc-tags">
+                          <span>🛏️ 1 Bedroom</span><span>🚿 1 Washroom</span><span>👥 {r.guests || 2} Guests</span>
+                          {(r.images?.length ?? 0) > 0 && <span>📷 {r.images!.length}</span>}
+                        </div>
+                        {r.features && <p className="rc-feat">{r.features}</p>}
+                        <button type="button" className="rc-btn" onClick={e => {
+                          e.stopPropagation(); setRoomName(r.name)
+                          document.getElementById('enquiry')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        }}>{t('property.roomEnquire')}</button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+              <style dangerouslySetInnerHTML={{ __html: `
+.rc{background:#fff;border-radius:16px;padding:2rem;box-shadow:0 2px 10px rgba(0,0,0,.05);border:1px solid #f0f0f0;margin-bottom:2rem;font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif}
+.rc-title{font-family:'Playfair Display',Georgia,serif;font-size:2rem;font-weight:600;color:#1f2937;margin:0 0 .35rem}
+.rc-note{color:#6b7280;margin:0 0 1.4rem;font-size:.92rem;line-height:1.6}
+.rc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:1rem}
+.rc-card{border:1.5px solid #e5e7eb;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;background:#fff;cursor:pointer;transition:border-color .2s,box-shadow .2s,transform .2s}
+.rc-card:hover{box-shadow:0 8px 22px rgba(0,0,0,.08);transform:translateY(-2px)}
+.rc-card:focus-visible{outline:3px solid #1f3d2b55;outline-offset:2px}
+.rc-card.on{border-color:#1f3d2b;box-shadow:0 0 0 2px #1f3d2b33}
+.rc-img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block}
+.rc-body{padding:1rem 1.1rem 1.1rem;display:flex;flex-direction:column;gap:.55rem;flex:1}
+.rc-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.rc-name{font-family:'Playfair Display',Georgia,serif;font-size:1.3rem;font-weight:600;color:#1f2937;margin:0}
+.rc-count{font-size:12px;color:#6b7280;white-space:nowrap}
+.rc-badge{font-size:11px;font-weight:600;color:#1f3d2b;background:#e8f3ec;border-radius:999px;padding:3px 9px;white-space:nowrap}
+.rc-price{font-family:'Montserrat',sans-serif;font-size:1.55rem;font-weight:700;color:#1f3d2b;letter-spacing:-.01em}
+.rc-price span{font-family:'Poppins',sans-serif;font-size:.82rem;font-weight:400;color:#6b7280;letter-spacing:0}
+.rc-tags{display:flex;flex-wrap:wrap;gap:6px;font-size:12.5px;color:#374151}
+.rc-tags span{background:#f3f4f6;border-radius:6px;padding:3px 8px}
+.rc-feat{margin:0;font-size:13.5px;color:#4b5563;line-height:1.55}
+.rc-btn{margin-top:auto;padding:.65rem 1rem;border-radius:10px;border:none;background:#1f3d2b;color:#fff;font:600 14px 'Poppins',sans-serif;cursor:pointer}
+.rc-btn:hover{background:#2b5a3d}
+@media (max-width:600px){.rc{padding:1.25rem}.rc-title{font-size:1.6rem}}
+` }} />
+            </section>
+          )}
+
           {/* Amenities & Features Section */}
           <div style={{
             background: 'white',
@@ -1322,7 +1402,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               fontWeight: '600',
               fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
             }}>
-              {t('property.amenitiesTitle')}
+              {t('property.amenitiesTitle')}{roomAms && room ? ` · ${room.name}` : ''}
             </h2>
             <ul className="amenity-list">
               {property.amenities.filter(a => a.trim()).map((amenity, index) => {
@@ -1370,7 +1450,16 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
 
           {/* Availability (left) + Google map (right); stacked on small screens */}
           <div className="avail-map-row">
-            <AvailabilityCalendar bookedDates={property.bookedDates ?? []} months={2} fill />
+            <AvailabilityCalendar bookedDates={property.bookedDates ?? []} months={2} fill header={rooms.length > 0 && room && (
+              <div role="radiogroup" aria-label={t('property.roomCalendarFor')} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, fontFamily: "'Poppins', sans-serif", fontSize: 13 }}>
+                <span style={{ color: '#6b7280' }}>{t('property.roomCalendarFor')}</span>
+                {rooms.map(r => {
+                  const on = r.name === room.name
+                  return <button key={r.name} type="button" role="radio" aria-checked={on} onClick={() => setRoomName(r.name)}
+                    style={{ padding: '5px 12px', borderRadius: 999, border: '1.5px solid ' + (on ? '#1f3d2b' : '#e5e7eb'), background: on ? '#1f3d2b' : '#fff', color: on ? '#fff' : '#374151', font: "600 13px 'Poppins', sans-serif", cursor: 'pointer' }}>{r.name}</button>
+                })}
+              </div>
+            )} />
             <div style={{ background: 'white', borderRadius: '12px', padding: '2rem', boxShadow: '0 2px 10px rgba(0, 0, 0, 0.05)', border: '1px solid #f0f0f0', display: 'flex', flexDirection: 'column', boxSizing: 'border-box', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', textTransform: 'none' }}>
               <h2 style={{ fontSize: '1.8rem', color: '#333', margin: '0 0 0.5rem', fontWeight: 600, fontFamily: 'inherit' }}>{t('property.locationTitle')}</h2>
               <p style={{ color: '#666', margin: '0 0 1rem', fontSize: '0.95rem' }}>📍 {property.location || t('property.locationFallback')}</p>
@@ -1573,6 +1662,18 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   }}
                 />
               </div>
+
+              {/* hotel: which room category — same choice as the room cards and the calendar */}
+              {rooms.length > 0 && room && (
+                <div>
+                  <label htmlFor="enquiry-room" style={{ display: 'block', fontSize: '0.9rem', fontWeight: '500', color: '#333', marginBottom: '0.5rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' }}>{t('property.labelRoom')}</label>
+                  <select id="enquiry-room" name="room" value={room.name} onChange={e => setRoomName(e.target.value)}
+                    style={{ width: '100%', padding: '0.75rem', border: '1px solid #d0d0d0', borderRadius: '6px', fontSize: '0.9rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', background: '#fff', color: '#333' }}>
+                    {rooms.map(r => <option key={r.name} value={r.name}>{r.name} · ₹{r.price.toLocaleString('en-IN')} {t('property.roomPerNight')}</option>)}
+                  </select>
+                  <div style={{ fontSize: '0.8rem', color: '#6b7280', marginTop: 6, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' }}>{t('property.roomPickHint')}</div>
+                </div>
+              )}
 
               <div>
                 <label htmlFor="enquiry-fullName" style={{

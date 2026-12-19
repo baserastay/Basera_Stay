@@ -28,7 +28,7 @@ export default function ExploreLinks({ titleKey, pages = [], farms = false, exce
   return (
     <section style={{ background, padding: '2.5rem 1.25rem' }}>
       <div style={{ maxWidth: 1000, margin: '0 auto', textAlign: 'center' }}>
-        {title && <h2 style={{ fontSize: 'clamp(1.3rem, 2.6vw, 1.75rem)', fontWeight: 600, color: '#1f3d2b', margin: '0 0 1.1rem' }}>{title}</h2>}
+        {title && <h2 style={{ fontSize: 'clamp(1.3rem, 2.6vw, 1.75rem)', fontWeight: 600, color: '#1f3d2b', margin: '0 0 1.1rem', fontFamily: "'Playfair Display', Georgia, serif", textTransform: 'none', letterSpacing: 'normal' }}>{title}</h2>}
         <nav aria-label={title || 'Explore'} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', justifyContent: 'center' }}>
           {links.map(([href, label]) => (
             <Link key={href} href={href} style={{ fontFamily: READ, fontSize: '0.95rem', color: '#1f3d2b', border: '1px solid #1f3d2b55', borderRadius: 999, padding: '0.45rem 1rem', textDecoration: 'none', background: '#fff' }}>

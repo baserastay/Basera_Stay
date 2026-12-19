@@ -91,7 +91,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
       const clash = nights.filter(n => booked.has(n))
       const cap = capacityOf(p.guests)
       const tooSmall = !!stay?.guestsMin && cap !== null && stay.guestsMin > cap
-      return { tooSmall, cap, id: p.id, title: p.cardTitle || p.title, location: p.cardLocation || p.location, price: p.cardPrice || p.price, bedrooms: p.bedrooms, bathrooms: p.bathrooms, image: p.coverImage || p.images?.[0] || NO_PHOTO, imageAlt: photoAlt(p, p.coverImage || p.images?.[0], 1, true), noPhoto: !(p.coverImage || p.images?.[0]), raw: p, unavailable: (nights.length > 0 && clash.length > 0) || tooSmall, clash }
+      return { tooSmall, cap, id: p.id, title: p.cardTitle || p.title, location: p.cardLocation || p.location, price: p.cardPrice || p.price, bedrooms: p.bedrooms, bathrooms: p.bathrooms, beds: p.beds ?? 0, image: p.coverImage || p.images?.[0] || NO_PHOTO, imageAlt: photoAlt(p, p.coverImage || p.images?.[0], 1, true), noPhoto: !(p.coverImage || p.images?.[0]), raw: p, unavailable: (nights.length > 0 && clash.length > 0) || tooSmall, clash }
     })
     // when searching, show available farmhouses first
     .sort((a, b) => Number(a.unavailable) - Number(b.unavailable))
@@ -312,6 +312,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
                 >
                   {property.bathrooms} {t('gallery.wordBathrooms')}
                 </span>
+                {!!property.beds && property.beds > 0 && <span style={{ padding: '4px 12px', background: '#f3f4f6', borderRadius: '4px', fontSize: '0.875rem', fontWeight: '500', color: '#374151', fontFamily: 'sans-serif' }}>{property.beds} {t('gallery.wordBeds')}</span>}
               </div>
 
               <PlatformBadges compact property={property.raw} title={property.title} style={{ marginBottom: '0.9rem' }} />

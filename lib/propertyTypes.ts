@@ -30,7 +30,7 @@ export const stayKind = (p: { propertyType?: string }, st?: Partial<StayTypes> |
 }
 export const STAY_DEFAULTS: StayTypes = {
   farm: { label: 'Farmhouses', one: 'Farmhouse', icon: '🏡', points: 'Whole villa just for you · Private pool & lawn · Groups, parties, weekends', color: '#1f6b3a', soft: '#e8f3ec', showTag: true },
-  hotel: { label: 'Airbnb', one: 'Airbnb', icon: '🏨', points: 'Book a single room · Daily housekeeping · Couples, families, work trips', color: '#0f766e', soft: '#e6f4f2', showTag: true },
+  hotel: { label: 'Airbnb', one: 'Airbnb', icon: '🏨', points: 'Whole private apartment · Kitchen & Wi-Fi · Couples, families, work trips', color: '#0f766e', soft: '#e6f4f2', showTag: true },
   splitSections: true,
   extra: [],
 }

@@ -1,5 +1,6 @@
 'use client'
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { useT } from '@/lib/texts'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -39,7 +40,7 @@ export function MonthGrid({ year, month, booked, onToggle, compact = false }: { 
   )
 }
 
-export default function AvailabilityCalendar({ bookedDates, onToggle, months = 2, fill = false }: { bookedDates: string[]; onToggle?: (k: string) => void; months?: number; fill?: boolean }) {
+export default function AvailabilityCalendar({ bookedDates, onToggle, months = 2, fill = false, header }: { bookedDates: string[]; onToggle?: (k: string) => void; months?: number; fill?: boolean; header?: ReactNode }) {
   const t = useT()
   const now = new Date()
   const [offset, setOffset] = useState(0)
@@ -55,6 +56,7 @@ export default function AvailabilityCalendar({ bookedDates, onToggle, months = 2
           <button type="button" style={btn} aria-label={t('property.calNextAria')} onClick={() => setOffset(o => o + 1)}><span aria-hidden="true">›</span></button>
         </div>
       </div>
+      {header}
       <div style={{ display: 'flex', gap: fill ? 16 : 24, flexWrap: 'wrap' }}>
         {list.map(([y, m]) => <MonthGrid key={`${y}-${m}`} year={y} month={m} booked={booked} onToggle={onToggle} compact={fill} />)}
       </div>

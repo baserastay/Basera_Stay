@@ -137,6 +137,9 @@ ALTER TABLE properties ADD COLUMN IF NOT EXISTS "mapUrl" text NOT NULL DEFAULT '
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS "imageAlts" jsonb NOT NULL DEFAULT '{}';
 -- Web address of the property page: /farmhouse/<slug> (empty = made from its name + town)
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS slug text NOT NULL DEFAULT '';
+-- Hotel room categories: [{ "name": "Deluxe", "price": 3500, "count": 4, "guests": 2, "features": "King bed · City view" }]
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS "roomTypes" jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS beds double precision NOT NULL DEFAULT 0;
 -- Website texts edited in Admin → Website Texts ({ "page.key": "text" }; a missing key = built-in default)
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS texts jsonb NOT NULL DEFAULT '{}';
 

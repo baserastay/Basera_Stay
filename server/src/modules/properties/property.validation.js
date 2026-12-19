@@ -14,6 +14,7 @@ export const propertyFields = z.object({
   price: str(100),
   bedrooms: z.coerce.number().int().min(0).max(100).default(0),
   bathrooms: z.coerce.number().int().min(0).max(100).default(0),
+  beds: z.coerce.number().int().min(0).max(200).default(0), // 0 = not shown
   images: z.array(mediaUrl).max(200).default([]),
   imageAlts: z.record(z.string().max(1000), z.string().trim().max(200)).refine(o => Object.keys(o).length <= 200, 'Too many photo descriptions').default({}), // photo link → alt text
   description: str(10000),
@@ -26,6 +27,17 @@ export const propertyFields = z.object({
   showPool: z.boolean().default(false),
   poolLabel: str(60, 'Swimming Pool'),
   houseRules: z.array(z.string().trim().max(500)).max(50).default([]),
+  // hotel room categories (Standard / Deluxe / …): price per night, rooms of that kind, guests per room
+  roomTypes: z.array(z.object({
+    name: z.string().trim().min(1, 'Room category needs a name').max(60),
+    price: z.coerce.number().int().min(0).max(10000000).default(0),
+    count: z.coerce.number().int().min(0).max(1000).default(0),
+    guests: z.coerce.number().int().min(0).max(50).default(0),
+    features: str(300),
+    images: z.array(mediaUrl).max(100).default([]),
+    amenities: z.array(z.string().trim().max(300)).max(100).default([]),
+    bookedDates: z.array(date).max(3000).default([]), // this room category's own blocked dates
+  }).strict()).max(20).default([]),
   mapQuery: str(300),
   code: z.string().trim().max(20).regex(/^[A-Za-z0-9-]*$/, 'Property code: letters, numbers and - only').transform(s => s.toUpperCase()).default(''),
   slug: z.string().trim().toLowerCase().max(80).regex(/^([a-z0-9]+(-[a-z0-9]+)*)?$/, 'Web address: small letters, numbers and - only (e.g. aravali-farm-gurgaon)').default(''), // /farmhouse/<slug>

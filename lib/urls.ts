@@ -5,6 +5,15 @@ import type { PropertyItem } from './types'
 export const ALL_STAYS = '/farmhouses-in-gurgaon'
 /** Property pages live under /farmhouse/<slug> (was /property/<id> — that now 301s here) */
 export const PROPERTY_BASE = '/farmhouse'
+/** Hotels (the Hotel tag, or any property with room categories) live under /hotel/<slug> */
+export const HOTEL_BASE = '/hotel'
+type Kindish = { propertyType?: string; roomTypes?: unknown[] }
+export const isHotelStay = (p?: Kindish | null) => !!p && (p.propertyType === 'tag:hotel' || (p.roomTypes?.length ?? 0) > 0)
+/** Airbnb stays (the built-in type stored as "Hotel", shown as Airbnb) live under /airbnb/<slug> */
+export const AIRBNB_BASE = '/airbnb'
+export const isAirbnbStay = (p?: Kindish | null) => !!p && (p.propertyType ?? '').trim().toLowerCase() === 'hotel'
+/** /farmhouse, /hotel or /airbnb, whichever this property's pages use */
+export const baseFor = (p?: Kindish | null) => (isHotelStay(p) ? HOTEL_BASE : isAirbnbStay(p) ? AIRBNB_BASE : PROPERTY_BASE)
 
 /** "Aravali Farm Gurgaon!" → "aravali-farm-gurgaon" (lower case, a–z 0–9 and -, max 80) */
 export function slugify(s: string): string {
@@ -39,10 +48,12 @@ export function slugMap(list: Pick<PropertyItem, 'id' | 'slug' | 'title' | 'card
   return out
 }
 
-/** "/farmhouse/aravali-farm-gurgaon" for a property, given every property (live + hidden) so slugs stay unique */
-export function propertyPath(p: Pick<PropertyItem, 'id'>, all: Pick<PropertyItem, 'id' | 'slug' | 'title' | 'cardTitle' | 'location'>[]): string {
+/** "/farmhouse/aravali-farm-gurgaon" (or "/hotel/…" for a hotel), given every property (live + hidden) so slugs stay unique.
+ *  Farmhouses and hotels share one list of slugs, so one slug never means two pages. */
+export function propertyPath(p: Pick<PropertyItem, 'id'> & Kindish, all: (Pick<PropertyItem, 'id' | 'slug' | 'title' | 'cardTitle' | 'location'> & Kindish)[]): string {
   const s = slugMap(all).get(p.id) ?? slugify(p.id)
-  return `${PROPERTY_BASE}/${s}`
+  const me = 'propertyType' in p || 'roomTypes' in p ? p : all.find(x => x.id === p.id)
+  return `${baseFor(me)}/${s}`
 }
 
 /**
