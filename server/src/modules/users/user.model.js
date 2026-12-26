@@ -2,7 +2,7 @@
 //   _id / id (same value), the columns, toJSON() (what the API may show) and save() (writes changed fields back).
 import { query, q, setClause } from '../../config/db.js'
 
-export const ROLES = ['user', 'admin']
+export const ROLES = ['user', 'admin', 'viewer']
 export const STATUSES = ['active', 'blocked']
 
 // columns that may be written (id / createdAt are never changed after creation)

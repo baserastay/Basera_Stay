@@ -6,7 +6,6 @@ import Link from 'next/link'
 import { usePrimaryContact } from '@/lib/contactInfo'
 import { usePathname, useRouter } from 'next/navigation'
 import { useT } from '@/lib/texts'
-import { HOTEL_TAG } from '@/lib/propertyTypes'
 
 interface NavigationProps {
   // No location props needed anymore
@@ -27,8 +26,8 @@ const Navigation = ({}: NavigationProps) => {
   const navItems = [
     // { name: 'Blogs', href: '#blogs' },
     { name: t('site.navFarmhouse'), href: '/farmhouses-in-gurgaon?type=farm' },
-    { name: t('site.navAirbnb'), href: '/farmhouses-in-gurgaon?type=hotel' }, // 'hotel' = the Airbnb section
-    { name: t('site.navHotel'), href: `/farmhouses-in-gurgaon?type=${HOTEL_TAG}` },
+    { name: t('site.navAirbnb'), href: '/airbnb-in-gurgaon' }, // 'hotel' = the Airbnb section
+    { name: t('site.navHotel'), href: '/hotels-in-gurgaon' },
     // number comes from Admin → "Send Us a Message" (first phone); tapping it starts a call
     { name: t('site.navCall', { phone: contact.display }), href: '/contact' },
     

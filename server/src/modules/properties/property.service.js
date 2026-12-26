@@ -1,8 +1,10 @@
+import { learnPlaces } from '../../utils/directions.js'
 import { propertyRepository as repo, MAX_PROPERTIES, MAX_BOOKED_DATES } from './property.repository.js'
 import { settingsRepository } from '../settings/settings.repository.js'
 import { ApiError } from '../../utils/ApiError.js'
 import { isDuplicate } from '../../config/db.js'
-import { duplicateCodeMessage, assignCodes, codeError, codeFits } from '../../utils/propertyCode.js'
+import { duplicateCodeMessage, assignCodes, codeError, codeFits, codeLetters } from '../../utils/propertyCode.js'
+import { FARM_EXTRAS } from '../../utils/strictRules.js'
 import { scheduleMediaCleanup } from '../../utils/mediaCleanup.js'
 
 const uniqSorted = a => [...new Set(a)].sort()
@@ -50,17 +52,20 @@ export const propertyService = {
     return includeTrash ? { properties: live, trash } : live
   },
   async create(data) {
+    await learnPlaces([data.mapUrl])
     if ((await repo.count({ deletedAt: null })) >= MAX_PROPERTIES) throw tooMany()
     for (let attempt = 0; ; attempt++) {
       const [publicId, order] = await Promise.all([repo.nextPublicId(), repo.maxOrder()])
       const probe = { ...data, publicId }
       await checkCode(probe)
-      try { return await changed(await repo.create({ ...withDefaults(data), code: probe.code, publicId, order: order + 1 })) }
+      const extras = data.paidExtras ?? (codeLetters(data) === 'FM' ? FARM_EXTRAS : [])
+      try { return await changed(await repo.create({ ...withDefaults(data), paidExtras: extras, code: probe.code, publicId, order: order + 1 })) }
       catch (e) { if (!isDuplicate(e) || attempt >= 3) throw e } // two admins created at the same moment → try the next id
     }
   },
   async update(id, patch) {
     const cur = await getLive(id)
+    await learnPlaces([patch.mapUrl])
     if (['code', 'title', 'propertyType', 'roomTypes'].some(k => k in patch)) {
       const probe = { ...cur, ...patch, publicId: cur.publicId }
       if (!('code' in patch) && !codeFits(probe)) probe.code = '' // type changed, code not sent → next free code of the new type

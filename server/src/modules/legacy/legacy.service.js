@@ -7,6 +7,9 @@ import { propertyRepository } from '../properties/property.repository.js'
 import { settingsRepository } from '../settings/settings.repository.js'
 import { ApiError } from '../../utils/ApiError.js'
 import { duplicateCodeMessage, assignCodes, codeError } from '../../utils/propertyCode.js'
+import { directionsTo, learnPlaces } from '../../utils/directions.js'
+import { commonStrictRules, publicProperty, ADMIN_ONLY_FIELDS } from '../../utils/strictRules.js'
+import { withBookingDates } from '../bookings/booking.dates.js'
 import { snapshotRepository } from './snapshot.model.js'
 import { contentBody } from './legacy.validation.js'
 import { scheduleMediaCleanup } from '../../utils/mediaCleanup.js'
@@ -43,8 +46,10 @@ export const legacyService = {
     const s = settings.toJSON()
     return {
       version: String(s.contentVersion ?? 0), hero: s.hero, trustedBy: s.trustedBy, reviews: s.reviews, contact: s.contact, stayTypes: stayTypesFor(s.stayTypes, isAdmin), texts: s.texts ?? {},
-      properties: live.map(p => p.toJSON()), trash: trash.map(p => p.toJSON()),
+      // visitors: with the dates of confirmed bookings. The admin gets only the dates blocked by hand (they are saved back)
+      properties: isAdmin ? live.map(p => ({ ...p.toJSON(), directionsUrl: directionsTo(p).url })) : await withBookingDates(live.map(publicProperty)), trash: trash.map(p => p.toJSON()),
       // id a new property must get: one that was never used, even by a permanently deleted property
+      ...(isAdmin && { strictRules: commonStrictRules(settings.strictRules) }),
       ...(isAdmin && { nextPropertyId: String(Math.max(settings.propertySeq ?? 0, ...[...live, ...trash].map(p => propertyRepository.numericId(p.publicId))) + 1) }),
     }
   },
@@ -64,8 +69,9 @@ export const legacyService = {
       const dup = duplicateCodeMessage(kept, prefix)
       if (dup) throw ApiError.badRequest(dup)
     }
+    await learnPlaces(docs.filter(d => !d.deletedAt).map(d => d.mapUrl)) // new map links: the website shows directions at once
     // only the sections that were sent are written
-    const sections = Object.fromEntries(['hero', 'trustedBy', 'reviews', 'contact', 'stayTypes', 'texts'].filter(k => c[k] !== undefined).map(k => [k, c[k]]))
+    const sections = Object.fromEntries(['hero', 'trustedBy', 'reviews', 'contact', 'stayTypes', 'texts', 'strictRules'].filter(k => c[k] !== undefined).map(k => [k, c[k]]))
     const result = await inTransaction(async session => {
       // Optimistic lock: refuse to overwrite changes saved from another tab/device in the meantime
       const current = await settingsRepository.get()
@@ -73,6 +79,11 @@ export const legacyService = {
       if (!force && c.version !== String(cur))
         throw new ApiError(409, 'The content was changed in another tab or by another admin. Copy your edits, click the Basera logo to refresh, then save again.')
       await snapshot(session)
+      // admin-only fields that were not sent (a backup from before they existed) stay as they are
+      if (docs.some(d => ADMIN_ONLY_FIELDS.some(k => d[k] === undefined))) {
+        const stored = new Map((await propertyRepository.all()).map(p => [p.publicId, p]))
+        for (const d of docs) for (const k of ADMIN_ONLY_FIELDS) d[k] ??= stored.get(d.publicId)?.[k] ?? undefined
+      }
       // ids in this save and ids already in the database are "used" from now on, even if this save deletes them
       const maxId = Math.max(await propertyRepository.maxNumericId(session), ...docs.map(d => propertyRepository.numericId(d.publicId)))
       const version = await settingsRepository.saveSections(sections, maxId)

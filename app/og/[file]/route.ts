@@ -10,8 +10,8 @@ export const dynamic = 'force-dynamic'
 
 const fallback = (_req: Request) => Response.redirect(`${SITE_URL}/og-image.jpg`, 302)
 
-export async function GET(req: Request, { params }: { params: { file: string } }) {
-  const slug = params.file.toLowerCase().replace(/\.jpe?g$/, '')
+export async function GET(req: Request, { params }: { params: Promise<{ file: string }> }) {
+  const slug = (await params).file.toLowerCase().replace(/\.jpe?g$/, '')
   const content = await getInitialContent()
   if (!content) return fallback(req)
   const map = slugMap(content.properties)

@@ -5,7 +5,7 @@ const optimizable = (src: string | undefined | null): src is string => !!src && 
 
 export function img(src: string | undefined | null, width = 1080): string {
   if (!src || !src.startsWith('/') || src.startsWith('//') || src.startsWith('/_next/') || /\.(svg|gif)(\?|$)/i.test(src)) return src ?? ''
-  const w = WIDTHS.find(x => x >= width) ?? 3840
+  const w = width <= 256 ? 256 : WIDTHS.find(x => x >= width) ?? 3840 // 256: from Next's imageSizes, for blurred copies
   return `/_next/image?url=${encodeURIComponent(src)}&w=${w}&q=75`
 }
 

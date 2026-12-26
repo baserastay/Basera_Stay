@@ -1,11 +1,14 @@
-import { z } from 'zod'
+import { z, patchOf } from '../../utils/zod.js'
 import { isValidDate } from '../../utils/dates.js'
+import { upiField } from '../../utils/upi.js'
 import { mediaUrl } from '../../utils/url.js'
 
 const str = (max, d = '') => z.string().trim().max(max).default(d)
 // empty, or an http(s) link
 const platformUrl = z.string().trim().max(1000).refine(v => v === '' || /^https?:\/\//i.test(v), 'Link must start with https://').default('')
 const date = z.string().refine(isValidDate, 'Dates must be YYYY-MM-DD')
+
+export const strictRulesList = z.array(z.string().trim().max(500)).max(50).transform(a => a.filter(Boolean))
 
 // Full property as the admin panel edits it
 export const propertyFields = z.object({
@@ -27,6 +30,14 @@ export const propertyFields = z.object({
   showPool: z.boolean().default(false),
   poolLabel: str(60, 'Swimming Pool'),
   houseRules: z.array(z.string().trim().max(500)).max(50).default([]),
+  // admin only (never sent to visitors, see utils/strictRules.js)
+  strictRules: strictRulesList.optional(),
+  wifiName: z.string().trim().max(100).optional(),
+  caretakerName: z.string().trim().max(100).optional(),
+  caretakerPhone: z.string().trim().max(60).optional(),
+  wifiPassword: z.string().max(100).optional(),
+  upiId: upiField.optional(), upiName: z.string().trim().max(60).optional(),
+  paidExtras: z.array(z.object({ name: str(200), price: str(100), time: z.string().trim().max(60).optional().transform(v => v || undefined) })).max(50).transform(a => a.filter(x => x.name || x.price)).optional(),
   // hotel room categories (Standard / Deluxe / …): price per night, rooms of that kind, guests per room
   roomTypes: z.array(z.object({
     name: z.string().trim().min(1, 'Room category needs a name').max(60),
@@ -55,7 +66,7 @@ export const propertyFields = z.object({
 
 export const idParam = z.object({ id: z.string().trim().min(1).max(20) })
 export const createBody = propertyFields.strict()
-export const updateBody = propertyFields.partial().strict()
+export const updateBody = patchOf(propertyFields).strict()
 export const availabilityBody = z.object({
   block: z.array(date).max(1000).default([]),
   unblock: z.array(date).max(1000).default([]),

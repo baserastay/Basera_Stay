@@ -3,6 +3,7 @@ import { userRepository } from '../users/user.repository.js'
 import { propertyRepository } from '../properties/property.repository.js'
 import { enquiryRepository } from '../enquiries/enquiry.repository.js'
 import { settingsRepository } from '../settings/settings.repository.js'
+import { moneyToCollect, withBookingDates } from '../bookings/booking.dates.js'
 
 const pad = n => String(n).padStart(2, '0')
 const key = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -33,11 +34,12 @@ export const dashboardService = {
     const prevWeekStart = addDays(today, -13)
     const chartStart = addDays(today, -13)
 
-    const [{ total: users, active: activeUsers, blocked: blockedUsers, admins, newSince: newUsers }, live, trash, enquiries, settings] = await Promise.all([
+    const [{ total: users, active: activeUsers, blocked: blockedUsers, admins, newSince: newUsers }, live, trash, enquiries, settings, due] = await Promise.all([
       userRepository.stats(weekAgo),
-      propertyRepository.listLive(), propertyRepository.count({ deletedAt: { $ne: null } }),
+      propertyRepository.listLive().then(withBookingDates), propertyRepository.count({ deletedAt: { $ne: null } }),
       enquiryRepository.listForDashboard(),
       settingsRepository.get(),
+      moneyToCollect(),
     ])
 
     // Link enquiries to properties by id, or by title for forms that only send the name
@@ -73,6 +75,7 @@ export const dashboardService = {
         if (t.recent.length < 5) t.recent.push({ id: e.id, name: e.name, status: e.status, createdAt: e.createdAt, checkIn: e.checkIn, checkOut: e.checkOut, guests: e.guests, propertyTitle: e.propertyTitle, source: e.source })
       }
     }
+    const toCollect = has => due.filter(d => has(d.propertyId)).reduce((t, d) => ({ amount: t.amount + d.amount, bookings: t.bookings + d.bookings }), { amount: 0, bookings: 0 })
     const enqStats = t => ({ ...t, daily: chartDays.map((d, i) => ({ date: d, count: t.daily[i] })) })
 
     const properties = live.map(p => {
@@ -99,6 +102,7 @@ export const dashboardService = {
           thisMonth: Math.round((count(thisMonth) / thisMonth.length) * 100),
           bookedNext7: count(next7), bookedNext30: count(next30), bookedToday: booked.has(todayKey),
         },
+        toCollect: toCollect(id => id === p.publicId),
         nextFreeDate: nextFree,
         upcomingStays: upcoming,
         staysNext30,
@@ -122,11 +126,12 @@ export const dashboardService = {
     }
     const kinds = Object.fromEntries(KINDS.map(k => {
       const list = properties.filter(p => p.kind === k)
-      return [k, { properties: { ...totals(list), inRecovery: 0 }, enquiries: { ...enqStats(perKind[k]), unassigned: 0 } }]
+      return [k, { toCollect: toCollect(id => kindOf.get(id) === k), properties: { ...totals(list), inRecovery: 0 }, enquiries: { ...enqStats(perKind[k]), unassigned: 0 } }]
     }))
     return {
       generatedAt: new Date().toISOString(),
       users: { total: users, active: activeUsers, blocked: blockedUsers, admins, newLast7Days: newUsers },
+      toCollect: toCollect(() => true), // deleted properties too: the money is still owed
       properties: { ...totals(properties), inRecovery: trash },
       enquiries: { ...enqStats(all), unassigned },
       kinds,

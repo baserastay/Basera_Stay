@@ -64,11 +64,11 @@ const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id text PRIMARY KEY,
   name text NOT NULL,
-  email text NOT NULL UNIQUE,
+  email text UNIQUE,
   username text UNIQUE,
   phone text,
   password text NOT NULL,
-  role text NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+  role text NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin', 'viewer')),
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'blocked')),
   "blockedReason" text,
   "blockedAt" timestamptz,
@@ -79,6 +79,11 @@ CREATE TABLE IF NOT EXISTS users (
   "createdAt" timestamptz NOT NULL DEFAULT now(),
   "updatedAt" timestamptz NOT NULL DEFAULT now()
 );
+DO $$ BEGIN -- tables from before the Viewer role; a viewer may have only a login ID
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_role_check' AND conrelid = 'users'::regclass AND pg_get_constraintdef(oid) NOT LIKE '%viewer%') THEN
+    ALTER TABLE users DROP CONSTRAINT users_role_check, ADD CONSTRAINT users_role_check CHECK (role IN ('user', 'admin', 'viewer')), ALTER COLUMN email DROP NOT NULL;
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS users_role_idx ON users (role);
 CREATE INDEX IF NOT EXISTS users_status_idx ON users (status);
 
@@ -140,6 +145,18 @@ ALTER TABLE properties ADD COLUMN IF NOT EXISTS slug text NOT NULL DEFAULT '';
 -- Hotel room categories: [{ "name": "Deluxe", "price": 3500, "count": 4, "guests": 2, "features": "King bed · City view" }]
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS "roomTypes" jsonb NOT NULL DEFAULT '[]';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS beds double precision NOT NULL DEFAULT 0;
+-- Admin-only strict rules of one property (NULL = not filled yet, see utils/strictRules.js) and the common ones per type
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS "strictRules" jsonb;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS "strictRules" jsonb;
+-- Admin only: Wi-Fi of the property, and extra amenities guests pay for: [{ "name": "Bonfire", "price": "₹1,500 per night" }]
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS "wifiName" text NOT NULL DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS "wifiPassword" text NOT NULL DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS "paidExtras" jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS "caretakerName" text NOT NULL DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS "caretakerPhone" text NOT NULL DEFAULT '';
+-- Admin only: where guests of this property pay (UPI ID or UPI number) and the name on that account
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS "upiId" text NOT NULL DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS "upiName" text NOT NULL DEFAULT '';
 -- Website texts edited in Admin → Website Texts ({ "page.key": "text" }; a missing key = built-in default)
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS texts jsonb NOT NULL DEFAULT '{}';
 
@@ -166,6 +183,280 @@ CREATE UNIQUE INDEX IF NOT EXISTS enquiries_dedupe_idx ON enquiries ("dedupeKey"
 CREATE INDEX IF NOT EXISTS enquiries_created_idx ON enquiries ("createdAt" DESC);
 CREATE INDEX IF NOT EXISTS enquiries_status_idx ON enquiries (status);
 CREATE INDEX IF NOT EXISTS enquiries_property_idx ON enquiries ("propertyId");
+-- readAt = when an admin marked it as read (empty = unread). Enquiries already handled before this existed count as read.
+DO $do$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'enquiries' AND column_name = 'readAt') THEN
+    ALTER TABLE enquiries ADD COLUMN "readAt" timestamptz;
+    UPDATE enquiries SET "readAt" = "updatedAt" WHERE status <> 'new';
+  END IF;
+END $do$;
+
+-- Bookings the admin enters. pdfToken / idToken: secret parts of the links guests get. aadhaar: encrypted
+CREATE TABLE IF NOT EXISTS bookings (
+  id text PRIMARY KEY,
+  seq bigserial,
+  "pdfToken" text NOT NULL UNIQUE,
+  "idToken" text NOT NULL UNIQUE,
+  status text NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'cancelled')),
+  "propertyId" text NOT NULL,
+  "propertyCode" text NOT NULL DEFAULT '',
+  "propertyTitle" text NOT NULL DEFAULT '',
+  "guestName" text NOT NULL,
+  phone text NOT NULL,
+  email text NOT NULL DEFAULT '',
+  "checkIn" text NOT NULL,
+  "checkOut" text NOT NULL,
+  "finalAmount" integer NOT NULL,
+  "tokenAmount" integer NOT NULL DEFAULT 0,
+  aadhaar bytea,
+  details jsonb NOT NULL DEFAULT '{}',
+  "emailedAt" timestamptz,
+  "createdAt" timestamptz NOT NULL DEFAULT now(),
+  "updatedAt" timestamptz NOT NULL DEFAULT now()
+);
+-- nights of this booking the admin opened again on the website
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "openDates" jsonb NOT NULL DEFAULT '[]';
+CREATE INDEX IF NOT EXISTS bookings_created_idx ON bookings ("createdAt" DESC);
+-- the admin who entered it ('' = before names were kept)
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "createdBy" text NOT NULL DEFAULT '';
+-- booking ID like FM001-JAN-001 (empty = made before these IDs: shown as BS-0001)
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS ref text;
+CREATE UNIQUE INDEX IF NOT EXISTS bookings_ref_key ON bookings (ref);
+-- Bookings from other sites (Airbnb, MakeMyTrip…) the admin enters: they block dates and count in the monthly report
+CREATE TABLE IF NOT EXISTS platform_bookings (
+  id text PRIMARY KEY,
+  "propertyId" text NOT NULL,
+  "propertyCode" text NOT NULL DEFAULT '',
+  "propertyTitle" text NOT NULL DEFAULT '',
+  room text NOT NULL DEFAULT '',
+  platform text NOT NULL,
+  reference text NOT NULL DEFAULT '',
+  "guestName" text NOT NULL,
+  phone text NOT NULL DEFAULT '',
+  guests integer NOT NULL DEFAULT 0,
+  "checkIn" text NOT NULL,
+  "checkOut" text NOT NULL,
+  amount integer NOT NULL,
+  commission integer NOT NULL DEFAULT 0,
+  notes text NOT NULL DEFAULT '',
+  "openDates" jsonb NOT NULL DEFAULT '[]',
+  "createdBy" text NOT NULL DEFAULT '',
+  "createdAt" timestamptz NOT NULL DEFAULT now(),
+  "updatedAt" timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS platform_bookings_checkin_idx ON platform_bookings ("checkIn");
+-- guest did not come: what the owner kept of the money (NULL = normal booking). Such a booking takes no dates
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "noShowKept" integer;
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "noShowKept" integer;
+-- diesel of a stay: only written down (Admin → Revenue), never part of the booking amount
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS diesel integer NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "dieselMode" text NOT NULL DEFAULT '';
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS diesel integer NOT NULL DEFAULT 0;
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "dieselMode" text NOT NULL DEFAULT '';
+-- extra amenities the guest takes: added to "finalAmount", worked out from details.extras at every save (0 = none)
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "extrasAmount" integer NOT NULL DEFAULT 0;
+-- money received after the token: [{ id, amount, date, mode, by }]
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payments jsonb NOT NULL DEFAULT '[]';
+-- Admin → Notes & Finance ("propertyId" '' = general, not for one property)
+CREATE TABLE IF NOT EXISTS finance_entries (
+  id text PRIMARY KEY,
+  kind text NOT NULL,
+  "propertyId" text NOT NULL DEFAULT '',
+  "propertyCode" text NOT NULL DEFAULT '',
+  "propertyTitle" text NOT NULL DEFAULT '',
+  amount integer NOT NULL,
+  date text NOT NULL,
+  category text NOT NULL,
+  mode text NOT NULL DEFAULT '',
+  details text NOT NULL DEFAULT '',
+  "createdBy" text NOT NULL DEFAULT '',
+  "createdAt" timestamptz NOT NULL DEFAULT now(),
+  "updatedAt" timestamptz NOT NULL DEFAULT now()
+);
+-- what was bought: [{ name, qty, price }]; "amount" is then worked out from it
+ALTER TABLE finance_entries ADD COLUMN IF NOT EXISTS items jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE finance_entries ADD COLUMN IF NOT EXISTS "paidTo" text NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS finance_entries_date_idx ON finance_entries (date);
+CREATE TABLE IF NOT EXISTS notes (
+  id text PRIMARY KEY,
+  "propertyId" text NOT NULL DEFAULT '',
+  "propertyCode" text NOT NULL DEFAULT '',
+  "propertyTitle" text NOT NULL DEFAULT '',
+  title text NOT NULL,
+  body text NOT NULL DEFAULT '',
+  "remindOn" text NOT NULL DEFAULT '',
+  pinned boolean NOT NULL DEFAULT false,
+  "doneAt" timestamptz,
+  "createdBy" text NOT NULL DEFAULT '',
+  "createdAt" timestamptz NOT NULL DEFAULT now(),
+  "updatedAt" timestamptz NOT NULL DEFAULT now()
+);
+-- ---- booking sites (Channel Manager, modules/channels) ----
+-- Bookings that came in by themselves: who sent them (ext…: the site's own id, so the same booking is never stored twice).
+-- Rows typed in by hand keep NULL there. status: a booking cancelled on the site stays in the list but takes no dates.
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'confirmed';
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS email text NOT NULL DEFAULT '';
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS rooms integer NOT NULL DEFAULT 1;
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "paymentStatus" text NOT NULL DEFAULT '';
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "bookedAt" timestamptz;
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "extProvider" text;
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "extId" text;
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "extPart" integer NOT NULL DEFAULT 0;
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "extRevision" text;
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "extAt" timestamptz;
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "extMissing" integer NOT NULL DEFAULT 0;
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "extFreed" boolean NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX IF NOT EXISTS platform_bookings_ext_idx ON platform_bookings ("extProvider", "extId", "extPart") WHERE "extId" IS NOT NULL;
+-- Accounts at the services that carry the updates. secret: encrypted, never sent to the browser
+CREATE TABLE IF NOT EXISTS channel_accounts (
+  provider text PRIMARY KEY,
+  secret bytea NOT NULL,
+  config jsonb NOT NULL DEFAULT '{}',
+  state jsonb NOT NULL DEFAULT '{}',
+  error text NOT NULL DEFAULT '',
+  "checkedAt" timestamptz,
+  "pulledAt" timestamptz,
+  "createdBy" text NOT NULL DEFAULT '',
+  "createdAt" timestamptz NOT NULL DEFAULT now()
+);
+-- Booking sites added by the admin, beside the built-in ones (channel.catalog.js). Their key in channel_links.channel is 'own:<name>'
+CREATE TABLE IF NOT EXISTS channel_sites (
+  name text PRIMARY KEY,
+  "createdBy" text NOT NULL DEFAULT '',
+  "createdAt" timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE channel_sites ADD COLUMN IF NOT EXISTS logo text NOT NULL DEFAULT ''; -- small PNG as a data: address, made in the browser
+-- Platforms the admin took off the list of a property (built-in or own)
+CREATE TABLE IF NOT EXISTS channel_hidden (
+  "propertyId" text NOT NULL,
+  channel text NOT NULL,
+  "createdBy" text NOT NULL DEFAULT '',
+  "createdAt" timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY ("propertyId", channel)
+);
+-- One property (or room category) here ↔ the same one at a service / booking site.
+-- pushed: rooms free per night as last accepted by the service; served: nights in the calendar the site read last
+CREATE TABLE IF NOT EXISTS channel_links (
+  id text PRIMARY KEY,
+  provider text NOT NULL,
+  channel text NOT NULL,
+  "propertyId" text NOT NULL,
+  room text NOT NULL DEFAULT '',
+  "remoteProperty" text NOT NULL DEFAULT '',
+  "remoteRoom" text NOT NULL DEFAULT '',
+  "remoteName" text NOT NULL DEFAULT '',
+  secret bytea,
+  token text UNIQUE,
+  pushed jsonb NOT NULL DEFAULT '{}',
+  served jsonb NOT NULL DEFAULT '[]',
+  "sentAt" timestamptz,
+  "fullAt" timestamptz,
+  "readAt" timestamptz,
+  error text NOT NULL DEFAULT '',
+  "errorAt" timestamptz,
+  "readError" text NOT NULL DEFAULT '',
+  "alertedAt" timestamptz,
+  "createdBy" text NOT NULL DEFAULT '',
+  "createdAt" timestamptz NOT NULL DEFAULT now(),
+  UNIQUE ("propertyId", room, channel)
+);
+-- nights closed at the site that are no bookings: its calendar is not open that far, or they were taken here already when it was connected
+-- last try to reach the site, whether it worked or not
+ALTER TABLE channel_links ADD COLUMN IF NOT EXISTS "triedAt" timestamptz;
+ALTER TABLE channel_links ADD COLUMN IF NOT EXISTS "ignored" jsonb NOT NULL DEFAULT '[]';
+CREATE UNIQUE INDEX IF NOT EXISTS channel_links_remote_idx ON channel_links (provider, "remoteProperty", "remoteRoom") WHERE provider <> 'ical';
+CREATE TABLE IF NOT EXISTS sync_logs (
+  id text PRIMARY KEY,
+  "linkId" text,
+  key text UNIQUE,
+  direction text NOT NULL,
+  "propertyId" text NOT NULL DEFAULT '',
+  "propertyCode" text NOT NULL DEFAULT '',
+  "propertyTitle" text NOT NULL DEFAULT '',
+  "bookingId" text NOT NULL DEFAULT '',
+  "bookingRef" text NOT NULL DEFAULT '',
+  source text NOT NULL DEFAULT '',
+  target text NOT NULL DEFAULT '',
+  action text NOT NULL DEFAULT '',
+  status text NOT NULL CHECK (status IN ('pending', 'synced', 'retrying', 'failed')),
+  attempts integer NOT NULL DEFAULT 0,
+  error text NOT NULL DEFAULT '',
+  "createdAt" timestamptz NOT NULL DEFAULT now(),
+  "updatedAt" timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS sync_logs_created_idx ON sync_logs ("createdAt" DESC);
+CREATE INDEX IF NOT EXISTS sync_logs_open_idx ON sync_logs ("linkId") WHERE status <> 'synced';
+-- Who blocked each date by hand (room: '' = whole property, else the room category's name)
+CREATE TABLE IF NOT EXISTS blocked_by (
+  "propertyId" text NOT NULL,
+  room text NOT NULL DEFAULT '',
+  day text NOT NULL,
+  by text NOT NULL DEFAULT '',
+  at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY ("propertyId", room, day)
+);
+-- ID photos uploaded by guests through the booking's link (front / back: encrypted JPEG)
+CREATE TABLE IF NOT EXISTS booking_guest_ids (
+  id text PRIMARY KEY,
+  "bookingId" text NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
+  name text NOT NULL,
+  "idType" text NOT NULL,
+  front bytea NOT NULL,
+  back bytea,
+  "createdAt" timestamptz NOT NULL DEFAULT now()
+);
+-- front is emptied when the photos are deleted, some time after the stay (name + ID type stay as a record)
+ALTER TABLE booking_guest_ids ALTER COLUMN front DROP NOT NULL;
+-- '' for IDs from before the form asked for them
+ALTER TABLE booking_guest_ids ADD COLUMN IF NOT EXISTS phone text NOT NULL DEFAULT '';
+ALTER TABLE booking_guest_ids ADD COLUMN IF NOT EXISTS email text NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS booking_guest_ids_booking_idx ON booking_guest_ids ("bookingId");
+-- the photos in the owner's Google Drive (front / back stay for the admin panel) and what still has to be deleted there
+ALTER TABLE booking_guest_ids ADD COLUMN IF NOT EXISTS "driveFront" text;
+ALTER TABLE booking_guest_ids ADD COLUMN IF NOT EXISTS "driveBack" text;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "driveFolderId" text;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "driveFolderName" text;
+-- "updatedAt" of the booking when its PDF was put in Drive: another value = the PDF there is old
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "drivePdfFor" timestamptz;
+-- which place a pasted Google Maps link is about (utils/directions.js)
+CREATE TABLE IF NOT EXISTS map_places (url text PRIMARY KEY, place text NOT NULL, "nameOnly" boolean NOT NULL DEFAULT false, at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS drive_deletes (id text PRIMARY KEY, kind text NOT NULL, at timestamptz NOT NULL DEFAULT now());
+
+-- background work (utils/jobs.js)
+CREATE TABLE IF NOT EXISTS jobs (
+  id text PRIMARY KEY,
+  type text NOT NULL,
+  payload jsonb NOT NULL DEFAULT '{}',
+  status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'done', 'failed')),
+  attempts integer NOT NULL DEFAULT 0,
+  "maxAttempts" integer NOT NULL DEFAULT 1,
+  "uniqueKey" text,
+  "runAt" timestamptz NOT NULL DEFAULT now(),
+  "lockedAt" timestamptz,
+  "lockedBy" text,
+  result jsonb,
+  error text NOT NULL DEFAULT '',
+  "createdAt" timestamptz NOT NULL DEFAULT now(),
+  "finishedAt" timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS jobs_unique_idx ON jobs ("uniqueKey") WHERE status = 'queued';
+CREATE INDEX IF NOT EXISTS jobs_waiting_idx ON jobs ("runAt") WHERE status IN ('queued', 'running');
+CREATE INDEX IF NOT EXISTS jobs_finished_idx ON jobs (type, "finishedAt" DESC);
+-- requests already carried out, with their answer (middlewares/idempotent.js); answer is encrypted
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+  "userId" text NOT NULL,
+  key text NOT NULL,
+  hash text NOT NULL,
+  status integer,
+  answer bytea,
+  at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY ("userId", key)
+);
+CREATE INDEX IF NOT EXISTS bookings_property_idx ON bookings ("propertyId", "checkIn");
+CREATE INDEX IF NOT EXISTS platform_bookings_property_idx ON platform_bookings ("propertyId", "checkIn");
+
+-- one-time data changes already made
+CREATE TABLE IF NOT EXISTS data_fixes (name text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now());
 
 CREATE TABLE IF NOT EXISTS content_snapshots (
   id text PRIMARY KEY,
@@ -201,6 +492,15 @@ CREATE TABLE IF NOT EXISTS property_photos (
   UNIQUE ("propertyId", file)
 );
 `
+
+/** Runs fn while no other server runs something under the same number (waits for its turn) */
+export async function alone(number, fn) {
+  const c = await pool.connect()
+  try { await c.query('SELECT pg_advisory_lock($1)', [number]); return await fn() }
+  finally { await c.query('SELECT pg_advisory_unlock($1)', [number]).then(() => c.release(), e => c.release(e)) }
+}
+/** Inside tx(): everything that takes dates of one property goes one after the other, so two people cannot book the same night */
+export const lockDates = propertyId => query(`SELECT pg_advisory_xact_lock(hashtextextended('dates:' || $1, 0))`, [propertyId])
 
 async function migrate() {
   // one start at a time creates tables (two servers starting together must not collide)

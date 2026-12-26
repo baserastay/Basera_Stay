@@ -1,5 +1,5 @@
-import { z } from 'zod'
-import { propertyFields } from '../properties/property.validation.js'
+import { z, says, patchOf } from '../../utils/zod.js'
+import { propertyFields, strictRulesList } from '../properties/property.validation.js'
 import { heroSchema, trustedBySchema, reviewsSchema, contactSchema, stayTypesSchema, textsSchema } from '../settings/settings.validation.js'
 import { isValidDate } from '../../utils/dates.js'
 
@@ -13,7 +13,7 @@ const legacyProperty = propertyFields.extend({
 })
 
 // Empty slide images / video URLs (e.g. a field the admin cleared) are dropped, not an error
-const dropEmpty = key => v => (v && typeof v === 'object' && Array.isArray(v[key]) ? { ...v, [key]: v[key].filter(x => x && String(x.image ?? x.videoUrl ?? '').trim()) } : v)
+const dropEmpty = key => v => (v && typeof v === 'object' && Array.isArray(v[key]) ? { ...v, [key]: v[key].filter(x => x && String(x.image || x.videoUrl || '').trim()) } : v)
 
 const contentFields = z.object({
   version: z.string().max(40).optional(), // last version the admin loaded → detects conflicting saves
@@ -24,6 +24,7 @@ const contentFields = z.object({
   contact: contactSchema.optional(),
   stayTypes: stayTypesSchema.optional(),
   texts: textsSchema.optional(),
+  strictRules: patchOf(z.object({ FM: strictRulesList, AB: strictRulesList, HL: strictRulesList })).optional(), // admin only, common per type
   properties: z.array(legacyProperty).max(1000),
   trash: z.array(legacyProperty).max(1000).default([]),
 })
@@ -48,9 +49,9 @@ const uniqueIds = (c, ctx) => {
 export const contentBody = contentFields.superRefine(uniqueIds)
 // PUT /api/content: the version is required, otherwise the conflict check could be skipped by leaving it out
 const STALE = 'Your admin page is out of date. Reload it and save again.'
-export const contentSaveBody = contentFields.extend({ version: z.string({ required_error: STALE, invalid_type_error: STALE }).max(40) }).superRefine(uniqueIds)
+export const contentSaveBody = contentFields.extend({ version: z.string({ error: says(STALE) }).max(40) }).superRefine(uniqueIds)
 
 export const legacyLoginBody = z.object({
-  username: z.string({ required_error: 'Please enter both email/username and password.' }).trim().min(1, 'Please enter both email/username and password.').max(254),
-  password: z.string({ required_error: 'Please enter both email/username and password.' }).min(1, 'Please enter both email/username and password.').max(128),
+  username: z.string({ error: says('Please enter both email/username and password.') }).trim().min(1, 'Please enter both email/username and password.').max(254),
+  password: z.string({ error: says('Please enter both email/username and password.') }).min(1, 'Please enter both email/username and password.').max(128),
 })

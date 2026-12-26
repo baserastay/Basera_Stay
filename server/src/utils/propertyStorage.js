@@ -14,6 +14,10 @@
 import fs from 'node:fs'
 import { env } from '../config/env.js'
 import { query, newId, isDuplicate, tx } from '../config/db.js'
+import { breaker, CircuitOpenError } from './breaker.js'
+import { ApiError } from './ApiError.js'
+
+const aws = breaker('Photo storage (S3)', { fails: 8, coolMs: 15_000 })
 
 export const s3Enabled = () => !!env.s3
 export const isPropertyId = v => typeof v === 'string' && /^\d{1,9}$/.test(v)
@@ -30,7 +34,9 @@ let sdk, client
 export async function s3() {
   if (!client) {
     sdk = await import('@aws-sdk/client-s3')
-    client = new sdk.S3Client({ region: env.s3.region }) // credentials: env vars / ~/.aws / IAM role (standard AWS chain)
+    const c = new sdk.S3Client({ region: env.s3.region }), send = c.send.bind(c) // credentials: env vars / ~/.aws / IAM role (standard AWS chain)
+    c.send = (...a) => aws(() => send(...a)) // also used by the SDK's own waiters
+    client = c
   }
   return { c: client, sdk }
 }
@@ -305,6 +311,7 @@ export async function sendPropertyFile(req, res, next) {
     if (s === 304) return res.status(304).set('Cache-Control', CACHE).end()
     if (s === 404 || s === 403 || notFound(e) || e?.name === 'NoSuchKey') return res.status(404).set('Cache-Control', 'no-store').end()
     if (s === 416) return res.status(416).end()
+    if (e instanceof CircuitOpenError) return next(new ApiError(503, 'Photos are not available right now. Please try again in a moment.'))
     next(e)
   }
 }

@@ -3,6 +3,7 @@ import { img, imgSet } from '@/lib/img'
 import { photoAlt } from '@/lib/altText'
 
 import React, { useState, useEffect, useRef } from 'react'
+import { Skeleton } from './Placeholder'
 import Link from 'next/link'
 import ImageModal from '@/app/components/ImageModal'
 import AvailabilityCalendar from '@/app/components/AvailabilityCalendar'
@@ -11,10 +12,12 @@ import { phoneLinks, usePrimaryContact, useContactPageTexts } from '@/lib/contac
 import { useDialog } from '@/app/components/useDialog'
 import { PlatformBadges } from '@/lib/platforms'
 import { kindLabel, stayKind, stayTypesOf } from '@/lib/propertyTypes'
-import { saveEnquiry, sendEnquiryEmail, validPhone, todayKey } from '@/lib/saveEnquiry'
+import { useToday } from '@/lib/useToday'
+import { addDays, outdated, stayProblems } from '@/lib/stayDates'
+import { saveEnquiry, sendEnquiryEmail, validPhone, latestDate } from '@/lib/saveEnquiry'
 import { bookedSet, stayNights, NO_PHOTO } from '@/app/components/PropertyGallery'
 import { maxGuestsOf } from '@/lib/guestOptions'
-import { isMapLink, placeFromMapLink } from '@/lib/mapLink'
+import { directionsTo, isMapLink, placeFromMapLink } from '@/lib/mapLink'
 import { useGuestText } from '@/lib/guestText'
 import { useT } from '@/lib/texts'
 import { parseAmenity } from '@/lib/amenity'
@@ -464,8 +467,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
   const submitting = useRef(false) // blocks a second submit before React re-renders the disabled button
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [sendFailed, setSendFailed] = useState(false)
-  const today = todayKey()
-  const nextDay = (k: string) => { const d = new Date(k + 'T00:00:00'); if (isNaN(d.getTime())) return today; d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+  const today = useToday(), latest = addDays(today, 730) || undefined
   // Same rule as the Gallery search: nights from check-in up to (not including) check-out.
   // Booked nights only warn — this is an enquiry, the guest may still send it.
   const bookedClash = property && inquiryForm.checkInDate && inquiryForm.checkOutDate > inquiryForm.checkInDate
@@ -478,12 +480,11 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
   // property's limit) is dropped instead of pre-filled.
   const prefilled = useRef(false)
   useEffect(() => {
-    if (prefilled.current || !loaded) return
+    if (prefilled.current || !loaded || !today) return
     prefilled.current = true
     const q = new URLSearchParams(window.location.search)
-    const DATE = /^\d{4}-\d{2}-\d{2}$/
     const ci = q.get('checkIn') ?? '', co = q.get('checkOut') ?? '', g = q.get('guests') ?? ''
-    const datesOk = DATE.test(ci) && DATE.test(co) && ci >= today && co > ci
+    const datesOk = !stayProblems(ci, co, { from: today, to: latestDate() }).length
     // a group above the limit is kept too: the "does not accept bookings" note + Call us then shows
     const guestsOk = G.options.includes(g)
     if (!datesOk && !guestsOk) return
@@ -503,14 +504,16 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
 
   const handleInquiryChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target
+    const emptied = name === 'checkInDate' && outdated(value, inquiryForm.checkOutDate)
     setInquiryForm(prev => {
       const next = { ...prev, [name]: value }
       // a check-out that is no longer after the new check-in is cleared (same as the Gallery search)
-      if (name === 'checkInDate' && next.checkOutDate && next.checkOutDate <= value) next.checkOutDate = ''
+      if (name === 'checkInDate' && outdated(value, next.checkOutDate)) next.checkOutDate = ''
       return next
     })
     const key = ({ fullName: 'fullName', phoneNumber: 'phoneNumber', email: 'email', numberOfGuests: 'numberOfGuests', checkInDate: 'checkInDate', checkOutDate: 'checkOutDate' } as Record<string, string>)[name]
-    if (key && fieldErrors[key]) setFieldErrors(prev => ({ ...prev, [key]: '' }))
+    if (name === 'checkInDate' || name === 'checkOutDate') setFieldErrors(prev => ({ ...prev, [name]: '', checkOutDate: emptied ? t('property.errCheckOutOrder') : '' }))
+    else if (key && fieldErrors[key]) setFieldErrors(prev => ({ ...prev, [key]: '' }))
     if (sendFailed) setSendFailed(false)
   }
 
@@ -528,10 +531,10 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
     else if (!phone) errs.phoneNumber = t('property.errPhoneDigits')
     if (!email) errs.email = t('property.errEmailRequired')
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errs.email = t('property.errEmailInvalid')
-    if (!inquiryForm.checkInDate) errs.checkInDate = t('property.errCheckInRequired')
-    else if (inquiryForm.checkInDate < today) errs.checkInDate = t('property.errCheckInPast')
-    if (!inquiryForm.checkOutDate) errs.checkOutDate = t('property.errCheckOutRequired')
-    else if (inquiryForm.checkInDate && inquiryForm.checkOutDate <= inquiryForm.checkInDate) errs.checkOutDate = t('property.errCheckOutOrder')
+    for (const { field, code } of stayProblems(inquiryForm.checkInDate, inquiryForm.checkOutDate, { from: today, to: latestDate() })) {
+      const key = { missing: field === 'checkIn' ? 'errCheckInRequired' : 'errCheckOutRequired', invalid: 'errDateInvalid', past: 'errCheckInPast', far: 'errTooFarAhead', same: 'errSameDay', order: 'errCheckOutOrder', long: 'errTooLong' }[code]
+      errs[field === 'checkIn' ? 'checkInDate' : 'checkOutDate'] = t(`property.${key}`)
+    }
     const tooMany = G.limitError(inquiryForm.numberOfGuests, maxGuests)
     if (tooMany) errs.numberOfGuests = tooMany
     setFieldErrors(errs)
@@ -647,8 +650,8 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
     }
     // 3) still loading
     return (
-      <div style={{ padding: '2rem', textAlign: 'center' }} role="status">
-        <h2>{t('property.loading')}</h2>
+      <div style={{ maxWidth: 1400, margin: '0 auto', padding: '2rem 1rem', display: 'grid', gap: 16 }}>
+        <Skeleton kind="card" count={1} label={t('property.loading')} /><Skeleton kind="tile" count={3} label="" />
       </div>
     )
   }
@@ -1346,7 +1349,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                         </div>
                         <div className="rc-price">₹{r.price.toLocaleString('en-IN')}<span> {t('property.roomPerNight')}</span></div>
                         <div className="rc-tags">
-                          <span>🛏️ 1 Bedroom</span><span>🚿 1 Washroom</span><span>👥 {r.guests || 2} Guests</span>
+                          <span>🛏️ 1 Bedroom</span><span>🚿 1 Washroom</span><span>👥 {r.guests || 2} {r.guests === 1 ? 'Guest' : 'Guests'}</span>
                           {(r.images?.length ?? 0) > 0 && <span>📷 {r.images!.length}</span>}
                         </div>
                         {r.features && <p className="rc-feat">{r.features}</p>}
@@ -1464,7 +1467,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               <h2 style={{ fontSize: '1.8rem', color: '#333', margin: '0 0 0.5rem', fontWeight: 600, fontFamily: 'inherit' }}>{t('property.locationTitle')}</h2>
               <p style={{ color: '#666', margin: '0 0 1rem', fontSize: '0.95rem' }}>📍 {property.location || t('property.locationFallback')}</p>
               {(() => {
-                // exact link from admin wins for "Open in Google Maps"; the embedded map needs a place/address
+                // "Open in Google Maps" opens directions; the embedded map needs a place/address
                 const linkOk = isMapLink(property.mapUrl)
                 const place = property.mapQuery || placeFromMapLink(property.mapUrl) || property.location
                 if (!place && !linkOk) return <div style={{ flex: 1, minHeight: 200, borderRadius: 10, background: '#f5f5f5', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999', fontSize: '0.9rem' }}>{t('property.mapSoon')}</div>
@@ -1472,7 +1475,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   <>
                     {place && <iframe title={t('property.mapTitle')} src={`https://www.google.com/maps?q=${encodeURIComponent(place)}&output=embed`}
                       style={{ width: '100%', flex: 1, minHeight: 260, border: 0, borderRadius: 10 }} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />}
-                    <a href={linkOk ? property.mapUrl!.trim() : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`} target="_blank" rel="noopener noreferrer"
+                    <a href={directionsTo(property)} target="_blank" rel="noopener noreferrer"
                       style={{ marginTop: 12, fontSize: '0.9rem', color: '#1a73e8', textDecoration: 'none', fontWeight: 500 }}>{t('property.openMaps')}</a>
                   </>
                 )
@@ -1836,7 +1839,8 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   onChange={handleInquiryChange}
                   required
                   placeholder={t('property.phDate')}
-                  min={today}
+                  min={today || undefined}
+                  max={latest}
                   style={{
                     width: '100%',
                     padding: '0.75rem',
@@ -1870,7 +1874,8 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   onChange={handleInquiryChange}
                   required
                   placeholder={t('property.phDate')}
-                  min={inquiryForm.checkInDate ? nextDay(inquiryForm.checkInDate) : nextDay(today)}
+                  min={addDays(inquiryForm.checkInDate, 1) || addDays(today, 1) || undefined}
+                  max={latest}
                   style={{
                     width: '100%',
                     padding: '0.75rem',

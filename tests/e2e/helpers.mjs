@@ -11,7 +11,8 @@ export const browser = () => (browserPromise ??= chromium.launch({
   headless: true,
   ...(process.env.PW_EXECUTABLE ? { executablePath: process.env.PW_EXECUTABLE } : { channel: process.env.PW_CHANNEL || 'chrome' }),
 }))
-export const closeBrowser = async () => { if (browserPromise) await (await browserPromise).close(); browserPromise = undefined }
+// Chrome can be gone while Playwright still waits for it: at most 10 seconds (run.mjs ends the finished test process)
+export const closeBrowser = async () => { if (browserPromise) await Promise.race([(await browserPromise).close(), new Promise(r => setTimeout(r, 10_000))]); browserPromise = undefined }
 
 export const MOBILE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }
 export const DESKTOP = { viewport: { width: 1366, height: 768 } }

@@ -1,6 +1,6 @@
 // Loads and validates environment variables once. The app refuses to start with bad config.
 import path from 'node:path'
-import { z } from 'zod'
+import { z } from '../utils/zod.js'
 
 // "Today", "this week" and occupancy are counted in the business's time zone, not the server's.
 // Hosting servers usually run in UTC, which would make India's day start at 5:30 AM.
@@ -17,6 +17,11 @@ const schema = z.object({
   MONGODB_URI: z.string().optional(),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   JWT_EXPIRES_IN: z.string().regex(/^\d+[smhd]$/, 'JWT_EXPIRES_IN must look like 30m, 12h or 7d').default('12h'),
+  // Redis shared by all copies of the API: cached public answers, request counters. Empty = works without it (one copy only)
+  REDIS_URL: z.string().trim().regex(/^rediss?:\/\//, 'REDIS_URL must start with redis:// or rediss://').optional().or(z.literal('')),
+  REDIS_PREFIX: z.string().trim().default('basera:'),
+  // false = this copy only answers requests; the background work (emails, Google Drive, clean-up) is done by `npm run worker`
+  RUN_WORKER: z.enum(['true', 'false']).default('true').transform(v => v === 'true'),
   COOKIE_NAME: z.string().default('fs_token'),
   // How many proxies sit in front of the API (Next.js rewrite = 1). Used for real client IPs in rate limits.
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(1),
@@ -37,6 +42,19 @@ const schema = z.object({
   S3_BUCKET_PREFIX: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,40}$/, 'S3_BUCKET_PREFIX: 2-41 lowercase letters, digits or dashes').optional().or(z.literal('')),
   S3_BUCKET: z.string().trim().optional(),
   AWS_REGION: z.string().trim().optional(),
+  // Address guests open (links in booking PDFs / messages). Empty = https://baserastay.in in production, else the first CORS_ORIGINS entry
+  SITE_URL: z.string().trim().url().optional().or(z.literal('')),
+  // Key for guests' ID photos and Aadhaar numbers (empty = JWT_SECRET is used). Never change it once bookings exist.
+  ID_ENCRYPTION_KEY: z.string().min(32, 'ID_ENCRYPTION_KEY must be at least 32 characters').optional().or(z.literal('')),
+  // Google script that saves guests' ID photos in the owner's Drive (empty = they stay in the database). See server/google-drive/README.md
+  GOOGLE_DRIVE_SCRIPT_URL: z.string().trim().regex(/^(https:\/\/script\.google\.com\/|http:\/\/127\.0\.0\.1[:/])/, 'GOOGLE_DRIVE_SCRIPT_URL must start with https://script.google.com/').optional().or(z.literal('')),
+  GOOGLE_DRIVE_SCRIPT_KEY: z.string().trim().min(32, 'GOOGLE_DRIVE_SCRIPT_KEY must be at least 32 characters').optional().or(z.literal('')),
+  // Email account that sends booking PDFs (empty = no emails)
+  SMTP_HOST: z.string().trim().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().default(465),
+  SMTP_USER: z.string().trim().optional(),
+  SMTP_PASS: z.string().optional(),
+  MAIL_FROM: z.string().trim().optional(),
   ALLOW_REGISTRATION: z.enum(['true', 'false']).default('true').transform(v => v === 'true'),
 })
 
@@ -54,6 +72,7 @@ export const env = {
   ...parsed.data,
   isProd: parsed.data.NODE_ENV === 'production',
   corsOrigins: parsed.data.CORS_ORIGINS.split(',').map(s => s.trim()).filter(Boolean),
+  siteUrl: (parsed.data.SITE_URL || (parsed.data.NODE_ENV === 'production' ? 'https://baserastay.in' : parsed.data.CORS_ORIGINS.split(',')[0].trim())).replace(/\/$/, ''),
   uploadDir: path.resolve(process.cwd(), parsed.data.UPLOAD_DIR),
   s3: (parsed.data.S3_BUCKET_MODE === 'shared' ? parsed.data.S3_BUCKET : parsed.data.S3_BUCKET_PREFIX)
     ? { mode: parsed.data.S3_BUCKET_MODE, bucketPrefix: parsed.data.S3_BUCKET_PREFIX, bucket: parsed.data.S3_BUCKET, region: parsed.data.AWS_REGION }

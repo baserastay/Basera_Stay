@@ -20,6 +20,7 @@ export function duplicateOf(src: PropertyItem, id: string, title: string): Prope
     code: '',                      // automatic code (BAS + id) until you set one
     images: [], coverImage: '', imageAlts: {}, // photos are of the original place
     bookedDates: [],                // the original's bookings are not the copy's
+    wifiName: '', wifiPassword: '', caretakerName: '', caretakerPhone: '', upiId: '', upiName: '', // per place
     mapUrl: '',                     // exact location link is per place (the address text is kept)
     airbnbUrl: '', mmtUrl: '', bookingUrl: '',
     listings: (Array.isArray(src.listings) ? src.listings : []).map(l => ({ ...l, url: '' })), // keep the platforms, empty links

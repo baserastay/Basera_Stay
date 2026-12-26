@@ -89,7 +89,7 @@ Run the tests any time with `npm test` (downloads a temporary MongoDB the first 
 
 ## 3. Security
 
-- Passwords hashed with **bcrypt** (cost 12). Never returned by the API.
+- Passwords hashed with **Argon2id** (19 MB, 2 passes). Older bcrypt hashes keep working and are replaced at the next login. Never returned by the API.
 - **JWT** in an **httpOnly, SameSite=Lax** cookie (`Secure` in production). Also accepted as `Authorization: Bearer`.
 - Each token carries a `tokenVersion`. Logout, password change, block and role change bump it, so **old tokens stop working at once**.
 - Blocked users are rejected on every request, not only at login.
@@ -211,3 +211,33 @@ Errors: `{ "success": false, "error": "message", "details"?: [{field, message}] 
   Don't expose port 5050 to the internet directly. Let visitors reach it only through the website.
 - Run the API with a process manager (pm2 / systemd / Render / Railway) behind HTTPS.
 - Uploaded files are stored on disk (`UPLOAD_DIR`). On hosts with temporary disks, move them to S3 / Cloudinary.
+
+## 7. More than one copy (scaling)
+
+Nothing is needed for one copy: leave `REDIS_URL` empty and `RUN_WORKER=true`. For several copies:
+
+1. **Redis**: set `REDIS_URL` on every copy. Public answers (`/api/content`, `/api/v1/properties`, `/api/v1/settings`) are kept for 60 seconds and dropped at once after every change; request limits are counted together. When Redis is down the API answers from the database and counts in memory. Nothing personal is ever stored there. `GET /health` shows `redis: up / down`.
+2. **Photos**: use S3 (or one `UPLOAD_DIR` shared by all copies). Otherwise a photo exists only on the machine it was uploaded to.
+3. **Same secrets**: `JWT_SECRET` and `ID_ENCRYPTION_KEY` must be the same everywhere. Logins are signed cookies checked against the database, so any copy can answer any request.
+4. **Background work** (emails, Google Drive, WhatsApp alert, clean-up) waits in the table `jobs` and is done by exactly one copy. It runs inside the API; to keep it apart, set `RUN_WORKER=false` on the API copies and run one `npm run worker`.
+5. **Load balancer**: `../deploy/nginx.conf` (Brotli, Gzip, several copies) and `../deploy/ecosystem.config.cjs` (pm2). With the extra local proxy on port 5000 set `TRUST_PROXY=1` as long as it does not add its own `X-Forwarded-For` (the example does not).
+6. **Database connections**: every copy opens up to 10. PostgreSQL allows 100 by default.
+
+Tests: `npm test`; with a real Redis also `TEST_REDIS_URL=redis://localhost:6379 npm test` (only its own keys are touched).
+
+## 8. Channel Manager (booking sites)
+
+Plan, limits and sources: `docs/channel-manager.md`. Code: `src/modules/channels`. Admin → Channel Manager. Nothing is connected until the owner enters real access data.
+
+| Way | Sites | Speed | Needs |
+|---|---|---|---|
+| Channex (channel manager) | MakeMyTrip/Goibibo, Booking.com, Agoda, Airbnb | seconds, both directions | paid Channex account, sites connected there, API key |
+| MyTravaly API | MyTravaly | out: seconds, sold nights noticed every 15 minutes | channel manager ID, key, API address, access token per hotel |
+| Calendar link (iCal) | MakeMyTrip, Airbnb, Booking.com, Agoda (some accounts) | we read every 5 minutes; the sites read ours every few hours | public `https://` address (`SITE_URL`) |
+
+- **One truth**: free rooms are always worked out from `bookings` + `platform_bookings` + dates blocked by hand. A cancellation can never open a night another booking takes.
+- **Out**: a booking and its `sync_logs` rows are saved in one transaction; the background job `channel-push` sends only the changed nights, one job per connected property. Failed: 5 more tries, then every 15 minutes; the owner gets one WhatsApp message (`WHATSAPP_*`).
+- **In**: `channel-pull` (webhook + every 5 minutes) and `channel-ical`. A message is confirmed to Channex only after it is stored; the same message twice changes nothing.
+- **Keys** are encrypted with `ID_ENCRYPTION_KEY`. If that key changes, connect the accounts again.
+- Called from outside through the website: `GET /api/v1/channels/ical/<secret>.ics` (dates only) and `POST /api/v1/channels/channex/webhook` (secret header).
+- The jobs run in the API or in `worker.js`: one of them must always be running.

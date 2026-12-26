@@ -7,13 +7,12 @@ import { createPortal } from 'react-dom'
 import { useDialog } from '@/app/components/useDialog'
 import { usePrimaryContact } from '@/lib/contactInfo'
 import { useT } from '@/lib/texts'
-import { HOTEL_TAG } from '@/lib/propertyTypes'
 
 const LINKS = [
   { key: 'site.menuHome', href: '/', icon: '🏠' },
   { key: 'site.menuFarmhouses', href: '/farmhouses-in-gurgaon', icon: '🏡' },
-  { key: 'site.navAirbnb', href: '/farmhouses-in-gurgaon?type=hotel', icon: '🏠' },
-  { key: 'site.navHotel', href: `/farmhouses-in-gurgaon?type=${HOTEL_TAG}`, icon: '🏨' },
+  { key: 'site.navAirbnb', href: '/airbnb-in-gurgaon', icon: '🏠' },
+  { key: 'site.navHotel', href: '/hotels-in-gurgaon', icon: '🏨' },
   { key: 'site.menuContact', href: '/contact', icon: '✉️' },
 ]
 

@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { usePrimaryContact, useSiteDetails, useSiteText } from '@/lib/contactInfo'
 import { useT } from '@/lib/texts'
-import { HOTEL_TAG } from '@/lib/propertyTypes'
 
 const Footer = () => {
   // "Go to Admin" only on the Contact page
@@ -142,10 +141,10 @@ const Footer = () => {
             <Link className="ft-link" href="/farmhouses-in-gurgaon?type=farm" style={{ fontSize: '0.9rem', color: '#333', textDecoration: 'none' }}>
               {t('site.footerFarmhouse')}
             </Link>
-            <Link className="ft-link" href="/farmhouses-in-gurgaon?type=hotel" style={{ fontSize: '0.9rem', color: '#333', textDecoration: 'none' }}>
+            <Link className="ft-link" href="/airbnb-in-gurgaon" style={{ fontSize: '0.9rem', color: '#333', textDecoration: 'none' }}>
               {t('site.footerAirbnb')}
             </Link>
-            <Link className="ft-link" href={`/farmhouses-in-gurgaon?type=${HOTEL_TAG}`} style={{ fontSize: '0.9rem', color: '#333', textDecoration: 'none' }}>
+            <Link className="ft-link" href="/hotels-in-gurgaon" style={{ fontSize: '0.9rem', color: '#333', textDecoration: 'none' }}>
               {t('site.footerHotel')}
             </Link>
             <Link className="ft-link" href="/contact" style={{ fontSize: '0.9rem', color: '#333', textDecoration: 'none' }}>

@@ -5,12 +5,13 @@ import './mobile.css'
 import localFont from 'next/font/local'
 import { ContentProvider } from '@/lib/useContent'
 import { getInitialContent } from '@/lib/serverContent'
+import PageFade from './components/PageFade'
 import StyledJsxRegistry from './StyledJsxRegistry'
 import { textOf } from '@/lib/texts/groups'
 import { SITE_URL, SITE_NAME, DEFAULT_EMAIL, DEFAULT_INSTAGRAM } from '@/lib/site'
 
 const inter = localFont({
-  src: '../public/fonts/customfont.ttf',
+  src: '../public/fonts/customfont.woff2',
   variable: '--font-custom'
 })
 
@@ -119,7 +120,7 @@ export default async function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
         />
       </head>
-      <body className={inter.className}><StyledJsxRegistry><ContentProvider initial={initialContent}>{children}</ContentProvider></StyledJsxRegistry></body>
+      <body className={inter.className}><StyledJsxRegistry><PageFade /><ContentProvider initial={initialContent}>{children}</ContentProvider></StyledJsxRegistry></body>
     </html>
   )
 }

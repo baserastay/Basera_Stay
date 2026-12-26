@@ -10,7 +10,7 @@ export const notFound = (req, _res, next) => next(ApiError.notFound(`Route not f
 // eslint-disable-next-line no-unused-vars
 export function errorHandler(err, req, res, _next) {
   // A failed upload must not leave half the files on disk
-  for (const f of req.files ?? []) if (f?.path) fs.unlink(f.path, () => {}) // (an interrupted file has no path yet)
+  for (const f of Array.isArray(req.files) ? req.files : []) if (f?.path) fs.unlink(f.path, () => {}) // (an interrupted file has no path yet)
   let e = err
   if (isDuplicate(err)) e = ApiError.conflict(`${duplicateField(err)} already exists`)
   else if (err?.code === '23514' || err?.code === '23502' || err?.code === '22P02') e = ApiError.badRequest('Invalid data') // check / not-null / bad value

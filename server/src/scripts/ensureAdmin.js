@@ -1,4 +1,4 @@
-import bcrypt from 'bcryptjs'
+import { checkPassword, hashPassword } from '../utils/password.js'
 import { userRepository } from '../modules/users/user.repository.js'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -37,16 +37,17 @@ export async function ensureAdmin(a) {
   if (byName && !byEmail) throw new Error(`Login ID "${username}" already belongs to ${byName.email}. Pick a different ${a.key || 'ADMIN'}_USERNAME.`)
 
   if (byEmail) {
-    const samePw = await bcrypt.compare(a.password, byEmail.password || '')
+    const { ok: samePw, stale } = await checkPassword(a.password, byEmail.password || '')
     const patch = { role: 'admin', status: 'active', username: username || byEmail.username, failedLogins: 0, lockUntil: undefined }
     if (a.name && a.name !== byEmail.name) patch.name = a.name
     // only change password / log out other sessions when the password actually changed
-    if (!samePw) Object.assign(patch, { password: await bcrypt.hash(a.password, 12), tokenVersion: (byEmail.tokenVersion || 0) + 1 })
+    if (stale) patch.password = await hashPassword(a.password)
+    if (!samePw) Object.assign(patch, { password: await hashPassword(a.password), tokenVersion: (byEmail.tokenVersion || 0) + 1 })
     byEmail.set(patch); await byEmail.save()
     console.log(`✅ Admin ${samePw ? 'checked' : 'updated (new password)'}: ${email}${patch.username ? ` (login ID: ${patch.username})` : ''}`)
     return byEmail
   }
-  const u = await userRepository.create({ name: a.name, email, username, password: await bcrypt.hash(a.password, 12), role: 'admin' })
+  const u = await userRepository.create({ name: a.name, email, username, password: await hashPassword(a.password), role: 'admin' })
   console.log(`✅ Admin created: ${email}${username ? ` (login ID: ${username})` : ''}`)
   return u
 }

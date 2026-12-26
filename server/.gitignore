@@ -1,2 +1,4 @@
 node_modules/
 .env
+# the Google script with the real key
+google-drive/Code.local.gs

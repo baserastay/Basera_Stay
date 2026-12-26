@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from './zod.js'
 
 // A link the website may put in href/src: a path on this site ("/x", not "//host") or an http(s) URL.
 // Blocks javascript:, data:, vbscript: … and protocol-relative links.

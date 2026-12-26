@@ -65,10 +65,13 @@ const Slideshow = () => {
           }}
         >
           {/* a real <img> (not a CSS background) so Google indexes the photo and reads its alt text (Admin → Hero → Alt text) */}
+          {/* phones (portrait): the whole photo is shown, the empty space above/below is filled by a blurred copy of it */}
           {loaded.has(index) && (
-            <img src={img(slide.image, 1920)} srcSet={imgSet(slide.image, 2048)} sizes="100vw" alt={slide.alt?.trim() || hero?.title?.trim() || "Farmhouse in Gurgaon"}
-              fetchPriority={index === 0 ? 'high' : 'auto'} loading={index === 0 ? 'eager' : 'lazy'} decoding="async"
-              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center' }} />
+            <img className="slide-img-blur" src={img(slide.image, 256)} alt="" aria-hidden="true" loading="lazy" decoding="async" />
+          )}
+          {loaded.has(index) && (
+            <img className="slide-img" src={img(slide.image, 1920)} srcSet={imgSet(slide.image, 2048)} sizes="100vw" alt={slide.alt?.trim() || hero?.title?.trim() || "Farmhouse in Gurgaon"}
+              fetchPriority={index === 0 ? 'high' : 'auto'} loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />
           )}
           <div style={{
             position: 'absolute',

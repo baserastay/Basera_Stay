@@ -5,12 +5,12 @@
 export const PROPERTY_DEFAULTS = {
   title: '', location: '', price: '', bedrooms: 0, bathrooms: 0, beds: 0, images: [], imageAlts: {}, description: '', amenities: [], faqs: [],
   cardTitle: '', cardLocation: '', cardPrice: '', coverImage: '',
-  propertyType: 'Farmhouse', guests: '', showPool: false, poolLabel: 'Swimming Pool', houseRules: [], roomTypes: [], mapQuery: '', mapUrl: '', code: '', slug: '',
+  propertyType: 'Farmhouse', guests: '', showPool: false, poolLabel: 'Swimming Pool', houseRules: [], strictRules: [], wifiName: '', wifiPassword: '', paidExtras: [], caretakerName: '', caretakerPhone: '', upiId: '', upiName: '', roomTypes: [], mapQuery: '', mapUrl: '', code: '', slug: '',
   airbnbUrl: '', mmtUrl: '', bookingUrl: '', listings: null,
   bookedDates: [], hidden: false, order: 0, deletedAt: null,
 }
 export const PROPERTY_COLUMNS = Object.keys(PROPERTY_DEFAULTS)
-export const JSON_COLUMNS = new Set(['images', 'imageAlts', 'amenities', 'faqs', 'houseRules', 'roomTypes', 'listings', 'bookedDates'])
+export const JSON_COLUMNS = new Set(['images', 'imageAlts', 'amenities', 'faqs', 'houseRules', 'strictRules', 'paidExtras', 'roomTypes', 'listings', 'bookedDates'])
 const TRIMMED = ['title', 'location', 'price']
 
 // Only known columns; FAQ / listing entries keep only their own fields (like the old schema did)
@@ -42,6 +42,7 @@ export function toProperty(row) {
         ...rest,
         ...(listings ? { listings } : {}),
         ...(deletedAt ? { deletedAt } : {}),
+        strictRules: this.strictRules ?? [], // admin only: removed from public answers
         bookedDates: [...new Set(this.bookedDates ?? [])].sort(),
         id: publicId,
       }

@@ -5,7 +5,7 @@ import { BASE, newPage, uiLogin, closeBrowser, adminApi } from './helpers.mjs'
 
 after(closeBrowser)
 
-const values = list => list.locator('input').evaluateAll(els => els.map(e => e.value))
+const values = list => list.locator('input,textarea').evaluateAll(els => els.map(e => e.value))
 
 async function openFirstProperty(page) {
   await uiLogin(page)
@@ -15,10 +15,10 @@ async function openFirstProperty(page) {
 
 async function setList(page, group, items) {
   // replace the list's rows with known values
-  while (await group.locator('input').count() > 0) await group.getByRole('button', { name: /^Remove / }).first().click()
+  while (await group.locator('input,textarea').count() > 0) await group.getByRole('button', { name: /^Remove / }).first().click()
   for (const v of items) {
     await group.getByRole('button', { name: '+ Add' }).click()
-    await group.locator('input').last().fill(v)
+    await group.locator('input,textarea').last().fill(v)
   }
 }
 
@@ -31,11 +31,11 @@ test('amenities + house rules: drag by the ⠿ handle reorders; arrow keys reord
 
   // drag row 1 (Pool) by its handle onto row 3 (Parking)
   const handles = am.locator('button.drag-h')
-  await handles.nth(0).dragTo(am.locator('input').nth(2))
+  await handles.nth(0).dragTo(am.locator('input,textarea').nth(2))
   assert.deepEqual(await values(am), ['Wifi', 'Parking', 'Pool', 'BBQ'], 'dragged Pool to 3rd place')
 
   // dragging inside a text box (selecting text) must NOT move rows
-  const box = await am.locator('input').nth(0).boundingBox()
+  const box = await am.locator('input,textarea').nth(0).boundingBox()
   await page.mouse.move(box.x + 5, box.y + box.height / 2); await page.mouse.down()
   await page.mouse.move(box.x + 5, box.y + box.height * 3, { steps: 8 }); await page.mouse.up()
   assert.deepEqual(await values(am), ['Wifi', 'Parking', 'Pool', 'BBQ'], 'selecting text did not reorder')
@@ -50,13 +50,13 @@ test('amenities + house rules: drag by the ⠿ handle reorders; arrow keys reord
   assert.deepEqual(await values(am), ['BBQ', 'Wifi', 'Parking', 'Pool'])
 
   // typing still works after reordering
-  await am.locator('input').nth(1).fill('Free Wifi')
+  await am.locator('input,textarea').nth(1).fill('Free Wifi')
   assert.deepEqual(await values(am), ['BBQ', 'Free Wifi', 'Parking', 'Pool'])
 
   // house rules use the same list
   const hr = page.getByRole('group', { name: 'House rules' })
   await setList(page, hr, ['No smoking', 'No pets', 'Quiet after 10'])
-  await hr.locator('button.drag-h').nth(2).dragTo(hr.locator('input').nth(0))
+  await hr.locator('button.drag-h').nth(2).dragTo(hr.locator('input,textarea').nth(0))
   assert.deepEqual(await values(hr), ['Quiet after 10', 'No smoking', 'No pets'])
 
   // saved order reaches the server

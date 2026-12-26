@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z, patchOf } from '../../utils/zod.js'
 import { mediaUrl, requiredMediaUrl, linkUrl } from '../../utils/url.js'
 
 const s = (max, d = '') => z.string().trim().max(max).default(d)
@@ -11,10 +11,14 @@ export const heroSchema = z.object({
 })
 export const trustedBySchema = z.object({
   title: s(200),
-  reels: z.array(z.object({ id: z.coerce.number(), title: s(200), subtitle: s(200), videoUrl: requiredMediaUrl })).max(50).default([]),
+  hidden: z.boolean().default(false), // switched off in the admin: the website does not show the section
+  // one item is a video (videoUrl) or a photo (image)
+  reels: z.array(z.object({ id: z.coerce.number(), title: s(200), subtitle: s(200), videoUrl: mediaUrl.default(''), image: requiredMediaUrl.optional() })
+    .refine(r => r.videoUrl || r.image, 'Add a video or a photo')).max(50).default([]),
 })
 export const reviewsSchema = z.object({
   title: s(200, 'What Our Guests Say'),
+  hidden: z.boolean().default(false),
   items: z.array(z.object({
     id: z.coerce.number(), source: s(60), reviewer: s(100), reviewText: s(3000), image: mediaUrl.default(''),
     rating: z.coerce.number().int().min(1).max(5).catch(5), photos: z.array(mediaUrl).max(30).default([]),
@@ -44,7 +48,7 @@ const stayKindFields = d => z.object({
   label: s(40, d.label), one: s(40, d.one), icon: s(16, d.icon), points: s(300, d.points),
   color: hex(d.color), soft: hex(d.soft), showTag: z.boolean().default(true),
 })
-const stayKind = d => stayKindFields(d).default({})
+const stayKind = d => stayKindFields(d).prefault({})
 export const STAY_DEFAULTS = {
   farm: { label: 'Farmhouses', one: 'Farmhouse', icon: '🏡', points: 'Whole villa just for you · Private pool & lawn · Groups, parties, weekends', color: '#1f6b3a', soft: '#e8f3ec' },
   hotel: { label: 'Hotels', one: 'Hotel', icon: '🏨', points: 'Book a single room · Daily housekeeping · Couples, families, work trips', color: '#a16207', soft: '#fbf3e2' },
@@ -67,9 +71,9 @@ export const stayTypesSchema = z.object({
 
 // PATCH: deep-partial. A field that is not sent is left alone (.partial() adds no defaults); a sent array replaces the stored one.
 export const updateSettingsBody = z.object({
-  hero: heroSchema.partial().optional(), trustedBy: trustedBySchema.partial().optional(), reviews: reviewsSchema.partial().optional(), contact: contactSchema.partial().optional(),
+  hero: patchOf(heroSchema).optional(), trustedBy: patchOf(trustedBySchema).optional(), reviews: patchOf(reviewsSchema).optional(), contact: patchOf(contactSchema).optional(),
   stayTypes: z.object({
-    farm: stayKindFields(STAY_DEFAULTS.farm).partial().optional(), hotel: stayKindFields(STAY_DEFAULTS.hotel).partial().optional(),
+    farm: patchOf(stayKindFields(STAY_DEFAULTS.farm)).optional(), hotel: patchOf(stayKindFields(STAY_DEFAULTS.hotel)).optional(),
     splitSections: z.boolean().optional(),
     extra: extraTags.optional(),
     trash: trashedTags.optional(),

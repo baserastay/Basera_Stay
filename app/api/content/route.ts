@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server'
 import { readContent, writeContent, isAdmin } from '@/lib/content'
+import { publicContent } from '@/lib/strictRules'
 export const dynamic = 'force-dynamic'
 export async function GET(req: Request) {
   const c = await readContent()
-  // Visitors never see deleted or hidden properties; the admin gets everything
-  const out = isAdmin(req) ? c : { ...c, trash: [], properties: c.properties.filter(p => !p.hidden) }
+  // Visitors never see deleted or hidden properties, or strict rules; the admin gets everything
+  const out = isAdmin(req) ? c : publicContent(c)
   return NextResponse.json(out, { headers: { 'Cache-Control': 'no-store' } })
 }
 export async function PUT(req: Request) {

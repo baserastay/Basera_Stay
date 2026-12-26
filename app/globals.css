@@ -5,8 +5,9 @@
 
 @font-face {
   font-family: 'CustomFont';
-  src: url('/fonts/customfont.ttf') format('truetype');
-}  
+  font-display: swap;
+  src: url('/fonts/customfont.woff2') format('woff2'), url('/fonts/customfont.ttf') format('truetype');
+}
 
 * {
   box-sizing: border-box;
@@ -478,3 +479,21 @@ div:hover .image-info-overlay {
   font-weight: 600;
   color: #222;
 }
+
+/* loading shapes and empty states (components/Placeholder.tsx) */
+.sk { display: grid; gap: 12px; }
+.sk-tile { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+.sk > div { display: grid; gap: 10px; }
+.sk-card > div, .sk-tile > div { padding: 20px; border: 1px solid #ece4d6; border-radius: 16px; background: #fff; }
+.sk i { display: block; height: 13px; border-radius: 6px; background: #ece6da; animation: sk-pulse 1.4s ease-in-out infinite; }
+.sk i:first-child { height: 18px; }
+.sk-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@keyframes sk-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .sk i { animation: none; } }
+.es { padding: 32px 20px; border: 1px solid #ece4d6; border-radius: 16px; background: #fff; text-align: center; color: #6b5e4b; }
+.es-plain { padding: 14px 8px; border: 0; background: none; }
+.es-i { display: block; font-size: 28px; line-height: 1.2; }
+.es-t { margin: 8px 0 0; font-size: 15px; font-weight: 600; color: #4a4136; }
+.es-m { margin: 6px auto 0; max-width: 460px; font-size: 14px; line-height: 1.5; }
+.es-m button { margin-top: 10px; }
+.es-dark .es-t { color: #f3f1ea; }

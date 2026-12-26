@@ -2,7 +2,9 @@
 
 import PropertyPicker from '../components/PropertyPicker'
 import { stayKind, stayTypesOf } from '@/lib/propertyTypes'
-import { saveEnquiry, sendEnquiryEmail, validPhone, todayKey } from '@/lib/saveEnquiry'
+import { useToday } from '@/lib/useToday'
+import { addDays, outdated, stayProblems } from '@/lib/stayDates'
+import { saveEnquiry, sendEnquiryEmail, validPhone, latestDate } from '@/lib/saveEnquiry'
 import { maxGuestsOf } from '@/lib/guestOptions'
 import { useGuestText } from '@/lib/guestText'
 import React, { useState, useRef } from 'react'
@@ -529,7 +531,7 @@ export default function ContactPage() {
   const contactText = siteContent?.contact
   const primaryContact = usePrimaryContact()
   const submitting = useRef(false) // blocks a second submit before React re-renders the disabled button
-  const today = todayKey()
+  const today = useToday(), latest = addDays(today, 730) || undefined
 
   const handleHeroQuickChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target
@@ -575,10 +577,14 @@ export default function ContactPage() {
     const next = { ...formData, [e.target.name]: e.target.value }
     // switching to a smaller property: drop a guest choice it cannot take
     if (e.target.name === 'property' && G.limitError(next.numberOfGuests, properties.find(p => p.id === next.property)?.maxGuests ?? null)) next.numberOfGuests = ''
+    const dates = e.target.name === 'checkInDate' || e.target.name === 'checkOutDate'
+    // another check-in: a check-out that is not later any more is emptied, and the visitor is told
+    const emptied = e.target.name === 'checkInDate' && outdated(next.checkInDate, next.checkOutDate)
+    if (emptied) next.checkOutDate = ''
     setFormData(next)
     // Clear error when user starts typing
-    if (errors[e.target.name as keyof typeof errors]) {
-      setErrors({ ...errors, [e.target.name]: '' })
+    if (dates || errors[e.target.name as keyof typeof errors]) {
+      setErrors({ ...errors, [e.target.name]: '', ...(dates && { checkOutDate: emptied ? t('contact.errCheckOutBefore') : '' }) })
     }
   }
 
@@ -615,22 +621,10 @@ export default function ContactPage() {
     // Not more people than the chosen property allows
     newErrors.numberOfGuests = G.limitError(formData.numberOfGuests, maxGuests)
 
-    // Validate check-in date
-    if (!formData.checkInDate) {
-      newErrors.checkInDate = t('contact.errCheckInRequired')
-    } else if (formData.checkInDate < today) {
-      newErrors.checkInDate = t('contact.errCheckInPast')
-    }
-
-    // Validate check-out date
-    if (!formData.checkOutDate) {
-      newErrors.checkOutDate = t('contact.errCheckOutRequired')
-    } else if (formData.checkInDate && formData.checkOutDate) {
-      const checkIn = new Date(formData.checkInDate)
-      const checkOut = new Date(formData.checkOutDate)
-      if (checkOut <= checkIn) {
-        newErrors.checkOutDate = t('contact.errCheckOutBefore')
-      }
+    // Validate the stay dates
+    for (const { field, code } of stayProblems(formData.checkInDate, formData.checkOutDate, { from: today, to: latestDate() })) {
+      const key = { missing: field === 'checkIn' ? 'errCheckInRequired' : 'errCheckOutRequired', invalid: 'errDateInvalid', past: 'errCheckInPast', far: 'errTooFarAhead', same: 'errSameDay', order: 'errCheckOutBefore', long: 'errTooLong' }[code]
+      newErrors[field === 'checkIn' ? 'checkInDate' : 'checkOutDate'] = t(`contact.${key}`)
     }
 
     setErrors(newErrors)
@@ -1430,7 +1424,8 @@ export default function ContactPage() {
                     type="date"
                     value={formData.checkInDate}
                     onChange={handleChange}
-                    min={today}
+                    min={today || undefined}
+                    max={latest}
                     style={{
                       width: '100%',
                       padding: '1rem',
@@ -1480,7 +1475,8 @@ export default function ContactPage() {
                     type="date"
                     value={formData.checkOutDate}
                     onChange={handleChange}
-                    min={formData.checkInDate || today}
+                    min={addDays(formData.checkInDate, 1) || addDays(today, 1) || undefined}
+                    max={latest}
                     style={{
                       width: '100%',
                       padding: '1rem',

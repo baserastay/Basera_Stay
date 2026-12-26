@@ -1,0 +1,97 @@
+// The texts sent to the guest: WhatsApp message, email (subject, plain text, HTML) and the page where the admin sees them first.
+// What is not true for a booking is left out: no ID link or balance for a cancelled booking or a no-show.
+import fs from 'node:fs'
+import { extraCost, extrasTotal, taken } from '../../utils/extras.js'
+import { rupees, clock, shortTitle } from './booking.pdf.js'
+
+const TEAM = "Basera Stay's"
+export const LOGO = new URL('../../../assets/logo.png', import.meta.url)
+const fmt = (d, o) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', timeZone: 'UTC', ...o })
+const short = d => fmt(d, { month: 'short', year: 'numeric' }), long = d => fmt(d, { month: 'long', year: 'numeric' })
+/** "24–30 Dec 2026", "28 Nov – 2 Dec 2026", "30 Dec 2026 – 2 Jan 2027", one day: "24 Dec 2026" */
+export const dateRange = (a, b) => (a === b ? short(a) : a.slice(0, 7) === b.slice(0, 7) ? `${Number(a.slice(8))}–${short(b)}` : `${a.slice(0, 4) === b.slice(0, 4) ? fmt(a, { month: 'short' }) : short(a)} – ${short(b)}`)
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
+
+/** The money of a booking, line by line; the last line is what is left to pay */
+export const priceLines = b => {
+  const x = taken(b.extras), later = b.payments ?? []
+  return [
+    ['Booking Amount', rupees(b.finalAmount)],
+    ...x.map(e => [`Extra Amenities – ${e.name}${e.qty > 1 ? ` × ${e.qty}` : ''}`, rupees(extraCost(e))]),
+    ...(x.length ? [['Total Amount', rupees(b.finalAmount + extrasTotal(b.extras))]] : []),
+    ...(b.tokenAmount > 0 ? [['Token Amount Received', rupees(b.tokenAmount)]] : []),
+    ...later.map(p => [`Payment Received (${short(p.date)}, ${p.mode})`, rupees(p.amount)]),
+    b.balance > 0 ? ['Remaining Balance', rupees(b.balance)] : ['Payment', 'Paid in full'],
+  ]
+}
+
+/** links: { pdf, ids, map, pay }; ids = '' when guests cannot upload any more, map = '' when the place is not known,
+ *  pay = '' without a UPI ID; upi = that UPI ID */
+export function bookingMessages(b, links) {
+  const off = b.status === 'cancelled', gone = b.noShowKept != null, open = !off && !gone, name = shortTitle(b.propertyTitle)
+  const state = off ? 'Booking Cancelled' : gone ? 'Booking Details' : 'Booking Confirmed'
+  const money = open ? priceLines(b) : [], ids = open && links.ids, map = open && links.map
+  const pay = open && b.balance > 0 && links.pay // nothing left to pay: no button
+
+  const whatsapp = [
+    `${off ? '❌' : gone ? '📋' : '🎉'} *${state} – ${TEAM}*`, '', `Hello ${b.guestName},`, '',
+    off ? `Your booking at *${b.propertyTitle}* has been cancelled.` : gone ? `Here are the details of your booking at *${b.propertyTitle}*.` : `Your booking at *${b.propertyTitle}* is confirmed!`, '',
+    `📋 Booking ID: *${b.ref}*`, `📅 Check-in: ${short(b.checkIn)}, ${clock(b.checkInTime)}`, `📅 Check-out: ${short(b.checkOut)}, ${clock(b.checkOutTime)}`, '',
+    ...(open ? ['💰 *Price Breakdown:*', ...money.map(([k, v], i) => `• ${k}: ${i === money.length - 1 ? `*${v}*` : v}`), ''] : []),
+    ...(map ? ['📍 *Open in Google Maps*', `👉 ${map}`, ''] : []),
+    ...(pay ? [`💳 *Make Payment – ${rupees(b.balance)}*`, `👉 ${pay}`, `UPI: ${links.upi}`, ''] : []),
+    '📄 *Booking PDF*', `👉 ${links.pdf}`, '',
+    ...(ids ? ['🪪 *Upload Guest IDs (Mandatory)*', `👉 ${ids}`, 'Every guest must upload a valid photo ID before check-in. Please share this link with all group members.', ''] : []),
+    ...(open ? ['We look forward to hosting you! 😊', ''] : []), `Team ${TEAM}`,
+  ].join('\n')
+
+  const subject = `${state} – ${name} | ${dateRange(b.checkIn, b.checkOut)} | ${b.ref}`
+  const intro = off ? `Your booking at ${b.propertyTitle} has been cancelled.` : gone ? `Here are the details of your booking at ${b.propertyTitle}.` : `We are pleased to confirm your booking at ${b.propertyTitle}.`
+  const rows = [['Booking ID', b.ref], ['Check-in', `${long(b.checkIn)}, ${clock(b.checkInTime)}`], ['Check-out', `${long(b.checkOut)}, ${clock(b.checkOutTime)}`]]
+  const idText = 'All guests are required to upload a valid photo ID before check-in. Kindly share the link below with all members of your group and ensure everyone completes the submission process before arrival.'
+  const bye = open ? `Thank you for choosing ${TEAM}. We look forward to welcoming you and making your stay a memorable one!` : `Thank you for choosing ${TEAM}.`
+  const pdfName = `Booking ${open ? 'Confirmation' : 'Details'}`
+  const text = [
+    `Dear ${b.guestName},`, '', `Greetings from ${TEAM}!`, '', intro, '', 'Booking Details', ...rows.map(([k, v]) => `• ${k}: ${v}`), '', ...(open ? ['Price Breakdown', ...money.map(([k, v]) => `• ${k}: ${v}`), ''] : []), ...(map ? ['Location:', map, ''] : []), ...(pay ? ['Make Payment:', pay, `UPI: ${links.upi}`, ''] : []), `${pdfName} (PDF):`, links.pdf, '',
+    ...(ids ? ['Important – Guest ID Submission', idText, ids, ''] : []), bye, '', 'Warm regards,', `Team ${TEAM}`, name,
+  ].join('\n')
+
+  // tables and inline styles: the only layout every mail program understands
+  const P = 'margin:0 0 16px;font-size:16px;line-height:1.6;color:#262626', H = 'margin:0 0 10px;font-size:17px;line-height:1.4;color:#1f3d2b'
+  const button = (href, label, bg) => `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 26px"><tr><td bgcolor="${bg}" style="border-radius:8px"><a href="${esc(href)}" style="display:inline-block;padding:13px 22px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none">${label}</a></td></tr></table>`
+  const table = l => `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 24px;border-top:1px solid #e4dccf">${l.map(([k, v]) => `<tr><td style="padding:11px 12px 11px 0;border-bottom:1px solid #e4dccf;font-size:15px;color:#5f5546;width:${l === money ? 60 : 42}%">${esc(k)}</td><td style="padding:11px 0;border-bottom:1px solid #e4dccf;font-size:16px;font-weight:bold;color:${k === 'Remaining Balance' ? '#a3352a' : '#262626'}">${esc(v)}</td></tr>`).join('')}</table>`
+  const body = `<p style="${P}">Dear ${esc(b.guestName)},</p>
+<p style="${P}">Greetings from ${esc(TEAM)}!</p>
+<p style="${P};margin-bottom:24px">${esc(intro).replace(esc(b.propertyTitle), () => `<b>${esc(b.propertyTitle)}</b>`)}</p>
+<h2 style="${H}">Booking Details</h2>
+${table(rows)}
+${open ? `<h2 style="${H}">Price Breakdown</h2>${table(money)}` : ''}
+${map ? button(map, 'Open Location in Google Maps', '#1e4e8c') : ''}
+${pay ? button(pay, 'Make Payment', '#0f6b45') : ''}
+${button(links.pdf, `View / Download ${pdfName}`, '#1f3d2b')}
+${ids ? `<h2 style="${H}">Important – Guest ID Submission</h2><p style="${P}">${idText}</p>${button(ids, 'Submit Guest IDs', '#8a6720')}` : ''}
+<p style="${P}">${esc(bye)}</p>
+<p style="${P};margin-bottom:0">Warm regards,<br><b>Team ${esc(TEAM)}</b><br>${esc(name)}</p>`
+  return { whatsapp, email: { subject, text, body } }
+}
+
+/** The whole email; logo: "cid:logo" in a real email (sent along), the picture itself on the preview page */
+export const emailHtml = (body, logo = 'cid:logo') => `<div style="background:#f5f1ea;padding:24px 12px;font-family:Arial,Helvetica,sans-serif"><table role="presentation" align="center" cellpadding="0" cellspacing="0" width="100%" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px"><tr><td style="padding:26px 28px 0"><img src="${logo}" width="104" alt="${esc(TEAM)}" style="display:block;border:0"></td></tr><tr><td style="padding:22px 28px 30px">${body}</td></tr></table></div>`
+
+const logoData = `data:image/png;base64,${fs.readFileSync(LOGO).toString('base64')}`
+/** Page that shows the message the way the guest gets it. kind: "whatsapp" | "email" */
+export function previewPage(b, m, kind, base) {
+  const wa = esc(m.whatsapp).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noreferrer">${u}</a>`)
+  const tab = (k, label, href) => `<a href="${href}"${k === kind ? ' aria-current="page"' : ''}>${label}</a>`
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${kind === 'email' ? 'Email' : 'WhatsApp message'} ${esc(b.ref)}</title><style>
+*{box-sizing:border-box}body{margin:0;background:#e9e4da;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#262626}
+header{background:#1f3d2b;color:#fff;padding:14px 16px}header>div{max-width:680px;margin:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px}h1{margin:0;font-size:17px}
+nav{display:flex;gap:6px}nav a{color:#fff;text-decoration:none;font-size:15px;padding:9px 14px;border-radius:8px;border:1px solid rgba(255,255,255,.4)}nav a[aria-current]{background:#fff;color:#1f3d2b;font-weight:700}a:focus-visible{outline:3px solid #e3b95b;outline-offset:2px}
+main{max-width:680px;margin:0 auto;padding:22px 12px 40px}
+.chat{max-width:440px;margin:auto;border-radius:16px;overflow:hidden;background:#efe7dc;border:1px solid #d3c9b8}.chat h2{margin:0;padding:14px 18px;background:#075e54;color:#fff;font-size:16px}.chat h2 small{display:block;font-weight:400;font-size:14px}
+.msg{margin:18px 14px 22px 34px;padding:11px 13px;background:#d9fdd3;border-radius:12px 2px 12px 12px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15.5px}.msg a{color:#0b5cad}
+.mail{background:#fff;border:1px solid #d3c9b8;border-radius:16px;overflow:hidden}.mail dl{margin:0;padding:16px 18px;display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:15px}dt{color:#5f5546}dd{margin:0;overflow-wrap:anywhere}dd.s{font-weight:700}
+</style></head><body><header><div><h1>This is what ${esc(b.guestName)} gets</h1><nav aria-label="Choose">${tab('whatsapp', 'WhatsApp', `${base}/message/whatsapp`)}${tab('email', 'Email', `${base}/message/email`)}${tab('pdf', 'PDF', `${base}/pdf`)}</nav></div></header><main>${kind === 'email'
+    ? `<div class="mail"><dl><dt>To</dt><dd>${esc(b.email || 'No email address in this booking')}</dd>${b.moreEmails?.length ? `<dt>Cc</dt><dd>${esc(b.moreEmails.join(', '))}</dd>` : ''}<dt>Subject</dt><dd class="s">${esc(m.email.subject)}</dd><dt>Attached</dt><dd>Basera-Booking-${esc(b.ref)}.pdf</dd></dl>${emailHtml(m.email.body.replace(/<a /g, '<a target="_blank" rel="noreferrer" '), logoData)}</div>`
+    : `<div class="chat"><h2>${esc(b.guestName)}<small>${esc(b.phone)}</small></h2><div class="msg">${wa}</div></div>`}</main></body></html>`
+}

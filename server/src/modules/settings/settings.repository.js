@@ -51,7 +51,8 @@ export const settingsRepository = {
   // Every content write outside the full save calls this, so a stale admin-panel save gets 409 instead of reverting it
   // (one upsert each: creates the row if missing, otherwise updates it)
   async bumpVersion() {
-    await query('INSERT INTO settings (key, "contentVersion") VALUES ($1, 1) ON CONFLICT (key) DO UPDATE SET "contentVersion" = settings."contentVersion" + 1', [KEY])
+    const r = await query('INSERT INTO settings (key, "contentVersion") VALUES ($1, 1) ON CONFLICT (key) DO UPDATE SET "contentVersion" = settings."contentVersion" + 1 RETURNING "contentVersion"', [KEY])
+    return r.rows[0].contentVersion // the new version
   },
   // Next free numeric property id, never one that was used before (atomic: two creates get different ids)
   async raisePropertySeq(n) {

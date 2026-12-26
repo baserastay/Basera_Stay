@@ -1,16 +1,15 @@
 // Also saves website form submissions to the backend so admins see them in the admin panel.
 // Never throws. Resolves true only when the backend stored the enquiry (2xx), so each form
 // can show success when the backend save OR the email (web3forms) worked.
+import { VIEWER_MESSAGE, viewerHere } from './viewer'
+import { addDays, isDate, localToday } from './stayDates'
+
 type EnquiryInput = {
   name?: string; phone?: string; email?: string
   propertyId?: string; propertyTitle?: string
   checkIn?: string; checkOut?: string; guests?: string; message?: string
   source: 'property' | 'contact' | 'search' | 'other'
 }
-
-const DATE = /^\d{4}-\d{2}-\d{2}$/
-
-const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
 /** Normalise a typed/pasted phone: drop spaces, dashes, dots and brackets, keep a leading + */
 export function normalisePhone(raw: string): string {
@@ -33,8 +32,8 @@ export function validPhone(raw: string): string | null {
   return null
 }
 
-/** Today as YYYY-MM-DD in the visitor's own timezone (toISOString() is UTC and can be a day off) */
-export const todayKey = () => localToday()
+/** Guests can ask for dates up to 2 years ahead (the server refuses later ones) */
+export const latestDate = () => addDays(localToday(), 730)
 
 export async function saveEnquiry(input: EnquiryInput): Promise<boolean> {
   try {
@@ -45,8 +44,8 @@ export async function saveEnquiry(input: EnquiryInput): Promise<boolean> {
     const okEmail = email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : undefined
     if (phone && !okPhone) extra.push(`Phone: ${phone}`)
     if (email && !okEmail) extra.push(`Email: ${email}`)
-    let checkIn = input.checkIn && DATE.test(input.checkIn) ? input.checkIn : undefined
-    let checkOut = input.checkOut && DATE.test(input.checkOut) ? input.checkOut : undefined
+    let checkIn = input.checkIn && isDate(input.checkIn) ? input.checkIn : undefined
+    let checkOut = input.checkOut && isDate(input.checkOut) ? input.checkOut : undefined
     // the API rejects a check-in in the past: keep what the guest typed, as text
     if (checkIn && checkIn < localToday()) {
       extra.push(`Check-in: ${checkIn}`)
@@ -54,8 +53,7 @@ export async function saveEnquiry(input: EnquiryInput): Promise<boolean> {
       checkIn = undefined; checkOut = undefined
     }
     // …and dates more than 2 years ahead (kept as text for the same reason)
-    const far = new Date(); far.setDate(far.getDate() + 730)
-    const farKey = `${far.getFullYear()}-${String(far.getMonth() + 1).padStart(2, '0')}-${String(far.getDate()).padStart(2, '0')}`
+    const farKey = latestDate()
     if (checkIn && checkIn > farKey) { extra.push(`Check-in: ${checkIn}`); checkIn = undefined }
     if (checkOut && checkOut > farKey) { extra.push(`Check-out: ${checkOut}`); checkOut = undefined }
     if (checkIn && checkOut && checkOut <= checkIn) { extra.push(`Check-out: ${checkOut}`); checkOut = undefined }
@@ -67,6 +65,7 @@ export async function saveEnquiry(input: EnquiryInput): Promise<boolean> {
       propertyId: input.propertyId?.slice(0, 20) || undefined,
       propertyTitle: input.propertyTitle?.slice(0, 200) || undefined,
     }
+    if (await viewerHere()) { window.alert(VIEWER_MESSAGE); return false } // a Viewer trying the website
     if (!body.phone && !body.email) return false // backend needs a way to contact the guest
     const res = await fetch('/api/v1/enquiries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true })
     return res.ok
@@ -76,6 +75,7 @@ export async function saveEnquiry(input: EnquiryInput): Promise<boolean> {
 /** Email copy through web3forms. Resolves true only when it accepted the message; never throws. */
 export async function sendEnquiryEmail(fields: Record<string, string>): Promise<boolean> {
   try {
+    if (await viewerHere()) return false
     const fd = new FormData()
     fd.append('access_key', process.env.NEXT_PUBLIC_WEB3FORMS_KEY || '600f9d63-6b8e-4fac-bb80-d0be5be7d3e3')
     for (const [k, v] of Object.entries(fields)) fd.append(k, v)

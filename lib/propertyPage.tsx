@@ -1,7 +1,6 @@
 import type { Metadata } from 'next'
 import { propertyOg, DEFAULT_OG, OG_SITE } from '@/lib/og'
 import { photoAlt } from '@/lib/altText'
-import ExploreLinks from '@/app/components/ExploreLinks'
 import { propertySeoTitle, propertySeoDescription } from '@/lib/seoTitle'
 import { notFound, permanentRedirect } from 'next/navigation'
 import PropertyDetails from '@/app/components/PropertyDetails'
@@ -13,7 +12,7 @@ import { slugMap, propertyPath } from '@/lib/urls'
 import type { SiteContent } from '@/lib/types'
 
 
-export type Props = { params: { slug: string } }
+export type Props = { params: Promise<{ slug: string }> }
 
 const safe = (raw: string) => { try { return decodeURIComponent(raw) } catch { return raw } }
 
@@ -28,8 +27,8 @@ function bySlug(content: SiteContent | null, raw: string) {
 
 // Each property gets its own browser-tab / search-result title
 export async function propertyMetadata({ params }: Props): Promise<Metadata> {
-  const content = await getInitialContent()
-  const p = bySlug(content, params.slug)
+  const [content, { slug }] = await Promise.all([getInitialContent(), params])
+  const p = bySlug(content, slug)
   if (!p) return content ? { title: 'Property not found | Basera', robots: { index: false }, alternates: { canonical: null } } : {}
   const title = propertySeoTitle(p, content)
   const description = propertySeoDescription(p, content)
@@ -51,11 +50,12 @@ export async function PropertyPage({ params, base }: Props & { base: string }) {
   const content = await getInitialContent()
   // content could not be loaded (backend down): an error page (5xx, Google retries later), never a 404
   if (!content) throw new Error('Website content is not available right now')
-  const property = bySlug(content, params.slug)
+  const { slug } = await params
+  const property = bySlug(content, slug)
   if (!property) notFound()
   // one address per page: /farmhouse/Aravali-Farm → /farmhouse/aravali-farm, and a hotel's /farmhouse/… → /hotel/…
   const canonical = propertyPath(property, content.properties)
-  if (`${base}/${params.slug}` !== canonical) permanentRedirect(canonical)
+  if (`${base}/${slug}` !== canonical) permanentRedirect(canonical)
   const propertyId = property.id
 
   return (
@@ -64,8 +64,6 @@ export async function PropertyPage({ params, base }: Props & { base: string }) {
       <div>
         <PropertyDetails propertyId={propertyId} />
       </div>
-      <ExploreLinks titleKey="explore.propertyTitle" farms exceptId={propertyId} background="#f5f1eb"
-        pages={[['/farmhouses-in-gurgaon', 'explore.toAll']]} />
       <Footer />
 
       {/* Scroll to Top Button - appears only when footer is visible */}

@@ -48,7 +48,7 @@ export default function PropertyPicker({ id, value, onChange, options, groups, p
     return (
       <li key={o.id} id={`${listId}-${i}`} data-i={i} role="option" aria-selected={on} className={'pp-opt' + (i === active ? ' act' : '') + (on ? ' on' : '')}
         onMouseEnter={() => setActive(i)} onMouseDown={e => e.preventDefault()} onClick={() => pick(i)}>
-        {o.image ? <img src={o.image} alt="" /> : <span className="pp-ph" style={{ background: g?.soft ?? '#eef2ee' }}>{g?.icon ?? '🏠'}</span>}
+        {o.image ? <img src={o.image} alt="" loading="lazy" decoding="async" /> : <span className="pp-ph" style={{ background: g?.soft ?? '#eef2ee' }}>{g?.icon ?? '🏠'}</span>}
         <span className="pp-txt">
           <b>{o.title}</b>
           {(o.location || o.price) && <small>{[o.location, o.price].filter(Boolean).join(' · ')}</small>}

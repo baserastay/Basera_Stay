@@ -1,15 +1,13 @@
 // Makes uploaded photos web-sized before they are stored (S3 or disk), so a 13 MB phone photo becomes ~300–600 KB.
 //  - at most ~5 MP (2560×1920; a panorama up to 4096 px wide) — sharp on any screen; the site then serves smaller WebP copies
 //  - turned upright (phone rotation), location/camera data (EXIF, GPS) removed for privacy
-//  - photos → progressive JPEG (quality 82, mozjpeg); PNGs with real transparency (logos) stay PNG;
-//    WebP stays WebP; large transparent images become WebP. GIFs, animated images, videos and broken files are left as they are.
+//  - photos and logos → WebP (transparency is kept). GIFs, animated images, videos and broken files are left as they are.
 // If the result is not smaller and nothing had to be resized, the original is kept.
 import fs from 'node:fs/promises'
 import sharp from 'sharp'
 
 export const MAX_SIDE = 4096 // a panorama may be wide…
 export const MAX_PIXELS = 2560 * 1920 // …but no photo needs more than ~5 MP on a website
-const JPEG = { quality: 82, mozjpeg: true, progressive: true }
 const COMPRESSIBLE = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif'])
 // 'truncated': a cut-off/broken file is kept exactly as uploaded instead of being "repaired" with grey blocks
 const OPEN = { failOn: 'truncated', limitInputPixels: 120_000_000 }
@@ -39,12 +37,10 @@ export async function compressBuffer(input, mimetype) {
   // sRGB output (iPhone Display-P3 and CMYK photos are converted, so colours look the same everywhere)
   let img = sharp(input, OPEN).rotate().toColourspace('srgb')
   if (t.resize) img = img.resize(t.width, t.height, { fit: 'fill' })
-  // transparent PNG/WebP (a logo) must stay transparent; a PNG photo with an unused alpha channel becomes a JPEG
+  // transparent PNG/WebP (a logo) must stay transparent; an unused alpha channel is dropped
   const transparent = meta.hasAlpha && !(await sharp(input, OPEN).stats()).isOpaque
-  let out, type, ext
-  if (mimetype === 'image/webp' || (transparent && t.width * t.height > 1_000_000)) { out = await img.webp({ quality: transparent ? 90 : 82, alphaQuality: 100, effort: 4 }).toBuffer(); type = 'image/webp'; ext = '.webp' }
-  else if (transparent) { out = await img.png({ compressionLevel: 9, palette: true, quality: 90, effort: 7 }).toBuffer(); type = 'image/png'; ext = '.png' }
-  else { out = await img.flatten({ background: '#ffffff' }).jpeg(JPEG).toBuffer(); type = 'image/jpeg'; ext = '.jpg' }
+  const type = 'image/webp', ext = '.webp'
+  const out = await (transparent ? img : img.flatten({ background: '#ffffff' })).webp({ quality: transparent ? 90 : 82, alphaQuality: 100, effort: 4 }).toBuffer()
   if (!t.resize && out.length >= input.length) return keep
   return { buffer: out, mimetype: type, ext, changed: true, before: input.length, after: out.length, width: t.width, height: t.height }
 }

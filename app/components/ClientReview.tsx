@@ -213,7 +213,7 @@ const ClientReview = () => {
     setTimeout(() => setIsAutoPlay(true), 10000)
   }
 
-  if (!reviews.length) return null
+  if (!reviews.length || content?.reviews?.hidden) return null
 
   return (
     <section 
@@ -497,7 +497,7 @@ const ClientReview = () => {
 
                     {/* Stars - Rating */}
                     <div 
-                      className="review-rating"
+                      className="review-rating" role="img"
                       style={{
                         marginBottom: '1.25rem',
                         transition: 'all 0.5s ease'

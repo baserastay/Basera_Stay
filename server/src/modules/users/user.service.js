@@ -1,5 +1,5 @@
 // Business rules for users (self-service + admin management).
-import bcrypt from 'bcryptjs'
+import { checkPassword, hashPassword } from '../../utils/password.js'
 import { userRepository } from './user.repository.js'
 import { ApiError } from '../../utils/ApiError.js'
 
@@ -34,9 +34,9 @@ export const userService = {
 
   async changePassword(user, { currentPassword, newPassword }) {
     const u = await userRepository.findByIdWithPassword(user._id)
-    if (!(await bcrypt.compare(currentPassword, u.password))) throw ApiError.badRequest('Current password is incorrect')
+    if (!(await checkPassword(currentPassword, u.password)).ok) throw ApiError.badRequest('Current password is incorrect')
     if (currentPassword === newPassword) throw ApiError.badRequest('New password must be different')
-    u.password = await bcrypt.hash(newPassword, 12)
+    u.password = await hashPassword(newPassword)
     u.tokenVersion += 1 // log out other devices
     await u.save()
     return u
@@ -50,9 +50,9 @@ export const userService = {
   get: getOrThrow,
 
   async adminCreate({ name, email, password, phone, role, username }) {
-    if (await userRepository.existsByEmail(email)) throw ApiError.conflict('An account with this email already exists')
+    if (email && (await userRepository.existsByEmail(email))) throw ApiError.conflict('An account with this email already exists')
     if (username && (await userRepository.existsByUsername(username))) throw ApiError.conflict('This login ID is already taken')
-    return userRepository.create({ name, email, username, phone: phone || undefined, role, password: await bcrypt.hash(password, 12) })
+    return userRepository.create({ name, email: email || undefined, username, phone: phone || undefined, role, password: await hashPassword(password) })
   },
 
   async adminUpdate(actor, id, data) {
@@ -71,7 +71,7 @@ export const userService = {
     if (String(actor._id) === String(id)) throw ApiError.badRequest('To change your own password use "Change password" (it asks for your current password)')
     const target = await getOrThrow(id)
     // also lifts a "too many wrong attempts" pause, so an admin can let a locked-out colleague back in
-    return userRepository.updateById(id, { password: await bcrypt.hash(password, 12), tokenVersion: target.tokenVersion + 1, failedLogins: 0, $unset: { lockUntil: 1 } })
+    return userRepository.updateById(id, { password: await hashPassword(password), tokenVersion: target.tokenVersion + 1, failedLogins: 0, $unset: { lockUntil: 1 } })
   },
 
   async block(actor, id, reason) {

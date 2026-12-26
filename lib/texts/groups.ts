@@ -16,9 +16,13 @@ export const GROUPS: TextGroup[] = [
 
 const DEFAULTS: Record<string, string> = Object.fromEntries(GROUPS.flatMap(g => g.items.map(i => [i.key, i.default])))
 
+/** saved instead of a text the admin switched off (an empty value means: back to the built-in default) */
+export const HIDE = '[hide]'
+
 /** text for key: admin value if set, else built-in default */
 export function textOf(content: Pick<SiteContent, 'texts'> | null | undefined, key: string, vars?: Record<string, string | number>) {
   const v = content?.texts?.[key]
+  if (v === HIDE) return ''
   const s = (typeof v === 'string' && v.trim()) ? v : (DEFAULTS[key] ?? key)
   return fill(s, vars)
 }

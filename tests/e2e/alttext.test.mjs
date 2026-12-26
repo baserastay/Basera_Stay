@@ -40,7 +40,7 @@ test('alt text: home page slides are real photos (Google can index them) with th
   assert.match(html, /<img[^>]+alt="Farmhouse lawn with pool at night in Gurgaon"/)
   const page = await newPage()
   await page.goto(`${BASE}/`)
-  const first = page.locator('.slideshow-container img').first()
+  const first = page.locator('.slideshow-container img:not(.slide-img-blur)').first()
   await first.waitFor()
   assert.ok(await first.evaluate(el => el.complete && el.naturalWidth > 0 && el.getBoundingClientRect().height > 300), 'first slide photo loads and fills the hero')
   if (process.env.ALT_SHOT) await page.screenshot({ path: process.env.ALT_SHOT.replace('.png', '-home.png') })

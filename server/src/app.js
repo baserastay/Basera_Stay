@@ -8,16 +8,20 @@ import morgan from 'morgan'
 import { isDbUp } from './config/db.js'
 import { env } from './config/env.js'
 import { apiLimiter } from './middlewares/rateLimit.js'
+import { viewerGuard } from './middlewares/auth.js'
 import { notFound, errorHandler } from './middlewares/error.js'
 import { authRouter } from './modules/auth/auth.routes.js'
 import { meRouter } from './modules/users/user.routes.js'
 import { publicPropertyRouter } from './modules/properties/property.routes.js'
 import { settingsRouter } from './modules/settings/settings.routes.js'
 import { publicEnquiryRouter } from './modules/enquiries/enquiry.routes.js'
+import { publicBookingRouter } from './modules/bookings/booking.routes.js'
+import { publicChannelRouter } from './modules/channels/channel.routes.js'
 import { adminRouter } from './modules/admin/admin.routes.js'
 import { uploadRouter } from './modules/uploads/upload.routes.js'
 import { legacyRouter } from './modules/legacy/legacy.routes.js'
 import { sendPropertyFile } from './utils/propertyStorage.js'
+import { dropCache, redisState } from './utils/redis.js'
 
 export function createApp() {
   const app = express()
@@ -46,7 +50,7 @@ export function createApp() {
 
   app.get('/health', (_req, res) => {
     const up = isDbUp()
-    res.status(up ? 200 : 503).json({ status: 'ok', db: up ? 'up' : 'down', uptime: Math.round(process.uptime()) })
+    res.status(up ? 200 : 503).json({ status: 'ok', db: up ? 'up' : 'down', ...(redisState() !== 'off' && { redis: redisState() }), uptime: Math.round(process.uptime()) })
   })
 
   // Changes may only come from our own pages: a browser on another website (Origin header) is refused.
@@ -68,6 +72,21 @@ export function createApp() {
     res.status(503).set('Retry-After', '30').json({ success: false, error: 'The database is not reachable right now. Check that PostgreSQL is running and DATABASE_URL in server/.env is right, then try again.' })
   })
 
+  app.use('/api', viewerGuard)
+
+  // Whatever a logged-in user changed (property, dates, texts…) is on the website at once: the cached public answers are
+  // dropped before the answer to the change is sent.
+  app.use('/api', (req, res, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || redisState() === 'off') return next()
+    const end = res.end
+    res.end = function (...a) {
+      res.end = end
+      if (req.user) dropCache().finally(() => end.apply(res, a)); else end.apply(res, a)
+      return res
+    }
+    next()
+  })
+
   // REST API v1
   const v1 = express.Router()
   v1.use('/auth', authRouter)
@@ -75,6 +94,8 @@ export function createApp() {
   v1.use('/properties', publicPropertyRouter)
   v1.use('/settings', settingsRouter)
   v1.use('/enquiries', publicEnquiryRouter)
+  v1.use('/bookings', publicBookingRouter)
+  v1.use('/channels', publicChannelRouter)
   v1.use('/admin/uploads', uploadRouter)
   v1.use('/admin', adminRouter)
   app.use('/api/v1', apiLimiter, v1)

@@ -2,6 +2,7 @@ import fs from 'fs/promises'
 import path from 'path'
 import crypto from 'crypto'
 import type { SiteContent, PropertyItem } from './types'
+import { commonStrictRules } from './strictRules'
 
 const FILE = path.join(process.cwd(), 'data', 'content.json')
 
@@ -24,7 +25,7 @@ function normProperty(p: any): PropertyItem {
     faqs: Array.isArray(p.faqs) ? p.faqs.map((q: any) => ({ question: str(q?.question), answer: str(q?.answer) })) : [],
     cardTitle: str(p.cardTitle), cardLocation: str(p.cardLocation), cardPrice: str(p.cardPrice), coverImage: str(p.coverImage),
     bookedDates: Array.from(new Set(strArr(p.bookedDates).filter(d => DATE.test(d)))).sort(),
-    houseRules: strArr(p.houseRules), hidden: !!p.hidden, slug: str(p.slug).trim().toLowerCase(),
+    houseRules: strArr(p.houseRules), strictRules: strArr(p.strictRules).filter(r => r.trim()), hidden: !!p.hidden, slug: str(p.slug).trim().toLowerCase(),
   }
 }
 
@@ -41,12 +42,13 @@ export function normalize(c: any): SiteContent {
   return {
     hero: { title: str(c?.hero?.title), buttonText: str(c?.hero?.buttonText, 'Explore Farmhouse'), buttonLink: oldGallery(str(c?.hero?.buttonLink, '/farmhouses-in-gurgaon')),
       slides: (c?.hero?.slides ?? []).filter((s: any) => s?.image).map((s: any) => ({ image: str(s.image), alt: str(s.alt) })) },
-    trustedBy: { title: str(c?.trustedBy?.title), reels: (c?.trustedBy?.reels ?? []).filter((r: any) => r?.videoUrl) },
-    reviews: { title: str(c?.reviews?.title, 'What Our Guests Say'),
+    trustedBy: { title: str(c?.trustedBy?.title), hidden: c?.trustedBy?.hidden === true, reels: (c?.trustedBy?.reels ?? []).filter((r: any) => r?.videoUrl || r?.image) },
+    reviews: { title: str(c?.reviews?.title, 'What Our Guests Say'), hidden: c?.reviews?.hidden === true,
       items: (c?.reviews?.items ?? []).map((r: any) => ({ ...r, rating: Math.min(5, Math.max(1, num(r?.rating, 5))), photos: strArr(r?.photos), photoAlts: altsOf(r?.photoAlts, strArr(r?.photos)) })) },
     contact: { formTitle: 'Send Us a Message', formSubtitle: '', buttonText: 'Send Us a Message', successTitle: 'Message Sent Successfully!', successMessage: '', phones: [], ...(c?.contact ?? {}) },
     stayTypes: c?.stayTypes,
     texts: c?.texts ?? {},
+    strictRules: commonStrictRules(c?.strictRules),
     properties: props.map(fixId),
     trash: (Array.isArray(c?.trash) ? c.trash : []).map(normProperty).map(fixId),
   }

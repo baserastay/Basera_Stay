@@ -33,7 +33,7 @@ export default function CodeInput({ label, letters, digits, onDigits, takenBy, s
   )
   return (
     <div>
-      <label htmlFor={id} style={variant === 'wizard' ? { display: 'block', fontSize: 13, fontWeight: 600, color: '#4a4136', margin: '0 0 6px' } : { display: 'block', fontSize: 12, fontWeight: 600, color: '#6b5e4b', margin: '14px 0 6px', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</label>
+      <label htmlFor={id} style={variant === 'wizard' ? { display: 'block', fontSize: 13, fontWeight: 600, color: '#4a4136', margin: '0 0 6px' } : { display: 'block', fontSize: 13, fontWeight: 600, color: '#3f3526', margin: '16px 0 7px' }}>{label}</label>
       <div style={{ display: 'flex', alignItems: 'stretch', maxWidth: 320, border: `1px solid ${err ? '#fca5a5' : '#e4dccf'}`, borderRadius: 10, background: '#fffdf9', overflow: 'hidden' }}>
         <span title={`${KIND[letters]} properties always start with ${letters}`} style={{ display: 'flex', alignItems: 'center', padding: '0 12px', background: '#f3ede3', color: G, fontWeight: 700, fontSize: 15, letterSpacing: '0.04em', borderRight: '1px solid #e4dccf' }}>{letters}</span>
         <input id={id} className="code-in" inputMode="numeric" autoComplete="off" maxLength={4} placeholder={suggested.slice(letters.length)} value={digits} aria-invalid={!!err}
@@ -47,7 +47,7 @@ export default function CodeInput({ label, letters, digits, onDigits, takenBy, s
           : <>
             <span style={{ color: '#6b5e4b' }}>Shown as:</span>
             <code style={{ background: '#eef5f0', color: G, borderRadius: 6, padding: '3px 8px', fontSize: 12.5, fontWeight: 600 }}>{full}</code>
-            <span style={{ fontSize: 11, fontWeight: 600, color: G, background: '#e8f3ec', borderRadius: 999, padding: '2px 8px' }}>{KIND[letters]} · {letters}</span>
+            <span style={{ fontSize: 12, fontWeight: 600, color: G, background: '#e8f3ec', borderRadius: 999, padding: '2px 8px' }}>{KIND[letters]} · {letters}</span>
             <span style={{ fontSize: 12, color: '#8a7d6a' }}>Only numbers. Next free: {suggested}</span>
           </>}
       </div>

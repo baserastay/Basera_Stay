@@ -42,6 +42,14 @@ export const enquiryService = {
     }
   },
   async list(q) { const { items, total } = await repo.list(q); return { items, meta: { page: q.page, limit: q.limit, total, pages: Math.ceil(total / q.limit) } } },
-  async update(id, patch) { const e = await repo.update(id, patch); if (!e) throw ApiError.notFound('Enquiry not found'); return e },
+  counts: () => repo.counts(),
+  // following up on an enquiry (status, note) also means it was read; an earlier read time is kept
+  async update(id, { read, ...patch }) {
+    const now = await repo.findById(id)
+    const seen = read ?? ((patch.status && patch.status !== 'new') || patch.adminNote ? true : undefined)
+    if (seen === false) patch.readAt = null
+    else if (seen && !now?.readAt) patch.readAt = new Date()
+    const e = await repo.update(id, patch); if (!e) throw ApiError.notFound('Enquiry not found'); return e
+  },
   async remove(id) { if (!(await repo.delete(id))) throw ApiError.notFound('Enquiry not found') },
 }

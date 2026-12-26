@@ -6,6 +6,9 @@
 // When it is NOT set, the built-in Next.js API routes (JSON file storage) keep working as before.
 // NOTE: rewrites are fixed at BUILD time — BACKEND_URL must be set when running `next build`, not only at start.
 const BACKEND_URL = process.env.BACKEND_URL?.replace(/\/$/, '')
+// Local development only: MEDIA_URL=https://baserastay.in shows the live photos (/media/…) by reading them from the
+// live website. Read-only — the local backend never touches the S3 bucket. Never set on the server.
+const MEDIA_URL = process.env.MEDIA_URL?.replace(/\/$/, '')
 
 // Sent with every page (the API adds its own through helmet)
 const securityHeaders = [
@@ -45,7 +48,7 @@ const nextConfig = {
         { source: '/api/:path*', destination: `${BACKEND_URL}/api/:path*` },
         { source: '/uploads/:path*', destination: `${BACKEND_URL}/uploads/:path*` },
         // property photos stored on AWS S3 (one bucket per property), streamed by the API
-        { source: '/media/:path*', destination: `${BACKEND_URL}/media/:path*` },
+        { source: '/media/:path*', destination: `${MEDIA_URL || BACKEND_URL}/media/:path*` },
       ],
     }
   },

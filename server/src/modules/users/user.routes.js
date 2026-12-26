@@ -3,6 +3,8 @@ import { asyncHandler as h } from '../../utils/asyncHandler.js'
 import { authenticate, authorize } from '../../middlewares/auth.js'
 import { validate } from '../../middlewares/validate.js'
 import { userController as c } from './user.controller.js'
+import { passwordLimiter, searchLimiter } from '../../middlewares/rateLimit.js'
+import { idempotent } from '../../middlewares/idempotent.js'
 import * as v from './user.validation.js'
 
 // /api/v1/users  — the logged-in user's own account
@@ -10,11 +12,11 @@ export const meRouter = Router()
 meRouter.use(authenticate)
 meRouter.get('/me', h(c.me))
 meRouter.patch('/me', validate({ body: v.updateMeBody }), h(c.updateMe))
-meRouter.patch('/me/password', validate({ body: v.changePasswordBody }), h(c.changePassword))
+meRouter.patch('/me/password', passwordLimiter, validate({ body: v.changePasswordBody }), h(c.changePassword))
 
 // /api/v1/admin/users — admin user management
 export const adminUsersRouter = Router()
-adminUsersRouter.use(authenticate, authorize('admin'))
+adminUsersRouter.use(authenticate, authorize('admin'), searchLimiter, idempotent)
 adminUsersRouter.get('/', validate({ query: v.listUsersQuery }), h(c.list))
 adminUsersRouter.post('/', validate({ body: v.adminCreateUserBody }), h(c.create))
 adminUsersRouter.get('/:id', validate({ params: v.idParam }), h(c.get))

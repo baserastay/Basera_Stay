@@ -1,0 +1,10 @@
+.env*
+*.env
+atlas-credentials.env
+server
+tests
+data/*.bak*
+.next
+node_modules
+*.pem
+public/uploads

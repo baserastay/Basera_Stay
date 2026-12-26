@@ -23,6 +23,7 @@ export const galleryTexts: TextGroup = {
     { key: 'gallery.errInvalidDates', label: 'Search error: invalid dates', default: 'Please enter valid dates.' },
     { key: 'gallery.errPastCheckIn', label: 'Search error: check-in in the past', default: 'Check-in date cannot be in the past.' },
     { key: 'gallery.errCheckOutOrder', label: 'Search error: check-out before check-in', default: 'Check-out date must be after the check-in date.' },
+    { key: 'gallery.errSameDay', label: 'Search error: check-in and check-out on the same date', default: 'Check-in and check-out cannot be on the same date.' },
     { key: 'gallery.errTooFarAhead', label: 'Search error: more than 2 years ahead', default: 'Bookings can be made up to 2 years in advance only.' },
     { key: 'gallery.errTooLong', label: 'Search error: stay longer than 60 nights', default: 'Maximum stay is 60 nights. For longer stays please contact us.' },
     // Results banner

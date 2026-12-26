@@ -1,41 +1,52 @@
 'use client'
+import { EmptyState, Skeleton } from '../components/Placeholder'
+import { img as small } from '@/lib/img'
+import { cleanUpi, isUpi, UPI_WRONG } from '@/lib/upi'
 import { Children, useEffect, useId, useRef, useState } from 'react'
 import type { SiteContent, PropertyItem, Review, Reel, Slide, ContactSettings } from '@/lib/types'
-import AvailabilityCalendar from '@/app/components/AvailabilityCalendar'
+import AvailabilityPanel from './AvailabilityPanel'
+import OverviewBookings, { PropertiesCalendar, type BookingJump } from './OverviewBookings'
 import AddPropertyWizard from './AddPropertyWizard'
 import CodeInput, { digitsOf, padDigits } from './CodeInput'
 import { ALT_MAX, ALT_HINT, ALT_EXAMPLES } from '@/lib/altText'
 import DuplicateDialog, { duplicateOf } from './DuplicateDialog'
-import SortableRows from './SortableRows'
+import SortableRows, { LineBox } from './SortableRows'
+import AdminMenu, { MENU_CSS } from './AdminMenu'
 import { kindOptions, kindLabel, kindValue, stayKind, stayTypesOf, newTagId, STAY_DEFAULTS, NEW_TAG_DEFAULTS, HEX, type StayKind, type StayView } from '@/lib/propertyTypes'
 import type { StayTypes, StayKindSettings } from '@/lib/types'
-import { DashboardPanel, EnquiriesPanel, UsersPanel } from './BackendPanels'
+import { ask as askUser, tell, viewerStop } from './askDialog'
+import { isViewer, setViewer } from '@/lib/viewer'
+import RevenuePanel from './RevenuePanel'
+import FinancePanel, { useDueNotes } from './FinancePanel'
+import ChannelPanel, { useChannelAlerts } from './ChannelPanel'
+import { BookingsPanel, loadBookingDates, useBookingDates, nightsOf, type BookingDates, type PropertyUpdate } from './BookingsPanel'
+import { DashboardPanel, UsersPanel, fmtDay, center } from './BackendPanels'
+import EnquiriesPanel from './EnquiriesPanel'
 import { maxGuestsOf, guestsLow, guestLabel } from '@/lib/guestOptions'
 import { PlatformBadges } from '@/lib/platforms'
 import { isMapLink } from '@/lib/mapLink'
-import { GROUPS as TEXT_GROUPS } from '@/lib/texts/groups'
+import TextsEditor from './TextsEditor'
 import { SITE_DEFAULTS, TEXT_DEFAULTS, CONTACT_PAGE_DEFAULTS, propertyCode, codeOfProperty, codeTakenBy } from '@/lib/contactInfo'
 import { PLATFORM_PRESETS, PlatformLogo, isLink, listingsOf } from '@/lib/platforms'
-import type { Listing, RoomType } from "@/lib/types"
+import type { Listing, PaidExtra, RoomType } from "@/lib/types"
 import { autoSlug, propertyPath, slugTakenBy, SLUG_RE, baseFor, isHotelStay } from '@/lib/urls'
+import { commonStrictRules, FARM_EXTRAS } from '@/lib/strictRules'
 import { nextCode, codeProblem, codeLetters } from '@/lib/propertyCodes'
 
 const G = '#1f3d2b' // forest green
 const S = {
-  input: { width: '100%', padding: '10px 12px', border: '1px solid #e4dccf', borderRadius: 10, fontSize: 14, boxSizing: 'border-box' as const, fontFamily: 'inherit', background: '#fffdf9' },
-  label: { display: 'block', fontSize: 12, fontWeight: 600, color: '#6b5e4b', margin: '20px 0 8px', textTransform: 'uppercase' as const, letterSpacing: '0.06em' },
-  card: { background: 'white', border: '1px solid #ece4d6', borderRadius: 16, padding: 28, marginBottom: 24, boxShadow: '0 1px 3px rgba(60,45,20,0.06)' },
-  btn: { padding: '8px 14px', borderRadius: 999, border: '1px solid #e4dccf', background: 'white', cursor: 'pointer', fontSize: 13, color: '#2b2b2b' },
+  input: { width: '100%', minHeight: 44, padding: '10px 14px', border: '1px solid #ddd3c2', borderRadius: 10, fontSize: 14, boxSizing: 'border-box' as const, fontFamily: 'inherit', background: '#fff' },
+  label: { display: 'block', fontSize: 13, fontWeight: 600, color: '#3f3526', margin: '18px 0 7px' },
+  card: { background: 'white', border: '1px solid #ece4d6', borderRadius: 16, padding: 24, marginBottom: 18, boxShadow: '0 1px 3px rgba(60,45,20,0.06)' },
+  btn: { minHeight: 38, padding: '8px 16px', borderRadius: 10, border: '1px solid #ddd3c2', background: 'white', cursor: 'pointer', fontSize: 13, color: '#2b2b2b' },
   primary: { padding: '9px 20px', borderRadius: 999, border: 'none', background: G, color: 'white', cursor: 'pointer', fontSize: 14, fontWeight: 600 },
-  danger: { padding: '6px 12px', borderRadius: 999, border: '1px solid #f3d1cc', background: '#fdf3f1', color: '#a3352a', cursor: 'pointer', fontSize: 12 },
+  danger: { minHeight: 38, padding: '6px 14px', borderRadius: 10, border: '1px solid #f3d1cc', background: '#fdf3f1', color: '#a3352a', cursor: 'pointer', fontSize: 13 },
 }
 
 const IC = {
   copy: 'M8 8h11a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2ZM16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3',
   edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z',
   save: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2ZM17 21v-8H7v8M7 3v5h8',
-  eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
-  eyeOff: 'M17.9 17.9A10.4 10.4 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.1-5.9M9.9 5.2A9.1 9.1 0 0 1 12 5c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.2 3.2M3 3l18 18M14.1 14.1a3 3 0 1 1-4.2-4.2',
   ext: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3',
   up: 'm18 15-6-6-6 6', down: 'm6 9 6 6 6-6',
   back: 'M19 12H5M12 19l-7-7 7-7',
@@ -44,6 +55,10 @@ const IC = {
   users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
   undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
   undoAll: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
+  calendar: 'M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM16 2v4M8 2v4M3 10h18',
+  wallet: 'M4 6h15a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12v2M16 13h.01',
+  rupee: 'M6 3h12M6 8h12M6 13l8.5 8M6 13h3a6 5 0 0 0 0-10',
+  sync: 'M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4',
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
   home: 'm3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 22V12h6v10',
   image: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM21 15l-5-5L5 21',
@@ -56,6 +71,38 @@ const Icon = ({ d }: { d: string }) => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
 )
 const ACTION_CSS = `
+.adm-viewer{flex:none;background:#fbe7c6;color:#6b4408;font-size:14px;font-weight:700;padding:5px 12px;border-radius:999px;white-space:nowrap}
+/* every tick box in the admin is a slim switch: outlined = off, green = on */
+input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;box-sizing:border-box;width:40px!important;height:22px!important;margin:0!important;border:1.5px solid #8f826d;border-radius:11px!important;cursor:pointer;vertical-align:middle;background:#fff radial-gradient(circle at center,#8f826d 5.5px,rgba(143,130,109,0) 6.2px) 0 0/19px 19px no-repeat;transition:background-position .2s cubic-bezier(.3,.7,.4,1),background-color .2s,border-color .2s}
+input[type=checkbox]:checked{border-color:#2c7a4b;background-color:#2c7a4b;background-image:radial-gradient(circle at center,#fff 7px,rgba(255,255,255,0) 7.7px);background-position:18px 0}
+label:hover>input[type=checkbox]:not(:disabled){box-shadow:0 0 0 3px rgba(44,122,75,.14)}
+input[type=checkbox]:focus-visible{outline:2px solid #1f3d2b;outline-offset:2px}
+input[type=checkbox]:disabled{opacity:.5;cursor:default}
+/* switch with its word in one button-like box */
+.tg-pill{display:inline-flex;align-items:center;gap:9px;min-height:46px;box-sizing:border-box;padding:0 14px 0 12px;border:1px solid #ddd3c2;border-radius:10px;background:#fff;font-size:14px;font-weight:600;color:#6b5e4b;cursor:pointer;user-select:none;transition:background .2s,border-color .2s,color .2s}
+.tg-pill:has(input:checked){background:#eef6f0;border-color:#b5d2bf;color:#1f5f35}
+.tg{display:inline-flex;align-items:center;gap:10px;cursor:pointer;user-select:none}
+.tg:not(.off){color:#1f5f35}
+.tg.off{color:#6b5e4b}
+.ab-grp-main .tg.ab{gap:6px}
+.sec-show{display:flex;align-items:center;gap:16px;cursor:pointer;transition:background .2s,border-color .2s}
+.sec-show:not(.off){background:#f3f9f5!important;border-color:#b5d2bf!important}
+.sec-show b{display:block;font-size:16px;color:#2b2b2b}
+.sec-show small{display:block;margin-top:4px;font-size:14px;color:#6b5e4b;font-weight:400}
+.sec-show>div{flex:1;min-width:0}
+main .pg-head{margin:0 0 20px}
+main .pg-head h1{display:inline-block;margin:0;font-size:26px;color:#1f3d2b;border-bottom:3px solid #c9a24a;padding-bottom:6px;border-radius:0!important}
+main .pg-head p{margin:8px 0 0;font-size:14px;color:#6b5e4b}
+main.adm-all:not(#_) h1{border-radius:0!important}
+label.tg.ab{gap:8px;padding:0 10px}
+.tb-add{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px}
+.tb-add .up-btn{display:flex!important;align-items:center;justify-content:center;min-height:92px;border:2px dashed #cdbfa5!important;background:#fffdf9!important;font-size:15px!important;font-weight:600;color:#1f3d2b!important}
+.tb-add .up-btn:hover{border-color:#1f3d2b!important;background:#f3f9f5!important}
+.tb-item{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:4px 28px}
+.up-btn{transition:background .15s,border-color .15s}
+.ab,.adm-card,.up-btn{-webkit-tap-highlight-color:transparent}
+.ab:active:not(:disabled){transform:scale(.97)}
+@media (prefers-reduced-motion:reduce){input[type=checkbox],.sec-show{transition:none}.ab:active:not(:disabled){transform:none}}
 .ab{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;padding:0 14px;border-radius:9px;border:1px solid #e4dccf;background:#fff;color:#3b3328;font-family:inherit;font-size:13.5px;font-weight:500;line-height:1;cursor:pointer;text-decoration:none;white-space:nowrap;transition:background .15s,border-color .15s,color .15s}
 .ab:hover:not(:disabled){background:#f7f3ec;border-color:#d6cbb8}
 .ab:disabled{opacity:.45;cursor:default}
@@ -67,8 +114,7 @@ const ACTION_CSS = `
 .ed-sq h3::before{content:'';position:absolute;left:0;top:3px;bottom:3px;width:4px;background:#c9a24a}
 .ed-sq .ed-ch span{background:#f7f1e4;color:#7a5c1e;padding:2px 8px;font-weight:600;font-size:12px}
 .ed-sq .ed-head h1{border-bottom:3px solid #c9a24a;padding-bottom:6px;display:inline-block}
-.ed-sq>div>div[style*="background: white"],.ed-sq>div[style*="background: white"]{border-top:3px solid #1f3d2b !important}
-.adm-all div[style*="background: white"][style*="padding: 28px"]{border-top:3px solid #1f3d2b !important;border-radius:18px !important}
+.adm-all div[style*="background: white"]>div:first-child>label:first-child{margin-top:0!important}
 .adm-all>div>h1,.adm-all>div>div>div>h1,.adm-all>div>div>h1{display:inline-block;border-bottom:3px solid #c9a24a;padding-bottom:6px;border-radius:0 !important;color:#1f3d2b}
 .ed-sq label,.ed-sq [style*="text-transform: uppercase"]{color:#3f3526 !important}
 .ed-sq input:not([type=checkbox]):not([type=radio]):not([type=color]):focus,.ed-sq textarea:focus,.ed-sq select:focus{border-color:#1f3d2b !important;background:#fff !important;box-shadow:0 0 0 3px rgba(201,162,74,.28) !important;outline:none}
@@ -89,11 +135,8 @@ const ACTION_CSS = `
 .ed-sq>div>div[style*="background: white"],.ed-sq>div[style*="background: white"],.ed-sq .ed-float{border-radius:18px !important}
 .ed-sq span,.ed-sq code,.ed-sq td,.ed-sq th{border-radius:6px !important}
 .ed-sq .ed-head,.ed-sq .ed-head h1,.ed-sq .ed-title{border-radius:0 !important}
-/* Properties & Availability: everything square */
-.sq0:not(#_) *:not(.adm-dot):not(input[type=checkbox]):not(input[type=radio]),.sq0:not(#_) *::before,.sq0:not(#_) *::after,.sq0:not(#_) .adm-card{border-radius:0 !important}
-.sq0:not(#_)>div>div[style*="background: white"][style*="padding"]{border-radius:18px !important}
 /* property list: same look */
-.pl-sq:not(#_) .adm-card{border-radius:18px !important;border-top:3px solid #1f3d2b !important}
+.pl-sq:not(#_) .adm-card{border-radius:18px !important;overflow:hidden}
 .pl-sq .adm-card:hover{box-shadow:0 10px 26px rgba(60,45,20,.14) !important;border-color:#c9b48a !important}
 .pl-sq:not(#_) .adm-card img{border-radius:0 !important}
 .pl-sq h1,.pl-sq h2{color:#1f3d2b}
@@ -200,10 +243,28 @@ const ACTION_CSS = `
   /* iPhone zooms into inputs smaller than 16px — keep every field at 16px */
   input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px!important}
   main{padding:16px 12px 48px!important}
+  .slug-box{flex-direction:column}
+  .slug-box>span{padding:7px 14px!important;border-right:0!important}
+  /* phones: every line of a table is a small card, so nothing has to be pushed sideways */
+  .t-cards{min-width:0!important}.t-cards,.t-cards tbody{display:block}.t-cards thead{display:none}
+  .t-cards tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;padding:14px 0}
+  .t-cards td{display:block;padding:0!important;text-align:left!important;white-space:normal!important;overflow-wrap:anywhere}
+  .t-cards td::before{content:attr(data-l);display:block;margin-bottom:2px;font-size:13px;font-weight:400;color:#6b5e4b}
+  .t-cards td:is(.all,.row){grid-column:1/-1}.t-cards td.all::before{content:none}.t-cards td:empty,.t-cards td.act:not(:has(button)){display:none}
+  .t-cards td.act{display:flex;gap:8px}.t-cards td.act .ab{flex:1}
+  .adm-status-btn{min-height:40px;padding:0 8px!important;border-radius:9px}.adm-status-btn .adm-dot{display:none}.adm-status-btn .adm-undo{border-left:0;padding-left:0}
+  /* number boxes: two side by side */
+  .t2{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}
+  .t2>div{padding:14px!important}
+  .t2>div>div:nth-child(2){font-size:22px!important}
   main h1{font-size:22px!important}
 }
 /* comfortable touch targets — phones, tablets and any touch screen */
 @media (max-width:1024px),(pointer:coarse){
+  main button:not(.tab){min-height:40px!important}
+  main .drag-h,main .img-ctl{min-width:40px!important}
+  main :is(input:not([type=checkbox],[type=radio],[type=file],[type=color]),select){min-height:42px}
+  main label:has(>input[type=checkbox]){min-height:40px;box-sizing:border-box}
   .up-btn{min-height:40px;display:inline-flex!important;align-items:center}
   .ab{height:42px}
   .ab-ghost{height:40px}
@@ -274,6 +335,7 @@ function useDragSortProps<T>(items: T[], onChange: (v: T[]) => void) {
 // meta: the property's name/code, so a property that is not saved yet still gets its own named folder
 async function upload(files: FileList | null, property?: string, meta?: { name?: string; code?: string }): Promise<string[]> {
   if (!files?.length) return []
+  if (isViewer()) return Array.from(files, f => `${URL.createObjectURL(f)}#${encodeURIComponent(f.name)}`) // preview only: the files stay in this browser
   const fd = new FormData()
   if (property) fd.append('property', property)
   if (property && meta?.name) fd.append('propertyName', meta.name)
@@ -282,10 +344,10 @@ async function upload(files: FileList | null, property?: string, meta?: { name?:
   try {
     const r = await fetch('/api/upload', { method: 'POST', body: fd })
     const d = await r.json().catch(() => ({}))
-    if (r.status === 401) { alert('Your admin session expired. Please log in again (your unsaved edits are kept).'); return [] }
-    if (!r.ok) { alert(d.error || 'Upload failed'); return [] }
+    if (r.status === 401) { tell('Please log in again', 'Your admin session expired. Your unsaved edits are kept.'); return [] }
+    if (!r.ok) { tell('Upload failed', d.error); return [] }
     return d.urls ?? []
-  } catch { alert('Upload failed — is the server running?'); return [] }
+  } catch { tell('Upload failed', 'The server could not be reached. Is it running?'); return [] }
 }
 
 function Field({ label, value, onChange, area, inputProps }: { label: string; value: string | number; onChange: (v: string) => void; area?: boolean; inputProps?: React.InputHTMLAttributes<HTMLInputElement> }) {
@@ -311,143 +373,6 @@ function TextBox({ label, value, onChange, placeholder, max }: { label: string; 
   )
 }
 
-// Admin → Website Texts: every fixed text on the website, grouped by page and by part of the page,
-// each one showing exactly what guests see now, whether it was changed, and where it appears
-const TEXT_WHERE: Record<string, { where: string; url?: string; icon: string }> = {
-  site: { icon: '🧭', where: 'Top menu, phone menu and footer — shown on every page of the website', url: '/' },
-  gallery: { icon: '🏡', where: 'The list pages (Farmhouses / Hotels / Airbnb) and the property cards', url: '/farmhouses-in-gurgaon' },
-  property: { icon: '🛏️', where: 'Every property page: price box, rooms, calendar, enquiry form, FAQs', url: 'PROPERTY' },
-  contact: { icon: '✉️', where: 'The Contact Us page', url: '/contact' },
-  reviews: { icon: '⭐', where: 'The guest reviews and videos sections on the home page', url: '/' },
-  guests: { icon: '👥', where: 'The “number of guests” dropdown inside every form', url: 'PROPERTY' },
-  explore: { icon: '🔗', where: 'The “Explore more” links at the bottom of pages', url: 'PROPERTY' },
-  seo: { icon: '🔎', where: 'Not visible on the page — used by Google search results and WhatsApp / Facebook link previews' },
-}
-const isHiddenText = (label: string) => /screen reader/i.test(label)
-// "Footer: Home link" → part "Footer", name "Home link"
-const splitLabel = (label: string) => {
-  const m = label.match(/^([^:]{2,40}):\s+(.+)$/)
-  const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1)
-  return m ? { part: m[1], name: cap(m[2]) } : { part: '', name: label }
-}
-
-function TextsEditor({ value, onChange, propertyUrl }: { value: Record<string, string>; onChange: (v: Record<string, string>) => void; propertyUrl?: string }) {
-  const [q, setQ] = useState('')
-  const [onlyChanged, setOnlyChanged] = useState(false)
-  const [open, setOpen] = useState<string | null>(TEXT_GROUPS[0]?.id ?? null)
-  const set = (key: string, v: string) => {
-    const next = { ...value }
-    if (v.trim()) next[key] = v; else delete next[key]
-    onChange(next)
-  }
-  const needle = q.trim().toLowerCase()
-  const isChanged = (k: string) => !!value[k]?.trim()
-  const totalChanged = Object.keys(value).filter(isChanged).length
-  const groups = TEXT_GROUPS.map(g => ({ ...g, items: g.items.filter(i =>
-    (!onlyChanged || isChanged(i.key)) && (!needle || (i.label + ' ' + i.default + ' ' + (value[i.key] ?? '')).toLowerCase().includes(needle))) }))
-    .filter(g => g.items.length)
-  const urlOf = (u?: string) => u === 'PROPERTY' ? propertyUrl : u
-
-  const row = (i: (typeof TEXT_GROUPS)[number]['items'][number]) => {
-    const changed = isChanged(i.key)
-    const shown = changed ? value[i.key] : i.default
-    const { name } = splitLabel(i.label)
-    const long = i.long || i.default.length > 90
-    return (
-      <div key={i.key} className={'tx-row' + (changed ? ' on' : '')}>
-        <div className="tx-top">
-          <b>{name}</b>
-          <span className={'tx-badge' + (changed ? ' on' : '')}>{changed ? '✎ Changed by you' : 'Original text'}</span>
-          {changed && <button type="button" className="tx-reset" onClick={() => set(i.key, '')} title="Go back to the original text">↺ Back to original</button>}
-        </div>
-        <div className="tx-now"><span>Guests see:</span> “{shown}”</div>
-        {long
-          ? <textarea style={{ ...S.input, minHeight: 90 }} aria-label={i.label} value={value[i.key] ?? ''} placeholder={'Type new text… (empty = original)'} maxLength={5000} onChange={e => set(i.key, e.target.value)} />
-          : <input style={S.input} aria-label={i.label} value={value[i.key] ?? ''} placeholder={'Type new text… (empty = original)'} maxLength={5000} onChange={e => set(i.key, e.target.value)} />}
-        {changed && <div className="tx-orig">Original: “{i.default}”</div>}
-        {i.hint && <div className="tx-hint">ℹ️ {i.hint}</div>}
-      </div>
-    )
-  }
-
-  return (
-    <div>
-      <style dangerouslySetInnerHTML={{ __html: `
-.tx-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:20px}
-.tx-bar input[type=search]{flex:1;min-width:220px}
-.tx-chip{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#3f3526;background:#fff;border:1px solid #e4dccf;padding:9px 14px;cursor:pointer}
-.tx-chip.on{background:#1f3d2b;color:#fff;border-color:#1f3d2b}
-.tx-where{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#f7f3ec;padding:10px 14px;margin:14px 0 18px;font-size:13px;color:#5b4f3e}
-.tx-where a{margin-left:auto;font-weight:700;color:#1f3d2b;white-space:nowrap}
-.tx-part{display:flex;align-items:center;gap:10px;margin:22px 0 12px;font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#7a5c1e}
-.tx-part::after{content:'';flex:1;height:1px;background:#e9dfcc}
-.tx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
-.tx-row{border:1px solid #ece4d6;background:#fffdf9;padding:14px;display:flex;flex-direction:column;gap:8px}
-.tx-row.on{border-color:#c9a24a;background:#fffaf0;box-shadow:inset 4px 0 0 #c9a24a}
-.tx-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.tx-top b{font-size:14px;color:#1f3d2b}
-.tx-badge{font-size:11px;font-weight:700;padding:2px 8px;background:#eee8dd;color:#7a6d5a}
-.tx-badge.on{background:#c9a24a;color:#fff}
-.tx-reset{all:unset;cursor:pointer;margin-left:auto;font-size:12px;font-weight:600;color:#a3352a}
-.tx-reset:hover{text-decoration:underline}
-.tx-now{font-size:13px;color:#2b2b2b;line-height:1.5;word-break:break-word}
-.tx-now span{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#1f5f35;margin-right:4px}
-.tx-orig,.tx-hint{font-size:12px;color:#8a7a62;line-height:1.5}
-.tx-adv{margin-top:18px}
-.tx-adv summary{cursor:pointer;font-size:13px;font-weight:600;color:#6b5e4b}
-` }} />
-      <h1 style={{ margin: 0, fontSize: 26, color: G }}>Website Texts</h1>
-      <p style={{ margin: '8px 0 18px', color: '#6b5e4b', fontSize: 14, lineHeight: 1.6 }}>
-        Every fixed word on the website. Open a section, find the text by its name — <b>“Guests see”</b> shows exactly what is on the website now.
-        Type in the box to change it, or clear the box to go back to the original. Click <b>Save changes</b> when done.
-      </p>
-      <div className="tx-bar">
-        <input type="search" style={S.input} placeholder="Search any word you see on the website… (e.g. Enquire, footer, pool)" value={q} onChange={e => setQ(e.target.value)} aria-label="Search website texts" />
-        <button type="button" className={'tx-chip' + (onlyChanged ? ' on' : '')} onClick={() => setOnlyChanged(v => !v)} aria-pressed={onlyChanged}>✎ Only my changes ({totalChanged})</button>
-      </div>
-      {groups.length === 0 && <div style={{ ...S.card, textAlign: 'center', color: '#6b5e4b' }}>{onlyChanged && !needle ? 'You have not changed any text yet.' : <>No text matches “{q}”.</>}</div>}
-      {groups.map(g => {
-        const isOpen = !!needle || onlyChanged || open === g.id
-        const changed = g.items.filter(i => isChanged(i.key)).length
-        const w = TEXT_WHERE[g.id]
-        const url = urlOf(w?.url)
-        const visible = g.items.filter(i => !isHiddenText(i.label)), hidden = g.items.filter(i => isHiddenText(i.label))
-        // keep the file order, but group items by the part of the page ("Footer", "Phone menu"…)
-        const parts: { part: string; items: typeof visible }[] = []
-        for (const i of visible) { const part = splitLabel(i.label).part || 'Main texts'; const last = parts.find(x => x.part === part); if (last) last.items.push(i); else parts.push({ part, items: [i] }) }
-        return (
-          <div key={g.id} style={S.card}>
-            <button onClick={() => setOpen(isOpen && !needle && !onlyChanged ? null : g.id)} aria-expanded={isOpen}
-              style={{ all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10, width: '100%' }}>
-              <span style={{ fontSize: 22 }} aria-hidden="true">{w?.icon ?? '📝'}</span>
-              <span style={{ flex: 1 }}>
-                <span style={{ display: 'block', fontWeight: 700, fontSize: 17, color: G }}>{g.title}</span>
-                <span style={{ fontSize: 13, color: '#6b5e4b' }}>{g.items.length} text{g.items.length === 1 ? '' : 's'}{changed ? <> · <b style={{ color: '#a16207' }}>{changed} changed</b></> : ''}</span>
-              </span>
-              <span style={{ fontSize: 13, fontWeight: 600, color: G }}>{isOpen ? 'Close ▴' : 'Open ▾'}</span>
-            </button>
-            {isOpen && <>
-              {w && <div className="tx-where"><span>📍 <b>Where:</b> {w.where}</span>{url && <a href={url} target="_blank" rel="noreferrer">See it on the website ↗</a>}</div>}
-              {parts.map(pt => (
-                <div key={pt.part}>
-                  {(parts.length > 1 || pt.part !== 'Main texts') && <div className="tx-part">{pt.part}</div>}
-                  <div className="tx-grid">{pt.items.map(row)}</div>
-                </div>
-              ))}
-              {hidden.length > 0 && (
-                <details className="tx-adv" open={!!needle || onlyChanged}>
-                  <summary>Hidden texts read aloud to blind visitors ({hidden.length}) — usually no need to change</summary>
-                  <div className="tx-grid" style={{ marginTop: 12 }}>{hidden.map(row)}</div>
-                </details>
-              )}
-            </>}
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
 // whole number between 0 and max (the server rejects 2.5 or -3)
 const wholeNumber = (v: string, max = 100) => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)))
 
@@ -461,6 +386,18 @@ function RatingField({ value, onChange }: { value: number; onChange: (v: number)
   }
   return <Field label="Rating (1–5)" value={t} inputProps={{ inputMode: 'numeric', maxLength: 3, onBlur: commit }}
     onChange={v => { setT(v); const n = Number(v); if (v.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= 5 && n !== value) onChange(n) }} />
+}
+
+function PageHead({ title, text }: { title: string; text: string }) {
+  return <div className="pg-head"><h1>{title}</h1><p>{text}</p></div>
+}
+/** On/off switch with the word beside it */
+function Toggle({ on, onChange, name, title, className = '', children }: { on: boolean; onChange: () => void; name: string; title?: string; className?: string; children: React.ReactNode }) {
+  return <label className={`tg ${className}${on ? '' : ' off'}`} title={title}><input type="checkbox" role="switch" aria-label={name} checked={on} onChange={onChange} />{children}</label>
+}
+/** First card of a home page section: is it on the website? */
+function ShowSection({ on, onChange, keeps }: { on: boolean; onChange: () => void; keeps: string }) {
+  return <label className={'sec-show' + (on ? '' : ' off')} style={{ ...S.card, padding: '18px 22px' }}><div><b>Show this section on the website</b><small>{on ? 'Visible on the home page.' : `Hidden. ${keeps} stay saved here.`}</small></div><input type="checkbox" role="switch" aria-label="Show this section on the website" checked={on} onChange={onChange} /></label>
 }
 
 function UploadButton({ label, accept = 'image/*', multiple, onUrls, property, meta }: { label: string; accept?: string; multiple?: boolean; onUrls: (u: string[]) => void; property?: string; meta?: { name?: string; code?: string } }) {
@@ -484,7 +421,7 @@ function SingleMedia({ label, value, onChange, video, property, meta }: { label:
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
         {value && (video
           ? <video src={value} style={{ width: 120, height: 160, objectFit: 'cover', borderRadius: 8, background: '#000' }} muted />
-          : <img src={value} alt="" style={{ width: 120, height: 80, objectFit: 'cover', borderRadius: 8 }} />)}
+          : <img src={small(value, 640)} alt="" loading="lazy" style={{ width: 120, height: 80, objectFit: 'cover', borderRadius: 8 }} />)}
         <UploadButton label={video ? 'Upload video' : 'Upload image'} accept={video ? 'video/*' : 'image/*'} property={property} meta={meta} onUrls={u => u[0] && onChange(u[0])} />
       </div>
       <input id={id} style={{ ...S.input, marginTop: 6 }} placeholder="…or paste a URL / path" value={value} onChange={e => onChange(e.target.value)} />
@@ -524,8 +461,8 @@ function ImageList({ label, images, onChange, property, meta, alts, onAltsChange
         {images.map((src, i) => (
           <div key={src + i} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div {...dnd(i)} style={{ ...dnd(i).style, border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden', background: '#fafafa', position: 'relative' }}>
-            <span style={{ position: 'absolute', top: 4, left: 4, background: 'rgba(0,0,0,0.6)', color: 'white', fontSize: 11, padding: '1px 6px', borderRadius: 999 }}>{i + 1}</span>
-            <img src={src} alt="" draggable={false} style={{ width: '100%', height: 90, objectFit: 'cover', display: 'block', pointerEvents: 'none' }} />
+            <span style={{ position: 'absolute', top: 4, left: 4, background: 'rgba(0,0,0,0.6)', color: 'white', fontSize: 12, padding: '1px 6px', borderRadius: 999 }}>{i + 1}</span>
+            <img src={small(src, 640)} alt="" loading="lazy" draggable={false} style={{ width: '100%', height: 90, objectFit: 'cover', display: 'block', pointerEvents: 'none' }} />
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: 4 }}>
               <button className="img-ctl" style={{ ...S.btn, padding: '2px 8px' }} title="Move left" aria-label={`Move photo ${i + 1} left`} onClick={() => move(i, -1)}>←</button>
               <button className="img-ctl" style={{ ...S.danger, padding: '2px 8px' }} title="Remove" aria-label={`Remove photo ${i + 1}`} onClick={() => onChange(images.filter((_, k) => k !== i))}>✕</button>
@@ -570,8 +507,8 @@ function syncRooms(p: PropertyItem, v: RoomType[]): PropertyItem {
     q.cardPrice = `${q.price} / night`
   }
   if (v.length) {
-    const g = Math.max(2, ...v.map(r => r.guests || 2))
-    q.guests = `${g} Guests`; q.bedrooms = 1; q.bathrooms = 1; q.showPool = false
+    const g = Math.max(...v.map(r => r.guests || 2))
+    q.guests = `${g} Guest${g === 1 ? '' : 's'}`; q.bedrooms = 1; q.bathrooms = 1; q.showPool = false
   }
   return q
 }
@@ -644,7 +581,7 @@ function StringList({ label, items, onChange, head }: { label: string; items: st
         {(it, i, handle) => (
           <div style={{ display: 'flex', gap: 10, marginBottom: 10, alignItems: 'center' }}>
             {handle}
-            <input style={S.input} aria-label={`${label} ${i + 1}`} value={it} onChange={e => onChange(items.map((x, k) => k === i ? e.target.value : x))} />
+            <LineBox style={S.input} aria-label={`${label} ${i + 1}`} value={it} onText={v => onChange(items.map((x, k) => k === i ? v : x))} />
             <button style={S.danger} aria-label={`Remove ${label} ${i + 1}`} onClick={() => onChange(items.filter((_, k) => k !== i))}>✕</button>
           </div>
         )}
@@ -776,8 +713,8 @@ function ListingsEditor({ p, onChange, onCopyAll }: { p: PropertyItem; onChange:
               </select>
               <button style={{ ...S.btn, padding: '6px 10px' }} title="Move up" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
               <button style={{ ...S.btn, padding: '6px 10px' }} title="Move down" aria-label="Move down" disabled={i === items.length - 1} onClick={() => move(i, 1)}>↓</button>
-              <button style={{ ...S.btn, padding: '6px 10px' }} onClick={() => put(i, { hidden: !l.hidden })}>{l.hidden ? 'Show' : 'Hide'}</button>
-              <button style={{ ...S.danger, padding: '6px 10px' }} onClick={() => { if (confirm(`Remove ${l.name || PLATFORM_PRESETS.find(x => x.key === l.platform)?.name || 'this platform'}?`)) onChange(items.filter((_, k) => k !== i)) }}>Remove</button>
+              <Toggle on={!l.hidden} name={`Show ${l.name || PLATFORM_PRESETS.find(x => x.key === l.platform)?.name || 'this platform'} on the website`} onChange={() => put(i, { hidden: !l.hidden })}><span style={{ fontSize: 13, minWidth: 46 }}>{l.hidden ? 'Hidden' : 'Shown'}</span></Toggle>
+              <button style={{ ...S.danger, padding: '6px 10px' }} onClick={async () => { if (await askUser({ title: `Remove ${l.name || PLATFORM_PRESETS.find(x => x.key === l.platform)?.name || 'this platform'}?`, yes: 'Remove', no: 'Keep' })) onChange(items.filter((_, k) => k !== i)) }}>Remove</button>
             </div>
             <div onBlur={() => { const u = l.url.trim(); if (u && !isLink(u) && /^[\w-]+(\.[\w-]+)+/.test(u.replace(/^\/\//, ''))) put(i, { url: 'https://' + u.replace(/^\/\//, '') }) }}>
               <Field label="Property link (https://…)" value={l.url} onChange={v => put(i, { url: v.trim() })} />
@@ -804,38 +741,109 @@ function ListingsEditor({ p, onChange, onCopyAll }: { p: PropertyItem; onChange:
           <option value="">+ Add platform…</option>
           {addable.map(pr => <option key={pr.key} value={pr.key}>{pr.key === 'custom' ? 'Other (custom name + logo)' : pr.name}</option>)}
         </select>
-        {onCopyAll && items.length > 0 && <button style={S.btn} onClick={() => { if (confirm('Copy these platform links to ALL properties? Their current links will be replaced.')) onCopyAll(items) }}>Copy to all properties</button>}
+        {onCopyAll && items.length > 0 && <button style={S.btn} onClick={async () => { if (await askUser({ title: 'Copy to all properties?', text: 'The platform links of every other property will be replaced with these.', yes: 'Copy to all' })) onCopyAll(items) }}>Copy to all properties</button>}
       </div>
     </div>
   )
 }
 
-function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: { p: PropertyItem; set: (p: PropertyItem) => void; onCopyAll?: (v: Listing[]) => void; stayTypes?: StayTypes; codePrefix?: string; allProps?: PropertyItem[] }) {
+/** Admin-only rules: the common list of the property's type + this property's own list. Visitors never get them */
+function StrictRulesEditor({ p, common, onCommon, onOwn }: { p: PropertyItem; common: string[]; onCommon: (v: string[]) => void; onOwn: (v: string[]) => void }) {
+  const types = { FM: 'farmhouses', AB: 'Airbnbs', HL: 'hotels' }[codeLetters(p)]
+  const note = { fontSize: 13, color: '#6b5e4b', margin: '0 0 10px' }
+  return (
+    <section aria-label="Strict rules">
+      <CardHead title="Strict rules" hint={ADMIN_ONLY} />
+      <StringList label={`Fixed rules for all ${types}`} items={common} onChange={onCommon} />
+      <p style={{ ...note, marginTop: 10 }}>Changing this list changes it for all {types}. New {types} get it automatically.</p>
+      <StringList label={`Rules only for ${p.code || 'this property'}`} items={p.strictRules ?? []} onChange={onOwn} />
+    </section>
+  )
+}
+
+const ADMIN_ONLY = 'Not shown on the website'
+const inPdf: React.CSSProperties = { fontSize: 14, lineHeight: 1.5, color: '#6b5e4b', margin: '0 0 4px' }
+const twoCols: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', columnGap: 16 }
+
+function WifiEditor({ p, set }: { p: PropertyItem; set: (p: PropertyItem) => void }) {
+  return (
+    <section aria-label="Wi-Fi">
+      <CardHead title="Wi-Fi" hint={ADMIN_ONLY} />
+      <p style={inPdf}>Used in the next booking and its PDF. Change it here or in a booking: the last change is kept.</p>
+      <div style={twoCols}>
+      <Field label="Wi-Fi name" value={p.wifiName ?? ''} onChange={v => set({ ...p, wifiName: v })} inputProps={{ maxLength: 100, autoComplete: 'off' }} />
+      <Field label="Wi-Fi password" value={p.wifiPassword ?? ''} onChange={v => set({ ...p, wifiPassword: v })} inputProps={{ maxLength: 100, autoComplete: 'off', autoCapitalize: 'none', spellCheck: false }} />
+      </div>
+    </section>
+  )
+}
+
+function CaretakerEditor({ p, set }: { p: PropertyItem; set: (p: PropertyItem) => void }) {
+  return (
+    <section aria-label="Caretaker">
+      <CardHead title="Caretaker" hint={ADMIN_ONLY} />
+      <p style={inPdf}>Used in the next booking and its PDF. Change it here or in a booking: the last change is kept.</p>
+      <div style={twoCols}>
+      <Field label="Caretaker name" value={p.caretakerName ?? ''} onChange={v => set({ ...p, caretakerName: v })} inputProps={{ maxLength: 100, autoComplete: 'off' }} />
+      <Field label="Caretaker number" value={p.caretakerPhone ?? ''} onChange={v => set({ ...p, caretakerPhone: v })} inputProps={{ maxLength: 60, autoComplete: 'off', inputMode: 'tel' }} />
+      </div>
+    </section>
+  )
+}
+
+function UpiEditor({ p, set }: { p: PropertyItem; set: (p: PropertyItem) => void }) {
+  const bad = !!p.upiId && !isUpi(cleanUpi(p.upiId))
+  return (
+    <section aria-label="UPI for payment">
+      <CardHead title="UPI for payment" hint={ADMIN_ONLY} />
+      <p style={inPdf}>New bookings of this property start with it: guests get a Make Payment link by email and WhatsApp. A booking can use another one.</p>
+      <div style={twoCols}>
+      <Field label="UPI ID or UPI number" value={p.upiId ?? ''} onChange={v => set({ ...p, upiId: v })} inputProps={{ maxLength: 100, autoComplete: 'off', autoCapitalize: 'none', spellCheck: false, placeholder: 'name@okaxis', 'aria-invalid': bad }} />
+      <Field label="Name on the UPI account" value={p.upiName ?? ''} onChange={v => set({ ...p, upiName: v })} inputProps={{ maxLength: 60, autoComplete: 'off' }} />
+      </div>
+      {bad && <p role="alert" style={{ margin: '4px 0 0', color: '#a3352a', fontSize: 14, fontWeight: 600 }}>{UPI_WRONG}.</p>}
+    </section>
+  )
+}
+
+/** Extra amenities guests pay for: name + charge (free text, e.g. "₹1,500 per night") */
+function PaidExtrasEditor({ items, onChange, farm }: { farm: boolean; items: PaidExtra[]; onChange: (v: PaidExtra[]) => void }) {
+  const missing = farm ? FARM_EXTRAS.filter(x => !items.some(y => y.name.trim().toLowerCase() === x.name.toLowerCase())) : []
+  const edit = (i: number, patch: Partial<PaidExtra>) => onChange(items.map((x, k) => (k === i ? { ...x, ...patch } : x)))
+  return (
+    <section aria-label="Extra amenities (paid)">
+      <CardHead title="Extra amenities (paid)" hint={ADMIN_ONLY} />
+      <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 12px' }}>Things you provide for an extra charge at this property.</p>
+      <SortableRows items={items} onChange={onChange} name="extra amenity">
+        {(it, i, handle) => (
+          <div style={{ display: 'flex', gap: 10, marginBottom: 10, alignItems: 'center' }}>
+            {handle}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, flex: 1, minWidth: 0 }}>
+              <input style={{ ...S.input, width: 'auto', flex: '2 1 160px', minWidth: 0 }} aria-label={`Extra amenity ${i + 1}`} placeholder="Amenity, e.g. Bonfire" maxLength={200} value={it.name} onChange={e => edit(i, { name: e.target.value })} />
+              <input style={{ ...S.input, width: 'auto', flex: '1 1 130px', minWidth: 0 }} aria-label={`Charge for extra amenity ${i + 1}`} placeholder="Charge, e.g. ₹500 per night" maxLength={100} value={it.price} onChange={e => edit(i, { price: e.target.value })} />
+              <input style={{ ...S.input, width: 'auto', flex: '1 1 130px', minWidth: 0 }} aria-label={`Time for extra amenity ${i + 1}`} placeholder="Time (optional)" maxLength={60} value={it.time ?? ''} onChange={e => edit(i, { time: e.target.value })} />
+            </div>
+            <button style={S.danger} aria-label={`Remove extra amenity ${i + 1}`} onClick={() => onChange(items.filter((_, k) => k !== i))}>✕</button>
+          </div>
+        )}
+      </SortableRows>
+      <button style={S.btn} onClick={() => onChange([...items, { name: '', price: '' }])}>+ Add</button>
+      {missing.length > 0 && <button style={{ ...S.btn, margin: '6px 0 0 10px' }} onClick={() => onChange([...items, ...missing.map(x => ({ ...x }))])}>+ Add usual: {missing.map(x => x.name).join(', ')}</button>}
+    </section>
+  )
+}
+
+function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps, commonRules, onCommonRules, bookings, onBookings, liveProps, savedVersion }: { liveProps: PropertyItem[]; savedVersion?: string; bookings: BookingDates[]; onBookings: (v: BookingDates[]) => void; commonRules: string[]; onCommonRules: (v: string[]) => void; p: PropertyItem; set: (p: PropertyItem) => void; onCopyAll?: (v: Listing[]) => void; stayTypes?: StayTypes; codePrefix?: string; allProps?: PropertyItem[] }) {
   const f = <K extends keyof PropertyItem>(k: K, v: PropertyItem[K]) => set({ ...p, [k]: v })
   // hotels: each room category has its own calendar (cal = its index); -1 = whole property (blocks every room)
   const rooms = p.roomTypes ?? []
   const [cal, setCal] = useState(-1)
+  const uid = useId()
   const calIdx = cal < rooms.length ? cal : -1
   const dates = calIdx < 0 ? p.bookedDates : rooms[calIdx].bookedDates ?? []
   const setDates = (v: string[]) => (calIdx < 0 ? f('bookedDates', v) : f('roomTypes', rooms.map((r, k) => (k === calIdx ? { ...r, bookedDates: v } : r))))
   const isHotelProp = isHotelStay(p) // the Room categories box is for hotels (or a property that already has rooms)
   const calName = calIdx < 0 ? (rooms.length ? 'the whole hotel (all rooms)' : 'this property') : `${rooms[calIdx].name || 'this room'}`
-  const toggle = (k: string) => setDates(dates.includes(k) ? dates.filter(d => d !== k) : [...dates, k].sort())
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
-  const uid = useId()
-  const range = () => {
-    if (!from) return []
-    const out: string[] = []; const end = new Date((to || from) + 'T00:00:00'); const d = new Date(from + 'T00:00:00')
-    if (end < d) return []
-    while (d <= end) { out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); d.setDate(d.getDate() + 1) }
-    return out
-  }
-  const blockRange = (block: boolean) => {
-    const days = range(); if (!days.length) return alert('Pick a valid From and To date')
-    const set = new Set(dates); days.forEach(d => block ? set.add(d) : set.delete(d))
-    setDates(Array.from(set).sort()); setFrom(''); setTo('')
-  }
   return (
     <div>
       <div style={S.card}>
@@ -851,7 +859,7 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', borderRadius: 9, padding: '8px 14px', cursor: 'pointer', fontFamily: 'inherit', fontSize: 14, fontWeight: 600,
                       background: on ? G : 'transparent', color: on ? '#fff' : '#3b3328', boxShadow: on ? '0 1px 3px rgba(0,0,0,.15)' : 'none' }}>
                     {o.name}
-                    <span style={{ fontSize: 11, fontWeight: 600, borderRadius: 999, padding: '1px 7px', background: on ? 'rgba(255,255,255,.18)' : o.n ? '#fde2e2' : '#e7e0d4', color: on ? '#fff' : o.n ? '#b91c1c' : '#8a7d6a' }}>
+                    <span style={{ fontSize: 12, fontWeight: 600, borderRadius: 999, padding: '1px 7px', background: on ? 'rgba(255,255,255,.18)' : o.n ? '#fde2e2' : '#e7e0d4', color: on ? '#fff' : o.n ? '#b91c1c' : '#8a7d6a' }}>
                       {o.n ? `${o.n} ${o.n === 1 ? 'Day' : 'Days'} Blocked` : 'All days free'}
                     </span>
                   </button>
@@ -861,15 +869,7 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
           </div>
         )}
         {rooms.length > 0 && <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 10px' }}>Editing the calendar of <b>{calName}</b>.{calIdx < 0 ? ' Dates blocked here are booked for every room.' : ' Guests see these dates as booked when they pick this room.'}</p>}
-        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap', background: '#f7f3ec', padding: 14, borderRadius: 12, marginBottom: 16 }}>
-          <div><label style={{ ...S.label, marginTop: 0 }} htmlFor={uid + 'from'}>From</label><input id={uid + 'from'} type="date" style={S.input} value={from} onChange={e => setFrom(e.target.value)} /></div>
-          <div><label style={{ ...S.label, marginTop: 0 }} htmlFor={uid + 'to'}>To</label><input id={uid + 'to'} type="date" style={S.input} value={to} min={from} onChange={e => setTo(e.target.value)} /></div>
-          <button style={{ ...S.danger, padding: '10px 16px', fontSize: 14 }} onClick={() => blockRange(true)}>🚫 Block these dates</button>
-          <button style={{ ...S.btn, padding: '10px 16px', borderColor: '#9db89f', color: '#1f5f35' }} onClick={() => blockRange(false)}>✅ Make available</button>
-          {dates.length > 0 && <button style={{ ...S.btn, padding: '10px 16px' }} onClick={() => confirm(`Clear ALL booked dates for ${calName}?`) && setDates([])}>Clear all</button>}
-        </div>
-        <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 8px' }}>Or click a single date below to switch it between Booked / Available.</p>
-        <AvailabilityCalendar bookedDates={dates} onToggle={toggle} months={3} />
+        <AvailabilityPanel p={p} calName={calName} room={calIdx < 0 ? '' : rooms[calIdx].name} dates={dates} setDates={setDates} bookings={bookings} onBookings={onBookings} properties={liveProps} savedVersion={savedVersion} />
       </div>
       {/* room categories: right under the calendar; a room tab shows only that room */}
       {(isHotelProp || rooms.length > 0) && <div style={{ ...S.card, ...(calIdx >= 0 ? { borderColor: G } : {}) }}><RoomTypesEditor items={p.roomTypes ?? []} property={p.id} meta={{ name: p.title, code: p.code }} only={calIdx} onShowAll={() => setCal(-1)} onChange={v => set(syncRooms(p, v))} /></div>}
@@ -914,7 +914,7 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
           return (
             <div style={{ marginBottom: 8 }}>
               <label style={S.label} htmlFor={`${p.id}-slug`}>Web address (URL) of this property page</label>
-              <div style={{ display: 'flex', alignItems: 'stretch', border: `1px solid ${bad || taken ? '#fca5a5' : '#e4dccf'}`, borderRadius: 10, background: '#fffdf9', overflow: 'hidden' }}>
+              <div className="slug-box" style={{ display: 'flex', alignItems: 'stretch', border: `1px solid ${bad || taken ? '#fca5a5' : '#e4dccf'}`, borderRadius: 10, background: '#fffdf9', overflow: 'hidden' }}>
                 <span style={{ display: 'flex', alignItems: 'center', padding: '0 10px', background: '#f3ede3', color: '#8a7d6a', fontSize: 13, whiteSpace: 'nowrap', borderRight: '1px solid #e4dccf' }}>baserastay.in{baseFor(p)}/</span>
                 <input id={`${p.id}-slug`} style={{ ...S.input, border: 'none', borderRadius: 0, minWidth: 0, flex: 1 }} value={p.slug ?? ''} placeholder={`${autoS} (automatic)`} maxLength={80} aria-invalid={!!(bad || taken)}
                   onChange={e => f('slug', e.target.value.toLowerCase().replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-{2,}/g, '-').slice(0, 80))} />
@@ -925,7 +925,7 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 8, fontSize: 13 }}>
                     <span style={{ color: '#6b5e4b' }}>Live address:</span>
                     <code style={{ background: '#eef5f0', color: G, borderRadius: 6, padding: '3px 8px', fontSize: 12.5, wordBreak: 'break-all' }}>baserastay.in{live}</code>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: own ? G : '#8a7d6a', background: own ? '#e8f3ec' : '#f3ede3', borderRadius: 999, padding: '2px 8px' }}>{own ? 'Custom' : 'Automatic · name + town'}</span>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: own ? G : '#8a7d6a', background: own ? '#e8f3ec' : '#f3ede3', borderRadius: 999, padding: '2px 8px' }}>{own ? 'Custom' : 'Automatic · name + town'}</span>
                     {own && <button type="button" onClick={() => f('slug', '')} style={{ all: 'unset', color: G, cursor: 'pointer', textDecoration: 'underline', fontSize: 12.5 }}>use automatic ({autoS})</button>}
                   </div>
                   <p style={{ fontSize: 12, color: '#8a7d6a', margin: '6px 0 0', lineHeight: 1.5 }}>Tip: short words with the place work best, e.g. <i>aravali-farm-gurgaon</i>. Set it once and keep it — changing it later breaks the old link and Google has to learn the new one.</p>
@@ -973,6 +973,11 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
       </div>
       <div style={S.card}><ListingsEditor p={p} onChange={v => f('listings', v)} onCopyAll={onCopyAll} /></div>
       <div style={S.card}><StringList head label="House rules" items={p.houseRules ?? []} onChange={v => f('houseRules', v)} /></div>
+      <div style={S.card}><StrictRulesEditor p={p} common={commonRules} onCommon={onCommonRules} onOwn={v => f('strictRules', v)} /></div>
+      <div style={S.card}><WifiEditor p={p} set={set} /></div>
+      <div style={S.card}><CaretakerEditor p={p} set={set} /></div>
+      <div style={S.card}><UpiEditor p={p} set={set} /></div>
+      <div style={S.card}><PaidExtrasEditor farm={codeLetters(p) === 'FM'} items={p.paidExtras ?? []} onChange={v => f('paidExtras', v)} /></div>
       <div style={S.card}><ImageList head label="Photos" images={p.images} property={p.id} meta={{ name: p.title, code: p.code }} onChange={v => set({ ...p, images: v, imageAlts: Object.fromEntries(Object.entries(p.imageAlts ?? {}).filter(([src]) => v.includes(src) || src === p.coverImage)) })} alts={p.imageAlts ?? {}} onAltsChange={v => f('imageAlts', v)} /></div>
       <div style={S.card}><StringList head label="Amenities" items={p.amenities} onChange={v => f('amenities', v)} /></div>
       <div style={S.card}>
@@ -997,7 +1002,7 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps }: 
 const newProperty = (id: string): PropertyItem => ({
   id, title: 'New Farmhouse', location: '', price: 'Starting From ₹10,000', bedrooms: 2, bathrooms: 2, images: [], description: '',
   amenities: [], faqs: [], cardTitle: 'New Farmhouse', cardLocation: '', cardPrice: 'Starting From ₹10,000 / night', coverImage: '', bookedDates: [],
-  propertyType: 'Farmhouse', guests: '12-25 Guests', showPool: true, poolLabel: 'Swimming Pool', houseRules: [], mapQuery: '', mapUrl: '',
+  propertyType: 'Farmhouse', guests: '12-25 Guests', showPool: true, poolLabel: 'Swimming Pool', houseRules: [], paidExtras: FARM_EXTRAS.map(x => ({ ...x })), mapQuery: '', mapUrl: '',
 })
 
 // ---- helpers for Save ----
@@ -1022,10 +1027,10 @@ const sameContent = (a: SiteContent, b: SiteContent) => a === b || JSON.stringif
 const FIELD_LABELS: Record<string, string> = {
   title: 'Title', location: 'Location', price: 'Price', bedrooms: 'Bedrooms', bathrooms: 'Bathrooms', images: 'Photos', description: 'Description',
   amenities: 'Amenities', faqs: 'FAQs', cardTitle: 'Card title', cardLocation: 'Card location', cardPrice: 'Card price', coverImage: 'Cover image',
-  propertyType: 'Property type', guests: 'Guests', poolLabel: 'Pool tag text', houseRules: 'House rules', roomTypes: 'Room categories', mapQuery: 'Map address', mapUrl: 'Google Maps link',
+  propertyType: 'Property type', guests: 'Guests', poolLabel: 'Pool tag text', houseRules: 'House rules', strictRules: 'Strict rules', wifiName: 'Wi-Fi name', wifiPassword: 'Wi-Fi password', paidExtras: 'Extra amenities (paid)', caretakerName: 'Caretaker name', caretakerPhone: 'Caretaker number', upiId: 'UPI ID', upiName: 'Name on the UPI account', roomTypes: 'Room categories', mapQuery: 'Map address', mapUrl: 'Google Maps link',
   listings: 'Also listed on', airbnbUrl: 'Airbnb link', mmtUrl: 'MakeMyTrip link', bookingUrl: 'Booking.com link', bookedDates: 'Booked dates', id: 'ID',
 }
-const SECTION_LABELS: Record<string, string> = { hero: 'Hero / Slideshow', reviews: 'What Our Guests Say', trustedBy: 'Trusted By (Videos)', contact: 'Send Us a Message', stayTypes: 'Farmhouse / Airbnb tags' }
+const SECTION_LABELS: Record<string, string> = { hero: 'Hero / Slideshow', reviews: 'What Our Guests Say', trustedBy: 'Trusted By', contact: 'Send Us a Message', stayTypes: 'Farmhouse / Airbnb tags', strictRules: 'Strict rules' }
 /** Turns a server reply like "properties.4.bedrooms: …" into words the admin understands */
 function explainSaveError(d: { error?: unknown; details?: unknown }, sent: SiteContent): { text: string; propId?: string; tab?: Tab } {
   const first = Array.isArray(d?.details) && d.details[0] && typeof d.details[0] === 'object' ? d.details[0] as { field?: unknown; message?: unknown } : null
@@ -1040,15 +1045,17 @@ function explainSaveError(d: { error?: unknown; details?: unknown }, sent: SiteC
     const what = [label, strip(raw)].filter(Boolean).join(' — ') || 'has a value the server does not accept'
     return { text: `“${name}”${m[1] === 'trash' ? ' (in Recovery)' : ''}: ${what}`, propId: m[1] === 'properties' ? p?.id : undefined, tab: m[1] === 'trash' ? 'recovery' : 'properties' }
   }
-  const sec = /^(hero|reviews|trustedBy|contact|stayTypes)\b/.exec(path)
+  const sec = /^(hero|reviews|trustedBy|contact|stayTypes|strictRules)\b/.exec(path)
   if (sec) return { text: `${SECTION_LABELS[sec[1]]}: ${strip(raw) || 'has a value the server does not accept'}` }
   return { text: raw || 'the server did not accept the changes' }
 }
 
-type Tab = 'overview' | 'properties' | 'hero' | 'reviews' | 'trusted' | 'contact' | 'texts' | 'enquiries' | 'users' | 'recovery'
+type Tab = 'overview' | 'properties' | 'hero' | 'reviews' | 'trusted' | 'contact' | 'texts' | 'enquiries' | 'bookings' | 'revenue' | 'finance' | 'channels' | 'users' | 'recovery'
 
 export default function AdminPage() {
   const [authed, setAuthed] = useState<boolean | null>(null)
+  const [viewer, setViewerOn] = useState(false) // logged in as a Viewer: everything can be tried, nothing is saved or sent
+  const role = (r?: string) => { setViewer(r === 'viewer'); setViewerOn(r === 'viewer') }
   const [user, setUser] = useState('')
   const [pw, setPw] = useState('')
   const [err, setErr] = useState('')
@@ -1062,13 +1069,18 @@ export default function AdminPage() {
   const [expired, setExpired] = useState(false)
   const [c, setC] = useState<SiteContent | null>(null)
   const [tab, setTab] = useState<Tab>('properties')
+  const [dueNotes, setDueNotes] = useDueNotes(!!authed)
+  const [channelAlerts, setChannelAlerts] = useChannelAlerts(!!authed)
   const [sel, setSel] = useState<string | null>(null)
+  const [jump, setJump] = useState<BookingJump | null>(null)
+  const toBookings = (j: BookingJump) => { setJump(j); setSel(null); setTab('bookings') }
+  const [bookingDates, setBookingDates] = useBookingDates(!!authed && tab === 'properties')
   const [kindFilter, setKindFilter] = useState<'all' | StayKind>('all')
   const guestFilter: string = '' // the admin list has no guests filter: every property is shown
   const [dirty, setDirty] = useState(false)
   const [msg, setMsgText] = useState('')
   const [msgErr, setMsgErr] = useState(false)
-  const msgTimer = useRef<ReturnType<typeof setTimeout>>()
+  const msgTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // status text next to Save. Errors are red, stay ~8s and are cleared by the next edit; the rest fade after 2.5s
   const say = (text: string, err = false, ms = err ? 8000 : 2500) => {
     clearTimeout(msgTimer.current); setMsgText(text); setMsgErr(!!text && err)
@@ -1126,17 +1138,27 @@ export default function AdminPage() {
     const status = fetch('/api/admin/login', { cache: 'no-store' }).then(r => r.json())
     status.then(d => setOpenLogin(!!d.openLogin)).catch(() => {})
     if (!tabFlag()) { setAuthed(false); return }
-    status.then(d => setAuthed(!!d.loggedIn)).catch(() => setAuthed(false))
+    status.then(d => { if (d.loggedIn) role(d.role); setAuthed(!!d.loggedIn) }).catch(() => setAuthed(false))
   }, [])
   // When coming back to the tab, check the session is still valid (12h expiry / password changed)
   useEffect(() => {
     if (!authed) return
-    const check = () => fetch('/api/admin/login', { cache: 'no-store' }).then(r => r.json()).then(d => { if (!d.loggedIn) { setExpired(true); setAuthed(false) } }).catch(() => {})
+    const check = () => fetch('/api/admin/login', { cache: 'no-store' }).then(r => r.json()).then(d => { if (!d.loggedIn) { setExpired(true); setAuthed(false) } else role(d.role) }).catch(() => {})
     const onVis = () => { if (document.visibilityState === 'visible') check() }
     document.addEventListener('visibilitychange', onVis)
     const t = setInterval(check, 5 * 60_000)
     return () => { document.removeEventListener('visibilitychange', onVis); clearInterval(t) }
   }, [authed])
+  // A Viewer calls, mails and writes to nobody: these links show the message (also with the middle mouse button)
+  useEffect(() => {
+    if (!authed || !viewer) return
+    const stop = (e: MouseEvent) => {
+      const href = (e.target as HTMLElement | null)?.closest?.('a')?.getAttribute('href') ?? ''
+      if (/^(mailto|tel|sms|upi|whatsapp):|^https?:\/\/(wa\.me|(api|web)\.whatsapp\.com)\//i.test(href)) { e.preventDefault(); e.stopPropagation(); viewerStop() }
+    }
+    document.addEventListener('click', stop, true); document.addEventListener('auxclick', stop, true)
+    return () => { document.removeEventListener('click', stop, true); document.removeEventListener('auxclick', stop, true) }
+  }, [authed, viewer])
   // countdown while locked out (kept in sessionStorage so a reload does not hide the lock)
   const LOCK_KEY = 'fs_admin_lock'
   useEffect(() => {
@@ -1192,6 +1214,15 @@ export default function AdminPage() {
   }
   // Logo click: reload latest data from the server and go back to the start screen (stays logged in)
   // keepTab: stay on the current screen (Overview "↻ Refresh" button) instead of going back to Properties
+  // A booking saved its Wi-Fi / caretaker in the property: same change here, in what is on screen, in the last save and in Undo.
+  // The version moves on only if nobody else saved in between (else the usual "changed elsewhere" check still works).
+  const fromBooking = (u: PropertyUpdate) => {
+    if (!u) return
+    const fix = (x: SiteContent): SiteContent => ({ ...x, ...(x.version === u.from && { version: u.version }), ...(u.strictRules && { strictRules: { ...x.strictRules, ...u.strictRules } }), properties: x.properties.map(p => (p.id === u.id ? { ...p, ...u.fields } : p)) })
+    if (saved.current) saved.current = fix(saved.current)
+    history.current = history.current.map(fix)
+    setC(x => (x ? fix(x) : x))
+  }
   const refreshAdmin = (keepTab = false) => {
     const go = async () => {
       try {
@@ -1216,7 +1247,7 @@ export default function AdminPage() {
     say('All changes undone', false, 2000)
   }
   // opening a property (or going back to the list) starts at the top of the page
-  useEffect(() => { window.scrollTo({ top: 0 }) }, [sel])
+  useEffect(() => { window.scrollTo({ top: 0 }) }, [sel, tab])
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
@@ -1289,6 +1320,7 @@ export default function AdminPage() {
     if (!c2 || savingRef.current) return
     const problem = checkBeforeSave(c2)
     if (problem) { say(problem, true); return }
+    if (viewerStop()) return
     savingRef.current = true; setSaving(true); say('')
     try {
       const put = (body: unknown) => fetch('/api/content', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -1317,7 +1349,7 @@ export default function AdminPage() {
         force(x => x + 1)
       }
       else if (r.status === 401) { setExpired(true); setAuthed(false) }
-      else if (r.status === 409) { const d = await r.json().catch(() => ({})); say('Not saved — changed elsewhere', true); alert(d.error || 'The content was changed in another tab. Refresh (click the Basera logo) and save again.') }
+      else if (r.status === 409) { const d = await r.json().catch(() => ({})); say('Not saved — changed elsewhere', true); tell('Not saved: changed elsewhere', d.error || 'The content was changed in another tab. Refresh (click the Basera logo) and save again.') }
       else {
         const d = await r.json().catch(() => ({}))
         const why = r.status === 400 ? explainSaveError(d, c2) : { text: String(d.error || `the server answered with an error (${r.status})`) } as ReturnType<typeof explainSaveError>
@@ -1339,7 +1371,7 @@ export default function AdminPage() {
     try {
       const r = await fetch('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: user.trim(), password: pw }) })
       const d = await r.json().catch(() => ({}))
-      if (r.ok) { tabFlag(true); setPw(''); setShowPw(false); setExpired(false); setAuthed(true); return }
+      if (r.ok) { role(d.role); tabFlag(true); setPw(''); setShowPw(false); setExpired(false); setAuthed(true); return }
       if (r.status === 429) {
         const until = Date.now() + (Number(d.retryAfter) || 900) * 1000
         setLockUntil(until)
@@ -1351,8 +1383,8 @@ export default function AdminPage() {
     finally { setLoggingIn(false) }
   }
   const logout = async () => {
-    if (dirty && !confirm('You have unsaved changes. Log out and lose them?')) return
-    setDirty(false); tabFlag(false); await fetch('/api/admin/login', { method: 'DELETE' }).catch(() => {}); setAuthed(false); setC(null); setLoadErr(''); say(''); setUser(''); setPw('') }
+    if (dirty && !(await askUser({ title: 'Log out without saving?', text: 'Your unsaved changes will be lost.', yes: 'Log out', no: 'Stay', danger: true }))) return
+    setDirty(false); tabFlag(false); await fetch('/api/admin/login', { method: 'DELETE' }).catch(() => {}); role(); setAuthed(false); setC(null); setLoadErr(''); say(''); setUser(''); setPw('') }
 
   const page = { minHeight: '100vh', background: '#f5f1eb', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', color: '#2b2b2b' }
   const Logo = ({ light, onClick }: { light?: boolean; onClick?: () => void }) => (
@@ -1362,7 +1394,7 @@ export default function AdminPage() {
         <img src="/Images/basera-stays-logo-white-v2.png" alt="Basera Stay's" style={{ height: light ? 54 : 64, width: 'auto', display: 'block' }} />
       </span>
       <span className="adm-brand" style={{ lineHeight: 1.1, borderLeft: `1px solid ${light ? 'rgba(255,255,255,0.35)' : '#d9cdb8'}`, paddingLeft: 10 }}>
-        <span style={{ display: 'block', fontSize: 11, opacity: 0.85, letterSpacing: '0.18em', textTransform: 'uppercase', fontWeight: 600, color: light ? '#d6b26a' : G }}>Admin<br />Portal</span>
+        <span style={{ display: 'block', fontSize: 12, opacity: 0.85, letterSpacing: '0.18em', textTransform: 'uppercase', fontWeight: 600, color: light ? '#d6b26a' : G }}>Admin<br />Portal</span>
       </span>
     </a>
   )
@@ -1373,7 +1405,7 @@ export default function AdminPage() {
   const lockLeft = Math.max(0, Math.ceil((lockUntil - Date.now()) / 1000))
   if (!authed) return (
     <div style={{ ...page, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: 'linear-gradient(160deg, #2f3a33 0%, #1c2420 55%, #121714 100%)' }}>
-      <style>{ACTION_CSS}</style>
+      <style>{ACTION_CSS + MENU_CSS}</style>
       <form onSubmit={login} noValidate style={{ ...S.card, width: '100%', maxWidth: 380, padding: 32, borderRadius: 20, boxShadow: '0 20px 50px rgba(0,0,0,0.25)', boxSizing: 'border-box' }}>
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}><Logo /></div>
         <p style={{ textAlign: 'center', color: '#6b5e4b', fontSize: 14, margin: '4px 0 10px' }}>Sign in to manage your Basera properties</p>
@@ -1404,7 +1436,7 @@ export default function AdminPage() {
   )
   if (!c) return loadErr ? (
     <div style={{ ...page, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <style>{ACTION_CSS}</style>
+      <style>{ACTION_CSS + MENU_CSS}</style>
       <div role="alert" style={{ ...S.card, width: '100%', maxWidth: 440, textAlign: 'center', padding: 32, boxSizing: 'border-box' }}>
         <div style={{ fontSize: 30, marginBottom: 8 }} aria-hidden="true">⚠️</div>
         <h1 style={{ margin: '0 0 8px', fontSize: 20, color: G }}>Couldn't load the website content</h1>
@@ -1415,7 +1447,7 @@ export default function AdminPage() {
         </div>
       </div>
     </div>
-  ) : <div style={{ ...page, padding: 40 }} role="status">Loading…</div>
+  ) : <div style={{ ...page, padding: '40px 20px' }}><div style={{ maxWidth: 1100, margin: '0 auto', display: 'grid', gap: 16 }}><Skeleton kind="tile" count={4} /><Skeleton label="" /></div></div>
 
   // new ids: never below the server's counter, the highest id on screen, or anything already handed out in this session
   idHigh.current = Math.max(idHigh.current, maxPropId(c))
@@ -1555,10 +1587,14 @@ export default function AdminPage() {
     ['properties', 'Properties & Availability', 'Properties', IC.home],
     ['hero', 'Hero / Slideshow', 'Hero', IC.image],
     ['reviews', 'What Our Guests Say', 'Reviews', IC.star],
-    ['trusted', 'Trusted By (Videos)', 'Videos', IC.video],
+    ['trusted', 'Trusted By', 'Trusted By', IC.video],
     ['contact', 'Send Us a Message', 'Contact', IC.mail],
     ['texts', 'Website Texts', 'Texts', IC.edit],
     ['enquiries', 'Enquiries', 'Enquiries', IC.inbox],
+    ['bookings', 'Bookings', 'Bookings', IC.calendar],
+    ['revenue', 'Revenue', 'Revenue', IC.rupee],
+    ['finance', `Notes & Finance${dueNotes ? ` (${dueNotes})` : ''}`, `Notes & Finance${dueNotes ? ` (${dueNotes})` : ''}`, IC.wallet],
+    ['channels', `Channel Manager${channelAlerts ? ` (${channelAlerts})` : ''}`, `Channel Manager${channelAlerts ? ` (${channelAlerts})` : ''}`, IC.sync],
     ['users', 'Admin team', 'Admins', IC.users],
     ['recovery', `Recovery${trashN ? ` (${trashN})` : ''}`, `Recovery${trashN ? ` (${trashN})` : ''}`, IC.trash],
   ]
@@ -1568,6 +1604,7 @@ export default function AdminPage() {
       <header className="adm-header">
         <div className="adm-top">
           <Logo light onClick={() => refreshAdmin()} />
+          {viewer && <span className="adm-viewer" title="You can open and try everything. Nothing is saved, sent or deleted.">Viewer</span>}
           <div style={{ flex: 1 }} />
           {saving ? <span className="adm-status" role="status"><span className="adm-status-t">Saving…</span></span>
             : msg ? <span className={'adm-status ' + (msgErr ? 'err' : 'ok')} role={msgErr ? 'alert' : 'status'} title={msg}><span className="adm-status-t">{msg}</span></span>
@@ -1587,10 +1624,12 @@ export default function AdminPage() {
         {/* Hidden while editing a single property: the page has its own "← All properties" button */}
         {!(tab === 'properties' && prop) && (
         <nav className="adm-tabs" aria-label="Admin sections">
+          <AdminMenu current={tab} onPick={k => setTab(k as Tab)} groups={([['Every day', ['overview', 'enquiries', 'bookings', 'revenue', 'finance', 'channels', 'properties']], ['Website', ['hero', 'reviews', 'trusted', 'contact', 'texts']], ['Admin', ['users', 'recovery']]] as [string, Tab[]][])
+            .map(([t, keys]) => [t, keys.map(k => { const x = tabs.find(y => y[0] === k)!; return { key: k, label: x[2], icon: <Icon d={x[3]} /> } })])} />
           <div className="adm-tabs-in">
             {tabs.map(([k, l, short, icon]) => (
               <button key={k} className={'tab' + (tab === k ? ' on' : '')} aria-current={tab === k ? 'page' : undefined}
-                ref={el => { if (el && tab === k) { const box = el.parentElement!; box.scrollTo({ left: el.offsetLeft - (box.clientWidth - el.clientWidth) / 2, behavior: 'smooth' }) } }}
+                ref={tab === k ? center : undefined}
                 onClick={() => setTab(k)}>
                 <Icon d={icon} /><span className="tab-full">{l}</span><span className="tab-short">{short}</span>
               </button>
@@ -1612,7 +1651,7 @@ export default function AdminPage() {
               <h2 id="adm-ask-title" style={{ margin: 0, fontSize: 20, color: '#1f1f1f' }}>{ask.title}</h2>
             </div>
             <div style={{ margin: '14px 26px', display: 'flex', gap: 12, alignItems: 'center', background: '#f7f3ec', borderRadius: 12, padding: 10 }}>
-              {ask.image ? <img src={ask.image} alt="" style={{ width: 64, height: 48, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }} /> : <div style={{ width: 64, height: 48, borderRadius: 8, background: '#e4dccf', flexShrink: 0 }} />}
+              {ask.image ? <img src={small(ask.image, 640)} alt="" style={{ width: 64, height: 48, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }} /> : <div style={{ width: 64, height: 48, borderRadius: 8, background: '#e4dccf', flexShrink: 0 }} />}
               <b style={{ fontSize: 14, lineHeight: 1.35 }}>{ask.name}</b>
             </div>
             <p style={{ margin: '0 26px', fontSize: 14, color: '#6b5e4b', lineHeight: 1.5, textAlign: 'center' }}>{ask.message}</p>
@@ -1633,7 +1672,7 @@ export default function AdminPage() {
         </div>
       )}
 
-      <style>{ACTION_CSS}</style>
+      <style>{ACTION_CSS + MENU_CSS}</style>
       {wizard && (
         <AddPropertyWizard
           newId={wizard}
@@ -1660,6 +1699,7 @@ export default function AdminPage() {
               </div>
               <button className="pc-add" style={{ ...S.primary, padding: '12px 22px', fontSize: 15 }} onClick={() => setWizard(nextId())}>+ Add New Property</button>
             </div>
+            <PropertiesCalendar content={c} onJump={toBookings} onChanged={() => loadBookingDates().then(r => { if (r.ok) setBookingDates(r.data) })} />
             {(() => {
               const usedN = SK.list.filter(k => kindCounts[k.key] > 0).length
               return (
@@ -1677,9 +1717,7 @@ export default function AdminPage() {
               )
             })()}
             {kindFilter !== 'all' && !c.properties.some(p => kindOfP(p) === kindFilter) && (
-              <p style={{ background: 'white', border: '1px dashed #d9cdb8', borderRadius: 12, padding: 24, textAlign: 'center', color: '#6b5e4b' }}>
-                No {SK.get(kindFilter).label.toLowerCase()} yet. Open a property and change its type, or use "Move to…" on a card.
-              </p>
+              <EmptyState icon="🏡" title={`No ${SK.get(kindFilter).label.toLowerCase()} yet.`}>Open a property and change its type, or use "Move to…" on a card.</EmptyState>
             )}
             <StayTypesEditor value={stayTypesOf(c.stayTypes, true)} counts={kindCounts} onRemoveTag={removeTag} onChange={v => { update(x => ({ ...x, stayTypes: v })); if (kindFilter !== 'all' && !stayTypesOf(v).list.some(k => k.key === kindFilter)) setKindFilter('all') }} />
             {(() => {
@@ -1688,11 +1726,11 @@ export default function AdminPage() {
               const fitsGuests = (p: PropertyItem) => { const cap = maxGuestsOf(p.guests); return !g || cap === null || g <= cap }
               const card = (p: PropertyItem, idx: number) => {
                 const img = p.coverImage || p.images[0]
-                  const upcomingBooked = p.bookedDates.filter(d => d >= new Date().toISOString().slice(0, 10)).length
+                  const upcomingBooked = Array.from(new Set([...p.bookedDates, ...(isHotelStay(p) ? [] : bookingDates.filter(b => b.propertyId === p.id).flatMap(b => nightsOf(b.checkIn, b.checkOut).filter(d => !b.openDates.includes(d))))])).filter(d => d >= new Date().toISOString().slice(0, 10)).length
                   return (
                     <div key={p.id} className="adm-card" {...cardDnd(idx)} style={{ ...cardDnd(idx).style, background: 'white', borderRadius: 16, overflow: 'hidden', border: '1px solid #ece4d6', boxShadow: '0 4px 14px rgba(60,45,20,0.07)', display: 'flex', flexDirection: 'column' }}>
                       <div className="pc-img" onClick={() => setSel(p.id)} style={{ position: 'relative', height: 190, background: '#eee6d8', cursor: 'pointer' }}>
-                        {img ? <img src={img} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                        {img ? <img src={small(img, 640)} alt="" loading="lazy" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                           : <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6b5e4b' }}>No photo yet</div>}
                         <span style={{ position: 'absolute', bottom: 12, left: 12, background: 'rgba(0,0,0,0.75)', color: 'white', fontSize: 13, padding: '5px 10px', borderRadius: 6 }}>{p.cardPrice || p.price}</span>
                         {p.hidden && <div style={{ position: 'absolute', inset: 0, background: 'rgba(40,35,30,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><span style={{ background: 'white', color: '#8a5a12', fontWeight: 700, fontSize: 14, padding: '6px 14px', borderRadius: 999 }}>🙈 Hidden from website</span></div>}
@@ -1719,9 +1757,7 @@ export default function AdminPage() {
                         </select>
                         <div className="ab-bar">
                           <div className="ab-grp ab-grp-main">
-                          <button className={'ab ab-ghost' + (p.hidden ? ' ab-on' : '')} onClick={() => toggleHide(p.id)} title={p.hidden ? 'Show this property on the website' : 'Hide from the website without deleting'}>
-                            <Icon d={p.hidden ? IC.eye : IC.eyeOff} />{p.hidden ? 'Unhide' : 'Hide'}
-                          </button>
+                          <Toggle className="ab ab-ghost" on={!p.hidden} name={`Show ${p.code || p.title} on the website`} onChange={() => toggleHide(p.id)} title={p.hidden ? 'Show this property on the website' : 'Hide from the website without deleting'}>{p.hidden ? 'Hidden' : 'Live'}</Toggle>
                           <a className="ab ab-ghost" href={`/property/${p.id}`} target="_blank" title="Open the property page in a new tab"><Icon d={IC.ext} />View</a>
                           <button className="ab ab-ghost" disabled={!!dupFrom} onClick={() => setDupFrom(p.id)} title="Make a new property from a copy of this one"><Icon d={IC.copy} />Duplicate</button>
                           </div>
@@ -1754,7 +1790,7 @@ export default function AdminPage() {
                     </div>
                     {list.length
                       ? <HRow>{list.map(x => card(x.p, x.idx))}</HRow>
-                      : <p style={{ background: 'white', border: '1px dashed #d9cdb8', borderRadius: 12, padding: 20, textAlign: 'center', color: '#6b5e4b', marginTop: 10 }}>No {K.label} property takes {guestLabel(guestFilter).toLowerCase()}.</p>}
+                      : <EmptyState icon="🔎" title={`No ${K.label} property takes ${guestLabel(guestFilter).toLowerCase()}.`} />}
                   </section>
                 )
               })
@@ -1763,7 +1799,7 @@ export default function AdminPage() {
         )}
 
         {tab === 'properties' && prop && (
-          <div className="ed-sq sq0">
+          <div className="ed-sq">
             <div className="ed-head">
               <button className="ab ab-back" onClick={() => setSel(null)}><Icon d={IC.back} />All properties</button>
               <div className="ed-title">
@@ -1774,7 +1810,7 @@ export default function AdminPage() {
                 <button className="ab" title="Undo last change (Ctrl/Cmd + Z)" disabled={!history.current.length} onClick={undo}><Icon d={IC.undo} />Undo</button>
                 <button className="ab" title="Undo all changes since the last Save" disabled={!dirty} onClick={discardAll}><Icon d={IC.undoAll} />Undo all</button>
                 <a className="ab" href={`/property/${prop.id}`} target="_blank" title="Open the property page in a new tab"><Icon d={IC.ext} />View</a>
-                <button className={'ab' + (prop.hidden ? ' ab-on' : '')} onClick={() => toggleHide(prop.id)} title={prop.hidden ? 'Show this property on the website' : 'Hide from the website without deleting'}><Icon d={prop.hidden ? IC.eye : IC.eyeOff} />{prop.hidden ? 'Unhide' : 'Hide'}</button>
+                <Toggle className="ab" on={!prop.hidden} name="Show this property on the website" onChange={() => toggleHide(prop.id)} title={prop.hidden ? 'Show this property on the website' : 'Hide from the website without deleting'}>{prop.hidden ? 'Hidden' : 'Live'}</Toggle>
                 <button className="ab" disabled={!!dupFrom} onClick={() => setDupFrom(prop.id)} title="Make a new property from a copy of this one"><Icon d={IC.copy} />Duplicate</button>
                 <button className="ab ab-del" onClick={() => delProp(prop.id)} title="Delete (moves to Recovery)"><Icon d={IC.trash} />Delete</button>
                 <button className="ab ab-primary" disabled={!dirty || saving} onClick={() => save()}><Icon d={IC.save} />{saving ? 'Saving…' : dirty ? 'Save changes' : 'Saved'}</button>
@@ -1794,13 +1830,15 @@ export default function AdminPage() {
                 <button className="ab ab-primary" disabled={saving} onClick={() => save()}><Icon d={IC.save} />{saving ? 'Saving…' : 'Save changes'}</button>
               </div>
             )}
-            <PropertyEditor key={prop.id} p={prop} set={setProp} stayTypes={c.stayTypes} codePrefix={c.contact.codePrefix} allProps={[...c.properties, ...(c.trash ?? [])]} onCopyAll={v => update(c => ({ ...c, properties: c.properties.map(x => ({ ...x, listings: v.map(l => ({ ...l })) })) }))} />
+            <PropertyEditor key={prop.id} p={prop} set={setProp} bookings={bookingDates.filter(b => b.propertyId === prop.id && b.checkOut >= new Date().toLocaleDateString('en-CA'))} onBookings={setBookingDates} liveProps={c.properties} savedVersion={c.version} commonRules={commonStrictRules(c.strictRules)[codeLetters(prop)]}
+              onCommonRules={v => { const k = codeLetters(prop); update(c => ({ ...c, strictRules: { ...commonStrictRules(c.strictRules), [k]: v } })) }} stayTypes={c.stayTypes} codePrefix={c.contact.codePrefix} allProps={[...c.properties, ...(c.trash ?? [])]} onCopyAll={v => update(c => ({ ...c, properties: c.properties.map(x => ({ ...x, listings: v.map(l => ({ ...l })) })) }))} />
             {dirty && <div style={{ height: 90 }} aria-hidden="true" />}{/* room so the floating bar never covers the last fields */}
           </div>
         )}
 
         {tab === 'hero' && (
           <div>
+            <PageHead title="Hero / Slideshow" text="The first screen of the home page: its title, button and slides." />
             <div style={S.card}>
               <Field label="Hero title" value={c.hero.title} onChange={v => update(c => ({ ...c, hero: { ...c.hero, title: v } }))} />
               <Field label="Button text" value={c.hero.buttonText} onChange={v => update(c => ({ ...c, hero: { ...c.hero, buttonText: v } }))} />
@@ -1831,8 +1869,8 @@ export default function AdminPage() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>{handle}<strong>Slide {i + 1}</strong></div>
                   <SingleMedia label="Image" value={s.image} onChange={v => setS({ ...s, image: v })} />
                   <AltField label="Photo description (alt text, for Google search)" value={s.alt ?? ''} onChange={v => setS({ ...s, alt: v })} />
-                  <button style={{ ...S.danger, marginTop: 10 }} onClick={() => {
-                    if (c.hero.slides.length === 1 && !confirm('This is the last slide. Without it the homepage hero will have no photo.\n\nRemove it anyway?')) return
+                  <button style={{ ...S.danger, marginTop: 10 }} onClick={async () => {
+                    if (c.hero.slides.length === 1 && !(await askUser({ title: 'Remove the last slide?', text: 'Without it the top of the home page will have no photo.', yes: 'Remove', no: 'Keep' }))) return
                     update(c => ({ ...c, hero: { ...c.hero, slides: c.hero.slides.filter((_, k) => k !== i) } }))
                   }}>Remove slide</button>
                 </div>
@@ -1845,6 +1883,8 @@ export default function AdminPage() {
 
         {tab === 'reviews' && (
           <div>
+            <PageHead title="What Our Guests Say" text="Guest reviews on the home page." />
+            <ShowSection on={!c.reviews.hidden} keeps="Your reviews" onChange={() => update(c => ({ ...c, reviews: { ...c.reviews, hidden: !c.reviews.hidden } }))} />
             <div style={S.card}><Field label="Section title" value={c.reviews.title} onChange={v => update(c => ({ ...c, reviews: { ...c.reviews, title: v } }))} /></div>
             {c.reviews.items.length > 1 && <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 10px' }}>Drag ⠿ to change the order of the reviews.</p>}
             <SortableRows items={c.reviews.items} onChange={v => update(c => ({ ...c, reviews: { ...c.reviews, items: v } }))} name="review" keyOf={x => x.id}>
@@ -1868,9 +1908,13 @@ export default function AdminPage() {
           </div>
         )}
 
-        {tab === 'overview' && <DashboardPanel onGo={t => { setSel(null); setTab(t) }} onOpenProperty={id => { setTab('properties'); setSel(id); window.scrollTo({ top: 0 }) }} unsaved={dirty} stayTypes={c.stayTypes} onDiscard={() => refreshAdmin(true)} />}
+        {tab === 'overview' && <DashboardPanel report={(ids, label, reload) => <OverviewBookings content={c} ids={ids} label={label} onChanged={reload} onJump={toBookings} />} onGo={t => { setSel(null); setTab(t) }} onOpenProperty={id => { setTab('properties'); setSel(id); window.scrollTo({ top: 0 }) }} unsaved={dirty} stayTypes={c.stayTypes} onDiscard={() => refreshAdmin(true)} />}
         {tab === 'texts' && <TextsEditor value={c.texts ?? {}} onChange={v => update(c => ({ ...c, texts: v }))} propertyUrl={(() => { const v = c.properties.find(x => !x.hidden); return v ? propertyPath(v, c.properties) : undefined })()} />}
-        {tab === 'enquiries' && <EnquiriesPanel />}
+        {tab === 'enquiries' && <EnquiriesPanel properties={c.properties} />}
+        {tab === 'bookings' && <BookingsPanel content={c} onProperty={fromBooking} jump={jump} onJumped={() => setJump(null)} />}
+        {tab === 'revenue' && <RevenuePanel content={c} onJump={toBookings} />}
+        {tab === 'channels' && <ChannelPanel content={c} onJump={toBookings} onAlerts={setChannelAlerts} />}
+        {tab === 'finance' && <FinancePanel content={c} onJump={toBookings} onDue={setDueNotes} />}
         {tab === 'users' && <UsersPanel />}
 
         {tab === 'recovery' && (
@@ -1903,7 +1947,7 @@ export default function AdminPage() {
                 const img = p.coverImage || p.images[0]
                 return (
                   <div key={p.id} style={{ background: 'white', borderRadius: 16, overflow: 'hidden', border: '1px solid #ece4d6', boxShadow: '0 4px 14px rgba(60,45,20,0.07)' }}>
-                    <div style={{ height: 160, background: '#eee6d8', filter: 'grayscale(0.6)' }}>{img && <img src={img} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}</div>
+                    <div style={{ height: 160, background: '#eee6d8', filter: 'grayscale(0.6)' }}>{img && <img src={small(img, 640)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}</div>
                     <div style={{ padding: 18 }}>
                       <h3 style={{ margin: 0, fontSize: 16 }}>{p.cardTitle || p.title}</h3>
                       <div style={{ color: '#6b5e4b', fontSize: 13, marginTop: 6 }}>Deleted {p.deletedAt ? new Date(p.deletedAt).toLocaleString() : ''}</div>
@@ -1924,6 +1968,7 @@ export default function AdminPage() {
           const setCt = (n: Partial<ContactSettings>) => update(c => ({ ...c, contact: { ...c.contact, ...n } }))
           return (
             <div>
+            <PageHead title="Send Us a Message" text="The enquiry form, footer and contact page." />
               <div style={S.card}>
                 <h3 style={{ marginTop: 0 }}>Enquiry form on every property page</h3>
                 <Field label="Form title" value={ct.formTitle} onChange={v => setCt({ formTitle: v })} />
@@ -1977,23 +2022,32 @@ export default function AdminPage() {
 
         {tab === 'trusted' && (
           <div>
+            <PageHead title="Trusted By" text="Guest photos and videos on the home page." />
+            <ShowSection on={!c.trustedBy.hidden} keeps="Your photos and videos" onChange={() => update(c => ({ ...c, trustedBy: { ...c.trustedBy, hidden: !c.trustedBy.hidden } }))} />
             <div style={S.card}><Field label="Section title" value={c.trustedBy.title} onChange={v => update(c => ({ ...c, trustedBy: { ...c.trustedBy, title: v } }))} /></div>
-            {c.trustedBy.reels.length > 1 && <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 10px' }}>Drag ⠿ to change the order of the videos.</p>}
-            <SortableRows items={c.trustedBy.reels} onChange={v => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: v } }))} name="video" keyOf={x => x.id}>
+            {!c.trustedBy.hidden && !c.trustedBy.reels.some(r => r.videoUrl || r.image) && <p style={{ fontSize: 14, color: '#6b5e4b', margin: '0 0 12px' }}>Nothing added yet, so the website shows your property photos here. Add a photo or video and it takes their place.</p>}
+            {c.trustedBy.reels.length > 1 && <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 10px' }}>Drag ⠿ to change the order. Photos and videos can be mixed.</p>}
+            <SortableRows items={c.trustedBy.reels} onChange={v => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: v } }))} name="item" keyOf={x => x.id}>
             {(r, i, handle) => {
               const setR = (nr: Reel) => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: c.trustedBy.reels.map((x, k) => k === i ? nr : x) } }))
               return (
                 <div style={S.card}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>{handle}<strong>Video {i + 1}</strong></div>
-                  <SingleMedia video label="Video" value={r.videoUrl} onChange={v => setR({ ...r, videoUrl: v })} />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>{handle}<strong>{r.image !== undefined ? 'Photo' : 'Video'} {i + 1}</strong></div>
+                  <div className="tb-item"><div>
+                  {r.image !== undefined ? <SingleMedia label="Photo" value={r.image} onChange={v => setR({ ...r, image: v })} /> : <SingleMedia video label="Video" value={r.videoUrl} onChange={v => setR({ ...r, videoUrl: v })} />}
+                  </div><div>
                   <Field label="Title" value={r.title} onChange={v => setR({ ...r, title: v })} />
                   <Field label="Subtitle" value={r.subtitle} onChange={v => setR({ ...r, subtitle: v })} />
-                  <button style={{ ...S.danger, marginTop: 10 }} onClick={() => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: c.trustedBy.reels.filter((_, k) => k !== i) } }))}>Remove video</button>
+                  </div></div>
+                  <button style={{ ...S.danger, marginTop: 10 }} onClick={() => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: c.trustedBy.reels.filter((_, k) => k !== i) } }))}>Remove {r.image !== undefined ? 'photo' : 'video'}</button>
                 </div>
               )
             }}
             </SortableRows>
-            <UploadButton label="+ Add videos (upload)" accept="video/*" multiple onUrls={u => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: [...c.trustedBy.reels, ...u.map((videoUrl, k) => ({ id: Date.now() + k, title: 'Guest reel', subtitle: 'Guest moment', videoUrl }))] } }))} />
+            <div className="tb-add">
+              <UploadButton label="+ Add photos" accept="image/*" multiple onUrls={u => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: [...c.trustedBy.reels, ...u.map((image, k) => ({ id: Date.now() + k, title: 'Guest photo', subtitle: 'Guest moment', videoUrl: '', image }))] } }))} />
+              <UploadButton label="+ Add videos" accept="video/*" multiple onUrls={u => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: [...c.trustedBy.reels, ...u.map((videoUrl, k) => ({ id: Date.now() + k, title: 'Guest reel', subtitle: 'Guest moment', videoUrl }))] } }))} />
+            </div>
           </div>
         )}
       </main>

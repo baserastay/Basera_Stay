@@ -1,0 +1,100 @@
+// Availability: who blocked each date, bookings from other sites, and the monthly report in the Overview.
+import { test, after } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { BASE, MOBILE, newPage, uiLogin, closeBrowser, adminApi } from './helpers.mjs'
+
+after(closeBrowser)
+const shot = (page, name) => process.env.STRICT_SHOT && page.screenshot({ path: path.join(process.env.STRICT_SHOT, name), fullPage: true })
+const tab = (page, t) => page.locator('nav.adm-tabs button', { hasText: t }).first()
+const iso = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA') }
+const show = k => new Date(k + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+
+test('block by hand with a name, turn it into an Airbnb booking, and see it in the monthly report', async () => {
+  const api = await adminApi(); await api.saveContent(c => { c.properties[0].bookedDates = [] })
+  const page = await newPage(); page.setDefaultTimeout(8000); page.on('dialog', d => { page.errors.push('browser popup: ' + d.message()); d.dismiss() })
+  await uiLogin(page)
+  const nights = async () => (await (await fetch(`${BASE}/api/content`)).json()).properties[0].bookedDates
+  const open = async () => { await tab(page, 'Properties').click(); await page.getByRole('button', { name: /edit property/i }).first().click() }
+  await open()
+  const list = page.getByRole('list', { name: 'Booked and blocked dates' }), rows = list.getByRole('listitem'), f = l => page.getByLabel(l, { exact: true })
+  // by hand
+  await f('From').fill(iso(3)); await f('To').fill(iso(5)); await page.getByRole('button', { name: 'Block these dates' }).click()
+  await rows.filter({ hasText: 'Not saved yet' }).waitFor(); assert.equal(await rows.count(), 1); assert.deepEqual(await nights(), [])
+  await page.locator('button.hb-save').click(); await rows.filter({ hasText: 'Blocked by E2E Admin' }).waitFor()
+  assert.match(await rows.first().innerText(), new RegExp(`${show(iso(3))} to ${show(iso(5))}[\\s\\S]*3 nights`)); assert.deepEqual(await nights(), [iso(3), iso(4), iso(5)])
+  // the block was an Airbnb booking
+  const dlg = page.getByRole('dialog', { name: 'Add platform booking' }), d = l => dlg.getByLabel(l, { exact: true })
+  await page.getByRole('button', { name: 'Add booking details' }).click()
+  assert.equal(await d('Check-in *').inputValue(), iso(3)); assert.equal(await d('Check-out *').inputValue(), iso(6))
+  await d('Platform *').selectOption('Airbnb'); await d('Guest name *').fill('Ravi Kumar'); await d('Booking amount (₹) *').fill('24000'); await d('Platform commission (₹)').fill('30000')
+  await dlg.getByRole('button', { name: 'Save booking' }).click(); await dlg.getByRole('alert').getByText(/commission cannot be more/).waitFor()
+  await d('Platform commission (₹)').fill('3600'); await dlg.getByText('₹20,400').waitFor(); await shot(page, 'av-dialog.png')
+  await dlg.getByRole('button', { name: 'Save booking' }).click(); await dlg.waitFor({ state: 'detached' })
+  await rows.filter({ hasText: 'Ravi Kumar' }).waitFor(); assert.equal(await rows.count(), 1, 'the block by hand became the booking')
+  assert.match(await rows.first().innerText(), /Airbnb[\s\S]*₹24,000[\s\S]*Added by E2E Admin/)
+  await page.locator('button.hb-save').click(); await page.getByText('Saved ✓').first().waitFor(); assert.deepEqual(await nights(), [iso(3), iso(4), iso(5)])
+  // another site by its own name; clash is asked about; leaving with typed text is asked about
+  await page.getByRole('button', { name: '+ Add platform booking' }).click(); await d('Platform *').selectOption('Other'); await d('Platform name *').fill('Local agent')
+  await page.keyboard.press('Escape'); await page.getByRole('dialog', { name: 'Close without saving?' }).getByRole('button', { name: 'Keep editing' }).click(); await page.getByRole('dialog', { name: 'Close without saving?' }).waitFor({ state: 'detached' })
+  await d('Check-in *').fill(iso(5)); await d('Check-out *').fill(iso(7)); await d('Guest name *').click(); await page.keyboard.type('Meena'); await d('Booking amount (₹) *').click(); await page.keyboard.type('10000')
+  assert.equal(await d('Guest name *').inputValue(), 'Meena')
+  await dlg.getByRole('button', { name: 'Save booking' }).click(); const pop = page.getByRole('dialog', { name: 'Possible double booking' })
+  assert.match(await pop.innerText(), /Airbnb, Ravi Kumar/); await pop.getByRole('button', { name: 'Go back' }).click()
+  await d('Check-in *').fill(iso(6)); await dlg.getByRole('button', { name: 'Save booking' }).click(); await rows.filter({ hasText: 'Meena' }).waitFor()
+  await f('From').fill(iso(9)); await page.getByRole('button', { name: 'Block these dates' }).click(); await shot(page, 'av-panel.png')
+  await page.setViewportSize({ width: 375, height: 800 }); if (process.env.STRICT_SHOT) await page.locator('.avl').screenshot({ path: path.join(process.env.STRICT_SHOT, 'av-panel-m.png') }); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll'); await page.setViewportSize({ width: 1366, height: 768 })
+  await page.getByRole('button', { name: 'Undo all' }).first().click()
+
+  // report
+  await page.getByRole('button', { name: 'All properties' }).click(); await tab(page, 'Overview').click()
+  const rep = page.getByRole('region', { name: 'Monthly report' }), [y, m] = iso(3).split('-').map(Number), now = new Date()
+  await rep.getByText('Where the bookings came from').waitFor()
+  for (let i = (y - now.getFullYear()) * 12 + m - 1 - now.getMonth(); i > 0; i--) await rep.getByRole('button', { name: 'Month after' }).click()
+  const airbnb = rep.getByRole('row').filter({ hasText: 'Ravi Kumar' }); await airbnb.waitFor()
+  assert.match(await airbnb.innerText(), /Airbnb[\s\S]*₹24,000[\s\S]*₹20,400[\s\S]*—[\s\S]*—/)
+  assert.match(await rep.getByRole('list', { name: 'Where the bookings came from' }).innerText(), /Airbnb[\s\S]*₹24,000/)
+  await shot(page, 'av-report.png')
+  const [dl] = await Promise.all([page.waitForEvent('download'), rep.getByRole('button', { name: 'Download for Excel' }).click()])
+  assert.match(fs.readFileSync(await dl.path(), 'utf8'), /"Airbnb","","Ravi Kumar"[\s\S]*"24000","3600","20400","","","","confirmed","E2E Admin"/)
+  await rep.getByRole('button', { name: 'Edit booking of Ravi Kumar' }).click()
+  const ed = page.getByRole('dialog', { name: 'Edit platform booking' }); assert.equal(await ed.getByLabel('Platform *').inputValue(), 'Airbnb')
+  await ed.getByLabel('Booking amount (₹) *').fill('25000'); await ed.getByRole('button', { name: 'Save booking' }).click(); await airbnb.getByText('₹25,000').waitFor()
+  await airbnb.getByRole('button', { name: /^Remove booking/ }).click(); await page.getByRole('dialog', { name: 'Remove this booking?' }).getByRole('button', { name: 'Remove booking' }).click()
+  await airbnb.waitFor({ state: 'detached' }); assert.ok(!(await nights()).includes(iso(3)), 'its dates are free again')
+  // leave nothing behind for the other tests
+  await page.evaluate(async () => { const { data } = await (await fetch('/api/v1/admin/bookings/dates')).json(); for (const b of data.filter(b => b.kind === 'platform')) await fetch('/api/v1/admin/platform-bookings/' + b.id, { method: 'DELETE' }) })
+  const phone = await newPage(MOBILE); await uiLogin(phone); await tab(phone, 'Overview').click(); await phone.getByRole('region', { name: 'Monthly report' }).getByText('Where the bookings came from').waitFor()
+  assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll on a phone'); if (process.env.STRICT_SHOT) await phone.getByRole('region', { name: 'Monthly report' }).screenshot({ path: path.join(process.env.STRICT_SHOT, 'av-report-m.png') })
+  assert.deepEqual(page.errors, []); assert.deepEqual(phone.errors, [])
+})
+
+test('hotel: a room category keeps its own blocked dates with the name; a platform booking of one of two rooms blocks nothing', async () => {
+  const api = await adminApi(); let id
+  await api.saveContent(c => { const h = c.properties.find(p => p.propertyType === 'tag:hotel' || p.title.includes('Hotel')); id = h.id; h.propertyType = 'tag:hotel'; h.code = 'HL001'; h.bookedDates = []; h.roomTypes = [{ name: 'Deluxe', price: 3000, count: 2, guests: 2, bookedDates: [] }] })
+  const page = await newPage(); page.setDefaultTimeout(8000); await uiLogin(page)
+  await tab(page, 'Properties').click(); await page.getByRole('button', { name: /edit property/i }).nth((await api.content()).properties.findIndex(p => p.id === id)).click()
+  await page.getByRole('tab', { name: /Deluxe/ }).click()
+  const rows = page.getByRole('list', { name: 'Booked and blocked dates' }).getByRole('listitem')
+  await page.getByLabel('From', { exact: true }).fill(iso(4)); await page.getByRole('button', { name: 'Block these dates' }).click()
+  await page.locator('button.hb-save').click(); await rows.filter({ hasText: 'Blocked by E2E Admin' }).waitFor()
+  await page.getByRole('button', { name: '+ Add platform booking' }).click(); const d = page.getByRole('dialog', { name: 'Add platform booking' })
+  assert.equal(await d.getByLabel('Room category').inputValue(), 'Deluxe'); await d.getByText(/closes on the website when all its rooms are booked/).waitFor()
+  await d.getByLabel('Platform *').selectOption('Goibibo'); await d.getByLabel('Check-in *').fill(iso(8)); await d.getByLabel('Check-out *').fill(iso(9)); await d.getByLabel('Guest name *').fill('Zoya'); await d.getByLabel('Booking amount (₹) *').fill('3000')
+  await d.getByRole('button', { name: 'Save booking' }).click(); await rows.filter({ hasText: 'Zoya, Deluxe' }).waitFor()
+  const h = (await (await fetch(`${BASE}/api/content`)).json()).properties.find(p => p.id === id)
+  assert.deepEqual([h.bookedDates, h.roomTypes[0].bookedDates], [[], [iso(4)]])
+  await rows.filter({ hasText: 'Zoya' }).getByRole('button', { name: 'Remove' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Remove booking' }).click(); await rows.filter({ hasText: 'Zoya' }).waitFor({ state: 'detached' })
+  // a hotel booking asks for one number of people; a farmhouse for people coming and staying
+  await page.getByRole('button', { name: 'All properties' }).first().click(); await tab(page, 'Bookings').click(); await page.getByRole('button', { name: '+ New booking' }).click(); const f = l => page.getByLabel(l, { exact: true }), farm = (await api.content()).properties.find(p => p.id !== id && p.code.startsWith('FM'))
+  await f('Property name and code *').selectOption(farm.id); await f('People staying *').fill('9'); await f('People coming *').fill('1'); await f('Property name and code *').selectOption(id)
+  assert.equal(await page.getByText(/People (coming|staying)/).count(), 0); await f('Number of people *').fill('3')
+  for (const [l, v] of [['Guest name *', 'Hotel Guest'], ['Mobile number (WhatsApp) *', '9876543210'], ['Email *', 'h@example.test'], ['Aadhaar number *', '123456789012'], ['Check-in date *', iso(8)], ['Check-out date *', iso(9)], ['Final amount (₹) *', '3000'], ['Token amount received (₹) *', '1000'], ['Wi-Fi name *', 'N'], ['Wi-Fi password *', 'P'], ['Caretaker name *', 'C'], ['Caretaker number *', '9000000009']]) await f(l).fill(v)
+  if (!(await page.getByLabel(/^(Fixed|Property) rule 1$/).count())) { await page.getByRole('button', { name: '+ Add fixed rule' }).click(); await f('Fixed rule 1').fill('ID needed') }
+  await shot(page, 'b-hotel.png'); await page.getByRole('button', { name: 'Create booking and PDF' }).click(); await page.getByRole('heading', { name: /Hotel Guest/ }).waitFor()
+  assert.match(await page.locator('dl').innerText(), /Number of people\s*3/); assert.equal(await page.getByText('People coming / staying').count(), 0); await page.getByText('Guest IDs (0 of 3)').waitFor()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click(); assert.equal(await f('Number of people *').inputValue(), '3'); await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click(); await page.getByRole('button', { name: 'Delete booking' }).click(); await page.getByRole('heading', { name: 'Bookings', exact: true }).waitFor()
+  assert.deepEqual(page.errors, []); await page.context().close()
+})

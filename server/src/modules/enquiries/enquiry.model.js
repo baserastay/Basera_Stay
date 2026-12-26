@@ -1,6 +1,6 @@
 // Enquiry record (PostgreSQL table "enquiries")
 export const ENQUIRY_STATUSES = ['new', 'contacted', 'closed']
-export const ENQUIRY_COLUMNS = ['name', 'phone', 'email', 'propertyId', 'propertyTitle', 'checkIn', 'checkOut', 'guests', 'message', 'source', 'status', 'adminNote', 'user', 'dedupeKey']
+export const ENQUIRY_COLUMNS = ['name', 'phone', 'email', 'propertyId', 'propertyTitle', 'checkIn', 'checkOut', 'guests', 'message', 'source', 'status', 'adminNote', 'readAt', 'user', 'dedupeKey']
 
 export function normalizeEnquiry(v) {
   const out = { ...v }

@@ -208,22 +208,22 @@ test('uploads: type check, auth, served back', async () => {
   assert.equal((await a.post('/api/upload')).status, 400, 'no files')
 })
 
-test('uploads: big photos are made web-sized (max 2560 px, JPEG, location data removed); logos keep transparency', async () => {
+test('uploads: big photos are made web-sized (max 2560 px, WebP, location data removed); logos keep transparency', async () => {
   const sharp = (await import('sharp')).default
   const a = await adminAgent()
   // a 4000×3000 "phone photo" saved as PNG with GPS data in it
   const noise = Buffer.alloc(4000 * 3000 * 3); for (let i = 0; i < noise.length; i++) noise[i] = 90 + Math.floor(Math.random() * 60) // photo-like grain
   const photo = await sharp(noise, { raw: { width: 4000, height: 3000, channels: 3 } }).withMetadata({ exif: { IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '28/1 27/1 0/1' } } }).png().toBuffer()
   let r = await a.post('/api/upload').attach('files', photo, { filename: 'pool.png', contentType: 'image/png' })
-  assert.equal(r.status, 200); assert.match(r.body.urls[0], /^\/uploads\/\d+-[0-9a-f]{12}\.jpg$/, 'photo stored as .jpg')
+  assert.equal(r.status, 200); assert.match(r.body.urls[0], /^\/uploads\/\d+-[0-9a-f]{12}\.webp$/, 'photo stored as .webp')
   const stored = fs.readFileSync(path.join(uploadDir, path.basename(r.body.urls[0])))
   const m = await sharp(stored).metadata()
-  assert.equal(m.format, 'jpeg'); assert.equal(Math.max(m.width, m.height), 2560, 'longest side 2560')
+  assert.equal(m.format, 'webp'); assert.equal(Math.max(m.width, m.height), 2560, 'longest side 2560')
   assert.ok(stored.length < photo.length, 'smaller than the upload'); assert.equal(m.exif, undefined, 'location / camera data removed')
-  // a transparent logo stays a PNG with transparency
+  // a transparent logo keeps its transparency
   const logo = await sharp({ create: { width: 300, height: 120, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: Buffer.from('<svg width="200" height="80"><rect width="200" height="80" fill="#1f3d2b"/></svg>'), left: 50, top: 20 }]).png().toBuffer()
   r = await a.post('/api/upload').attach('files', logo, { filename: 'logo.png', contentType: 'image/png' })
-  assert.equal(r.status, 200); assert.match(r.body.urls[0], /\.png$/)
+  assert.equal(r.status, 200); assert.match(r.body.urls[0], /\.webp$/)
   const lm = await sharp(fs.readFileSync(path.join(uploadDir, path.basename(r.body.urls[0])))).stats()
   assert.equal(lm.isOpaque, false, 'transparency kept')
   // a broken image is still stored as uploaded (never fails the upload)
@@ -236,7 +236,7 @@ test('photo compression edge cases: animation, panorama, sideways phone photo, c
   const { compressBuffer } = await import('../src/utils/compressImage.js')
   const grain = (w, h, c = 3) => { const b = Buffer.alloc(w * h * c); for (let i = 0; i < b.length; i++) b[i] = 60 + Math.floor(Math.random() * 120); return sharp(b, { raw: { width: w, height: h, channels: c } }) }
   // animated WebP: kept as it is (re-encoding would keep only the first frame)
-  const anim = await sharp(Buffer.alloc(1200 * 600 * 4, 200), { raw: { width: 1200, height: 600, channels: 4, pageHeight: 200 } }).webp({ loop: 0, delay: [200, 200, 200] }).toBuffer()
+  const anim = await sharp(Buffer.from({ length: 1200 * 600 * 4 }, (_, i) => 50 + 70 * Math.floor(i / (1200 * 200 * 4))), { raw: { width: 1200, height: 600, channels: 4, pageHeight: 200 } }).webp({ loop: 0, delay: [200, 200, 200] }).toBuffer()
   assert.equal((await compressBuffer(anim, 'image/webp')).changed, false)
   // panorama: keeps its shape and stays wide enough (not squeezed to 2560 px on the long side only… or more than 4096)
   let r = await compressBuffer(await grain(12000, 2000).jpeg({ quality: 90 }).toBuffer(), 'image/jpeg')
@@ -452,4 +452,20 @@ test('Overview: all bookings in the next 30 days per property', async () => {
   const s = (await a.get('/api/v1/admin/dashboard')).body.data.propertyStats.find(x => x.id === p.id)
   assert.deepEqual(s.staysNext30.map(x => x.nights), [1, 2, 1, 3, 1, 1, 1, 2], 'no 5-item limit, stay cut at day 30, day 40 excluded')
   assert.equal(s.staysNext30.at(-1).to, key(29))
+})
+
+test('strict rules: first fill by property code, once, and admin only', async () => {
+  const { query } = await import('../src/config/db.js')
+  const { fillFirstStrictRules } = await import('../src/utils/strictRules.js')
+  await query(`INSERT INTO properties ("publicId", title, code) VALUES ('9001', 'Pool table farm', 'FM901')`)
+  await query(`UPDATE properties SET code = 'FM903' WHERE code = 'FM003'`)
+  await query(`UPDATE properties SET code = 'FM003' WHERE "publicId" = '9001'`)
+  await fillFirstStrictRules()
+  const own = async () => (await query(`SELECT "strictRules" r FROM properties WHERE "publicId" = '9001'`)).rows[0].r
+  assert.equal((await own()).length, 2)
+  await query(`UPDATE properties SET "strictRules" = '[]' WHERE "publicId" = '9001'`)
+  await fillFirstStrictRules()
+  assert.deepEqual(await own(), [], 'rules the admin removed do not come back')
+  const r = await request(app).get('/api/v1/properties/9001')
+  assert.equal(r.status, 200); assert.ok(!('strictRules' in r.body.data))
 })

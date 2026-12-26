@@ -1,7 +1,7 @@
-import { z } from 'zod'
+import { z } from '../../utils/zod.js'
 import { isId } from '../../config/db.js'
 import { ENQUIRY_STATUSES } from './enquiry.model.js'
-import { isValidDate } from '../../utils/dates.js'
+import { checkStay, isValidDate } from '../../utils/dates.js'
 import { searchText } from '../../utils/url.js'
 
 const opt = max => z.string().trim().max(max).optional().or(z.literal('').transform(() => undefined))
@@ -24,13 +24,15 @@ export const createEnquiryBody = z.object({
   website: z.unknown().optional(), // honeypot: real people leave it empty (handled in the route: bots get a fake "thank you")
 })
   .refine(b => b.phone || b.email, { message: 'Please give a phone number or email', path: ['phone'] })
-  .refine(b => !b.checkIn || !b.checkOut || b.checkOut > b.checkIn, { message: 'Check-out must be after check-in', path: ['checkOut'] })
+  .superRefine(checkStay)
 
 export const listEnquiriesQuery = z.object({
   status: z.enum(ENQUIRY_STATUSES).optional(),
+  read: z.enum(['yes', 'no']).optional(),
+  property: z.string().max(20).optional(), // property id, or 'other' = no (live) property
   search: searchText,
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 })
 export const idParam = z.object({ id: z.string().refine(v => isId(v), 'Invalid id') })
-export const updateEnquiryBody = z.object({ status: z.enum(ENQUIRY_STATUSES).optional(), adminNote: z.string().trim().max(2000).optional() }).strict()
+export const updateEnquiryBody = z.object({ status: z.enum(ENQUIRY_STATUSES).optional(), adminNote: z.string().trim().max(2000).optional(), read: z.boolean().optional() }).strict()

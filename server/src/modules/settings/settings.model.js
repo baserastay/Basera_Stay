@@ -4,7 +4,7 @@
 // Section defaults: stored values are laid over these, so a field missing in the database reads as its default
 export const SECTION_DEFAULTS = {
   hero: { title: '', buttonText: 'Explore Farmhouse', buttonLink: '/farmhouses-in-gurgaon', scrollText: '', galleryTitle: '', tagline: '', taglineNote: '', slides: [] },
-  trustedBy: { title: '', reels: [] },
+  trustedBy: { title: '', hidden: false, reels: [] },
   reviews: { title: 'What Our Guests Say', items: [] },
   texts: {},
   contact: {
@@ -13,7 +13,7 @@ export const SECTION_DEFAULTS = {
     aboutTitle: '', aboutText: '', propertiesHeading: '', propertiesList: '', unitSuffix: '', cancelTitle: '', cancelText: '', cancelHeading: '', notesTitle: '', notesText: '', codePrefix: '', codeLabel: '',
   },
 }
-export const SECTIONS = ['hero', 'trustedBy', 'reviews', 'contact', 'stayTypes', 'texts']
+export const SECTIONS = ['hero', 'trustedBy', 'reviews', 'contact', 'stayTypes', 'texts', 'strictRules']
 
 export function toSettings(row) {
   const s = { ...row }
@@ -21,7 +21,8 @@ export function toSettings(row) {
   if (s.stayTypes === null) delete s.stayTypes
   Object.defineProperty(s, 'toJSON', {
     enumerable: false,
-    value() { const { key, propertySeq, ...rest } = this; return rest },
+    // strictRules is admin only: read it from the object itself, never from its JSON
+    value() { const { key, propertySeq, strictRules, ...rest } = this; return rest },
   })
   return s
 }

@@ -358,9 +358,12 @@ test('B8: unsafe links (javascript:, data:, //host) are refused everywhere; the 
   const seed = path.resolve(import.meta.dirname, '../../data/content.json')
   if (fs.existsSync(seed)) {
     const { contentBody } = await import('../src/modules/legacy/legacy.validation.js')
-    const parsed = contentBody.safeParse(JSON.parse(fs.readFileSync(seed, 'utf8')))
+    const file = JSON.parse(fs.readFileSync(seed, 'utf8')), example = { id: '1', title: 'Example', images: ['/Images/a.jpg'], bookedDates: ['2030-01-01'] }
+    // the file itself may hold no properties (they live in the database): one is added so that part is always checked too
+    const properties = [...file.properties, ...(file.properties.some(p => String(p.id) === '1') ? [] : [example])]
+    const parsed = contentBody.safeParse({ ...file, properties })
     assert.ok(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues.slice(0, 3)))
-    assert.equal(parsed.data.version, undefined, 'seed needs no version'); assert.ok(parsed.data.properties.length > 0)
+    assert.equal(parsed.data.version, undefined, 'seed needs no version'); assert.equal(parsed.data.properties.length, properties.length, 'no property is dropped')
   }
 })
 

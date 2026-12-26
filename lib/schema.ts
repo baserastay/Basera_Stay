@@ -1,6 +1,6 @@
 // schema.org data (JSON-LD) built only from what the admin entered, so nothing claimed in it can be untrue.
 import type { PropertyItem, Faq } from './types'
-import { propertyPath } from './urls'
+import { propertyPath, isHotelStay, isAirbnbStay } from './urls'
 import { SITE_URL, SITE_NAME } from './site'
 import { maxGuestsOf } from './guestOptions'
 
@@ -31,8 +31,13 @@ export function propertySchema(p: PropertyItem, all: PropertyItem[]) {
   const photos = [p.coverImage, ...(p.images ?? [])].filter((x, i, a): x is string => !!x && a.indexOf(x) === i).slice(0, 8)
     .map(src => { const caption = p.imageAlts?.[src]?.trim(); return caption ? { '@type': 'ImageObject', url: absUrl(src), caption } : absUrl(src) })
   const guests = maxGuestsOf(p.guests)
+  const hotel = isHotelStay(p), airbnb = !hotel && isAirbnbStay(p)
+  // breadcrumb parent: the landing page for this kind of stay
+  const parent: [string, string] = hotel ? ['Hotels in Gurgaon', '/hotels-in-gurgaon'] : airbnb ? ['Airbnb in Gurgaon', '/airbnb-in-gurgaon'] : ['Farmhouses in Gurgaon', '/farmhouses-in-gurgaon']
+  const rooms = (p.roomTypes ?? []).filter(r => clean(r.name))
   const place: Record<string, unknown> = {
-    '@type': 'LodgingBusiness',
+    '@type': hotel ? 'Hotel' : 'LodgingBusiness',
+    additionalType: hotel ? undefined : airbnb ? 'https://schema.org/Apartment' : 'https://schema.org/House',
     '@id': `${url}#place`,
     name: clean(p.title || p.cardTitle),
     url,
@@ -46,11 +51,17 @@ export function propertySchema(p: PropertyItem, all: PropertyItem[]) {
     numberOfRooms: p.bedrooms || undefined,
     maximumAttendeeCapacity: guests || undefined,
     amenityFeature: (p.amenities ?? []).filter(a => clean(a)).map(a => ({ '@type': 'LocationFeatureSpecification', name: clean(a), value: true })),
+    // hotel room categories, each with its nightly price
+    containsPlace: rooms.length ? rooms.map(r => ({
+      '@type': 'HotelRoom', name: clean(r.name), description: clean(r.features) || undefined,
+      occupancy: r.guests > 0 ? { '@type': 'QuantitativeValue', maxValue: r.guests } : undefined,
+      offers: r.price > 0 ? { '@type': 'Offer', price: r.price, priceCurrency: 'INR', url, unitText: 'night' } : undefined,
+    })) : undefined,
     sameAs: (p.listings ?? []).filter(l => !l.hidden && /^https?:\/\//.test(l.url)).map(l => l.url),
   }
   if (p.showPool) (place.amenityFeature as unknown[]).push({ '@type': 'LocationFeatureSpecification', name: p.poolLabel || 'Swimming Pool', value: true })
   for (const k of Object.keys(place)) if (place[k] === undefined || (Array.isArray(place[k]) && !(place[k] as unknown[]).length)) delete place[k]
-  const graph: unknown[] = [place, breadcrumbSchema([['Home', ''], ['All stays', '/farmhouses-in-gurgaon'], [String(place.name), path]])]
+  const graph: unknown[] = [place, breadcrumbSchema([['Home', ''], parent, [String(place.name), path]])]
   const faq = faqSchema(p.faqs)
   if (faq) graph.push({ ...faq, '@id': `${url}#faq` })
   return { '@context': 'https://schema.org', '@graph': graph }

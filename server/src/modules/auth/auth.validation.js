@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '../../utils/zod.js'
 import { name, phone, password } from '../users/user.validation.js'
 
 export const registerBody = z.object({

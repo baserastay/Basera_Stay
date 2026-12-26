@@ -94,7 +94,7 @@ try {
 
   // Only these variables reach the API: nothing from server/.env is loaded
   const apiEnv = {
-    PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: 'development', PORT: String(API_PORT), HOST: '127.0.0.1',
+    PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: 'development', MAP_LOOKUP: 'off', PORT: String(API_PORT), HOST: '127.0.0.1',
     DATABASE_URL: DB_URL, JWT_SECRET: 'e2e-only-secret-0123456789-0123456789-0123456789', JWT_EXPIRES_IN: '12h',
     COOKIE_NAME: 'fs_token', CORS_ORIGINS: `http://localhost:${WEB_PORT}`, UPLOAD_DIR: path.join(tmp, 'uploads'), MAX_UPLOAD_MB: '5',
     ADMIN_EMAIL: ADMIN.email, ADMIN_USERNAME: ADMIN.username, ADMIN_PASSWORD: ADMIN.password, ADMIN_NAME: 'E2E Admin',
@@ -111,7 +111,7 @@ try {
 
   const only = process.argv[2]
   const files = fs.readdirSync(path.join(ROOT, 'tests/e2e')).filter(f => f.endsWith('.test.mjs') && (!only || f.includes(only))).map(f => path.join('tests/e2e', f))
-  const test = spawn(process.execPath, ['--test', '--test-concurrency=1', ...files], {
+  const test = spawn(process.execPath, ['--test', '--test-concurrency=1', '--test-force-exit', ...files], {
     cwd: ROOT, stdio: 'inherit',
     env: { ...process.env, E2E_BASE: base, E2E_API: `http://127.0.0.1:${API_PORT}`, E2E_ADMIN_USER: ADMIN.username, E2E_ADMIN_PASS: ADMIN.password, E2E_TMP: tmp },
   })

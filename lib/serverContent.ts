@@ -3,6 +3,7 @@
 import { cache } from 'react'
 import type { SiteContent } from './types'
 import { readContent } from './content'
+import { publicContent } from './strictRules'
 
 // cache(): the layout, the page and generateMetadata of one request share a single load
 export const getInitialContent = cache(async (): Promise<SiteContent | null> => {
@@ -15,9 +16,8 @@ export const getInitialContent = cache(async (): Promise<SiteContent | null> => 
       // an error body must never be treated as content
       return d && Array.isArray(d.properties) && d.hero ? d : null
     }
-    // JSON-file mode: same view visitors get (no hidden or deleted properties)
-    const c = await readContent()
-    return { ...c, trash: [], properties: c.properties.filter(p => !p.hidden) }
+    // JSON-file mode: same view visitors get (no hidden or deleted properties, no strict rules)
+    return publicContent(await readContent())
   } catch {
     return null // the browser will load it instead
   }

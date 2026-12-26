@@ -131,3 +131,25 @@
   }
 }
 
+
+/* Hero photos: fill the screen on desktop; on portrait phones show the whole photo
+   with a blurred copy behind it, so nothing is cut off at the sides */
+.slide-img,
+.slide-img-blur {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.slide-img-blur { display: none; }
+
+@media (max-width: 768px) and (orientation: portrait) {
+  .slide-img { object-fit: contain; }
+  .slide-img-blur {
+    display: block;
+    filter: blur(24px) brightness(0.75);
+    transform: scale(1.15);
+  }
+}

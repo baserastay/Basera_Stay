@@ -58,6 +58,8 @@ export const userRepository = {
     return one(`UPDATE users SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`, params)
   },
   deleteById: async id => (isId(String(id)) ? toUser((await query('DELETE FROM users WHERE id = $1 RETURNING *', [String(id)])).rows[0]) : null),
+  /** any account whose password is still stored in the old way (see utils/password.js) */
+  bcryptInUse: async () => (await query(`SELECT 1 FROM users WHERE password LIKE '$2%' LIMIT 1`)).rowCount > 0,
   countActiveAdmins: async () => Number((await query(`SELECT count(*) FROM users WHERE role = 'admin' AND status = 'active'`)).rows[0].count),
   // Overview numbers in one query instead of five
   async stats(since) {
@@ -73,7 +75,8 @@ export const userRepository = {
   async list({ search, role, status, page, limit, sort }) {
     const params = []
     const parts = []
-    if (role) { params.push(role); parts.push(`role = $${params.length}`) }
+    if (role === 'team') parts.push("role IN ('admin', 'viewer')")
+    else if (role) { params.push(role); parts.push(`role = $${params.length}`) }
     if (status) { params.push(status); parts.push(`status = $${params.length}`) }
     if (search) {
       params.push(`%${escapeLike(search)}%`)

@@ -8,18 +8,26 @@
    subtitle: string
    videoUrl: string
    badge?: string
+   image?: string // set = a photo instead of a video
  }
  
 import { useContent } from '@/lib/useContent'
 import { useT } from '@/lib/texts'
+import { img, imgSet } from '@/lib/img'
+import { photoAlt } from '@/lib/altText'
 
 export default function TrustedBySection() {
   const content = useContent()
   const t = useT()
   const allReels: Reel[] = content?.trustedBy?.reels ?? []
-  // a reel whose video cannot be loaded is hidden; with no playable reel the section is not shown
+  // a video or photo that cannot be loaded is hidden; with nothing left the cover photos of the properties are shown
   const [failed, setFailed] = useState<string[]>([])
-  const reels = allReels.filter(r => r?.videoUrl && !failed.includes(r.videoUrl))
+  const added = allReels.filter(r => { const src = r?.image || r?.videoUrl; return src && !failed.includes(src) })
+  const photos: Reel[] = (content?.properties ?? []).filter(p => !p.hidden && (p.coverImage || p.images?.[0])).slice(0, 8).map((p, i) => {
+    const image = p.coverImage || p.images[0]
+    return { id: i, title: photoAlt(p, image, 1), subtitle: '', videoUrl: '', image }
+  }).filter(r => !failed.includes(r.image))
+  const reels = added.length ? added : photos
   const markFailed = (url: string) => setFailed(f => (f.includes(url) ? f : [...f, url]))
   const [index, setCurrentIndex] = useState(0)
   const reelsCount = Math.max(reels.length, 1)
@@ -52,7 +60,7 @@ export default function TrustedBySection() {
    const next = () => goTo(currentIndex + 1)
    const prev = () => goTo(currentIndex - 1)
  
-   if (!reels.length) return null
+   if (!reels.length || content?.trustedBy?.hidden) return null
 
    return (
      <section
@@ -155,7 +163,11 @@ export default function TrustedBySection() {
                          position: 'relative'
                        }}
                      >
-                       {(isCenter || showSides) && (
+                       {(isCenter || showSides) && reel.image && (
+                         <img src={img(reel.image, 640)} srcSet={imgSet(reel.image, 828)} sizes="320px" alt={reel.title || t('reviews.reelLabel', { number: reelIndex + 1 })} loading="lazy" decoding="async"
+                           onError={() => markFailed(reel.image!)} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
+                       )}
+                       {(isCenter || showSides) && !reel.image && (
                        <video
                          src={reel.videoUrl}
                          muted
@@ -296,7 +308,8 @@ export default function TrustedBySection() {
              display: none !important;
            }
            .trusted-card-center {
-             flex: 0 0 280px !important;
+             flex: 0 1 300px !important;
+             min-width: 0 !important;
            }
            .trusted-carousel-wrapper {
              padding: 0 0.5rem !important;
@@ -308,7 +321,7 @@ export default function TrustedBySection() {
              padding: 2.5rem 0 2rem !important;
            }
            .trusted-card-center {
-             flex: 0 0 260px !important;
+             flex: 0 1 300px !important;
            }
          }
        `}</style>
