@@ -381,6 +381,20 @@ test('MakeMyTrip calendar: single nights become stays; a calendar that is not op
   await offline({ propertyId: f, checkIn: day(20), checkOut: day(21) }); ics.mmt = cal([...nn(6, 7), ...nn(20, 20), ...nn(60, 60)]); await pull(); assert.equal((await overview()).conflicts.filter(c => c.propertyId === f)[0].day, day(20))
 })
 
+test('closed for long on a site but open here: shown until it is closed here too; listed on a site without a connection is shown', async () => {
+  const f = (await a.post('/api/v1/admin/properties').send({ title: 'Long Farm', listings: [{ platform: 'airbnb', url: 'https://www.airbnb.com/rooms/1' }, { platform: 'mmt', url: 'https://www.makemytrip.com/x' }, { platform: 'agoda', url: 'https://agoda.com/x', hidden: true }] })).body.data.id
+  const nn = (x, y) => nights(day(x), day(y)).map(d => [`u${d}`, d, nights(d, day(800))[1], 'Ingoibibo (Not Available)']), // without the failed sends of the tests above: they are tried again in the background, so their number changes
+    alerts = async () => { for (;;) { const f = (await overview()).failed, n = (await a.get(`${C}/alerts`)).body.data.count; if ((await overview()).failed === f) return n - f } }
+  const stat = async () => (await a.get('/api/v1/admin/dashboard')).body.data.propertyStats.find(p => p.id === f), before = await alerts()
+  assert.deepEqual((await stat()).channelIssues, ['Listed on MakeMyTrip, but its calendar is not connected', 'Listed on Airbnb, but its calendar is not connected'])
+  assert.deepEqual((await overview()).properties.find(p => p.id === f).listedOn, ['Airbnb', 'MakeMyTrip'])
+  ics.long = cal([...nn(37, 125), ...nn(300, 400)]) // the second one is far away: that calendar is just not open yet
+  const r = await a.post(`${C}/links`).send({ provider: 'ical', channel: 'makemytrip', propertyId: f, importUrl: `http://127.0.0.1:${port}/ics/long` }); assert.equal(r.status, 201, JSON.stringify(r.body)); await S.pullCalendar({ linkId: r.body.data.id })
+  const mine = async () => (await overview()).closedThere.filter(x => x.propertyId === f).map(x => [x.site, x.from, x.to]), dmy = d => d.split('-').reverse().join('/')
+  assert.deepEqual(await mine(), [['MakeMyTrip', day(37), day(126)]]); assert.equal(await alerts(), before + 1); assert.ok((await stat()).channelIssues.includes(`Closed on MakeMyTrip from ${dmy(day(37))}, open again ${dmy(day(126))}, but open on the website`))
+  await a.patch(`/api/v1/admin/properties/${f}/availability`).send({ block: nights(day(37), day(125)) }); assert.deepEqual(await mine(), []); assert.equal(await alerts(), before)
+})
+
 // Basera and the four sites, all by calendar link, like an owner without a channel manager
 async function fiveWay(title) {
   const f = (await a.post('/api/v1/admin/properties').send({ title })).body.data.id, sites = { makemytrip: 'MakeMyTrip', booking: 'Booking.com', agoda: 'Agoda', airbnb: 'Airbnb' }, ids = {}
@@ -416,6 +430,61 @@ test('all 20 directions: a booking anywhere closes everywhere else once, comes b
   // two sites sell the same night before either knows: both kept, shown as double booking
   ics.makemytrip = cal([['m', day(60), day(61), word.makemytrip]]); ics.booking = cal([['b', day(60), day(61), word.booking]])
   const { conflicts } = (await Promise.all([pull('makemytrip'), pull('booking')]), await overview()); assert.equal(conflicts.filter(c => c.propertyId === f && c.day === day(60)).length, 1)
+})
+
+test('two MakeMyTrip accounts of one property: a booking in one closes the website and the other, both ways', async () => {
+  const f = (await a.post('/api/v1/admin/properties').send({ title: 'Two Account Farm' })).body.data.id, url = k => `http://127.0.0.1:${port}/ics/${k}`, W = 'Blocked'
+  const add = async b => a.post(`${C}/links`).send({ provider: 'ical', channel: 'makemytrip', propertyId: f, ...b }), pull = id => S.pullCalendar({ linkId: id }), own = b => cal(b)
+  ics.mmt1 = ics.mmt2 = ics.mmt3 = ics.air = cal([])
+  const one = (await add({ importUrl: url('mmt1') })).body.data.id
+  assert.equal((await add({})).status, 409, 'the same account twice'); assert.equal((await add({ newAccount: true })).status, 400, 'an account needs a name')
+  let r = await add({ newAccount: true, accountName: 'Second', importUrl: url('mmt1') }); assert.equal(r.status, 409); assert.match(JSON.stringify(r.body), /already used here for MakeMyTrip/)
+  r = await add({ newAccount: true, accountName: 'Second', importUrl: url('mmt2') }); assert.equal(r.status, 201, JSON.stringify(r.body)); const two = r.body.data.id
+  assert.equal((await add({ newAccount: true, accountName: 'second' })).status, 409, 'a name once'); assert.equal((await add({ account: 'nope' })).status, 400)
+  assert.equal((await a.patch(`${C}/links/${two}`).send({ importUrl: url('mmt1') })).status, 409)
+  const air = (await a.post(`${C}/links`).send({ provider: 'ical', channel: 'airbnb', propertyId: f, importUrl: url('air') })).body.data.id
+  const L = async id => (await overview()).links.find(l => l.id === id), shut = async (id, d) => { const t = (await request(app).get(new URL((await L(id)).exportUrl).pathname)).text; return [...t.matchAll(/DTSTART;VALUE=DATE:(\d+)\r\nDTEND;VALUE=DATE:(\d+)/g)].some(m => m[1] <= d.replaceAll('-', '') && d.replaceAll('-', '') < m[2]) }
+  assert.notEqual((await L(one)).exportUrl, (await L(two)).exportUrl); for (const id of [one, two, air]) { await pull(id); await shut(id, day(1)) }
+  const live = async () => (await online(f)).filter(b => b.status === 'confirmed')
+
+  // each account in turn sells a night
+  for (const [i, [from, k, other, ko]] of [[one, 'mmt1', two, 'mmt2'], [two, 'mmt2', one, 'mmt1']].entries()) {
+    const d = day(20 + i * 5), e = day(21 + i * 5)
+    ics[k] = own([['s', d, e, W]]); await pull(from)
+    assert.ok((await site(f)).bookedDates.includes(d), 'website'); assert.equal((await live()).length, 1); assert.equal((await live())[0].source, 'MakeMyTrip')
+    const waiting = (await logs(`property=${f}&status=pending`)).map(l => l.target).sort(); assert.deepEqual(waiting, ['Airbnb', i ? 'MakeMyTrip' : 'MakeMyTrip (Second)'], 'only the others are told')
+    assert.ok(await shut(other, d), 'the other account'); assert.ok(await shut(air, d)); assert.equal(await shut(from, d), false, 'not told its own')
+    ics[ko] = own([['echo', d, e, W]]); await pull(other); await pull(other); await pull(from); assert.equal((await live()).length, 1, 'comes back as nothing new')
+    // cancelled there: opens everywhere
+    ics[k] = cal([]); await pull(from); await pull(from); assert.equal((await live()).length, 0); assert.equal((await site(f)).bookedDates.includes(d), false); assert.equal(await shut(other, d), false); assert.equal(await shut(air, d), false)
+    ics[ko] = cal([]); await pull(other); await pull(other); assert.equal((await live()).length, 0)
+  }
+  // website → both accounts
+  const b = await offline({ propertyId: f, checkIn: day(40), checkOut: day(41) }); assert.ok(await shut(one, day(40)) && await shut(two, day(40)))
+  assert.equal((await a.patch(`${B}/${b.id}/status`).send({ status: 'cancelled' })).status, 200); assert.ok(!(await shut(one, day(40))) && !(await shut(two, day(40))))
+  // both sell the same night before either knows: a real double booking, never taken for one booking
+  ics.mmt1 = own([['p', day(60), day(61), W]]); ics.mmt2 = own([['q', day(60), day(61), W]]); await Promise.all([pull(one), pull(two)])
+  assert.equal((await live()).length, 2); assert.equal((await overview()).conflicts.filter(c => c.propertyId === f).length, 1)
+  // one of the two is cancelled: the night stays closed for the other booking
+  ics.mmt2 = cal([]); await pull(two); await pull(two); assert.equal((await live()).length, 1); assert.ok((await site(f)).bookedDates.includes(day(60))); assert.ok(await shut(two, day(60))); assert.equal(await shut(one, day(60)), false)
+
+  // renamed; then only the first one is removed: the second goes on
+  const acc = (await L(two)).account; assert.equal((await L(one)).account, ''); assert.ok(acc)
+  assert.equal((await a.post(`${C}/platforms/account/name`).send({ propertyId: f, channel: 'makemytrip', account: '', name: 'Second' })).status, 409)
+  assert.equal((await a.post(`${C}/platforms/account/name`).send({ propertyId: f, channel: 'makemytrip', account: '', name: 'First' })).status, 200); assert.equal((await L(one)).accountName, 'First')
+  assert.equal((await a.post(`${C}/platforms/account/remove`).send({ propertyId: f, channel: 'makemytrip', account: '' })).status, 200)
+  assert.equal(await L(one), undefined); assert.ok(await L(two)); assert.equal((await live()).length, 1, 'its booking stays'); assert.ok(await shut(two, day(60)))
+  const three = (await add({ newAccount: true, accountName: 'Third', importUrl: url('mmt3') })).body.data.id; assert.notEqual((await L(three)).account, ''); await pull(three); await pull(three); assert.equal((await live()).length, 1, 'a new account does not cancel bookings of the old one')
+  assert.equal((await a.post(`${C}/platforms/remove`).send({ propertyId: f, channel: 'makemytrip' })).status, 200); assert.equal((await overview()).links.filter(l => l.propertyId === f && l.channel === 'makemytrip').length, 0)
+})
+
+test('an existing database gets the new rule: the connection stays, a second account can be added', async () => {
+  const db = await import('../src/config/db.js'), f = (await a.post('/api/v1/admin/properties').send({ title: 'Old Database Farm' })).body.data.id
+  const id = (await a.post(`${C}/links`).send({ provider: 'ical', channel: 'agoda', propertyId: f })).body.data.id, link = async () => (await overview()).links.find(l => l.id === id), before = await link()
+  await sql('DROP INDEX channel_links_account_idx'); await sql('DELETE FROM channel_links WHERE account <> $1', ['']); await sql('ALTER TABLE channel_links DROP COLUMN account, DROP COLUMN "accountName"')
+  await sql('ALTER TABLE channel_links ADD CONSTRAINT "channel_links_propertyId_room_channel_key" UNIQUE ("propertyId", room, channel)') // as on the live website today
+  await db.connectDB(process.env.DATABASE_URL); await db.connectDB(process.env.DATABASE_URL)
+  assert.deepEqual(await link(), before); assert.equal((await a.post(`${C}/links`).send({ provider: 'ical', channel: 'agoda', propertyId: f, newAccount: true, accountName: 'Two' })).status, 201)
 })
 
 test('Airbnb: dates closed there by hand close the others; its own settings and quick looks do not mislead', async () => {

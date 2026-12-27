@@ -25,6 +25,8 @@ const schema = z.object({
   COOKIE_NAME: z.string().default('fs_token'),
   // How many proxies sit in front of the API (Next.js rewrite = 1). Used for real client IPs in rate limits.
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(1),
+  // Calls one address may make to the API in 15 minutes (the browser tests set it higher: they do a day's work in minutes)
+  API_LIMIT: z.coerce.number().int().min(100).default(600),
   CORS_ORIGINS: z.string().default('http://localhost:3000,http://localhost:3001'),
   UPLOAD_DIR: z.string().default('../public/uploads'),
   MAX_UPLOAD_MB: z.coerce.number().positive().default(200),

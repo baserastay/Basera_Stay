@@ -130,7 +130,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
 
   return (
     <section 
-      id="gallery" 
+      className="pg-gallery"
       style={{
         padding: '2rem clamp(1rem, 4vw, 2rem)',
         background: 'transparent',
@@ -297,7 +297,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
                     fontFamily: 'sans-serif'
                   }}
                 >
-                  {property.bedrooms} {t('gallery.wordBedrooms')}
+                  {property.bedrooms} {t(property.bedrooms === 1 ? 'gallery.wordBedroom' : 'gallery.wordBedrooms')}
                 </span>
                 <span 
                   style={{
@@ -310,9 +310,9 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
                     fontFamily: 'sans-serif'
                   }}
                 >
-                  {property.bathrooms} {t('gallery.wordBathrooms')}
+                  {property.bathrooms} {t(property.bathrooms === 1 ? 'gallery.wordBathroom' : 'gallery.wordBathrooms')}
                 </span>
-                {!!property.beds && property.beds > 0 && <span style={{ padding: '4px 12px', background: '#f3f4f6', borderRadius: '4px', fontSize: '0.875rem', fontWeight: '500', color: '#374151', fontFamily: 'sans-serif' }}>{property.beds} {t('gallery.wordBeds')}</span>}
+                {!!property.beds && property.beds > 0 && <span style={{ padding: '4px 12px', background: '#f3f4f6', borderRadius: '4px', fontSize: '0.875rem', fontWeight: '500', color: '#374151', fontFamily: 'sans-serif' }}>{property.beds} {t(property.beds === 1 ? 'gallery.wordBed' : 'gallery.wordBeds')}</span>}
               </div>
 
               <PlatformBadges compact property={property.raw} title={property.title} style={{ marginBottom: '0.9rem' }} />
@@ -357,7 +357,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
       <style jsx>{`
         /* Gallery page responsive styles */
         @media (max-width: 1024px) {
-          #gallery {
+          .pg-gallery {
             padding: 1.5rem 1rem !important;
           }
           div[style*="gridTemplateColumns: repeat(auto-fit, minmax(280px, 1fr))"] {
@@ -367,7 +367,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
         }
         
         @media (max-width: 768px) {
-          #gallery {
+          .pg-gallery {
             padding: 1.5rem 0.75rem !important;
           }
           div[style*="gridTemplateColumns: repeat(auto-fit, minmax(280px, 1fr))"] {
@@ -391,7 +391,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
         }
         
         @media (max-width: 480px) {
-          #gallery {
+          .pg-gallery {
             padding: 1.25rem 0.75rem !important;
           }
           div[style*="gridTemplateColumns: repeat(auto-fit, minmax(280px, 1fr))"] {
@@ -431,7 +431,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
         }
         
         @media (max-width: 360px) {
-          #gallery {
+          .pg-gallery {
             padding: 1rem 0.5rem !important;
           }
           div[style*="gridTemplateColumns: repeat(auto-fit, minmax(280px, 1fr))"] {

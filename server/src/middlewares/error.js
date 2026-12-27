@@ -13,7 +13,8 @@ export function errorHandler(err, req, res, _next) {
   for (const f of Array.isArray(req.files) ? req.files : []) if (f?.path) fs.unlink(f.path, () => {}) // (an interrupted file has no path yet)
   let e = err
   if (isDuplicate(err)) e = ApiError.conflict(`${duplicateField(err)} already exists`)
-  else if (err?.code === '23514' || err?.code === '23502' || err?.code === '22P02') e = ApiError.badRequest('Invalid data') // check / not-null / bad value
+  else if (err?.code === '23514' || err?.code === '23502' || err?.code === '22P02' || err?.code === '22003') e = ApiError.badRequest('Invalid data') // check / not-null / bad value
+  else if (err?.code === '22021' || err?.code === '22P05') e = ApiError.badRequest('The text contains a character that cannot be saved. Delete it and type it again.') // NUL etc.
   else if (err instanceof multer.MulterError) e = ApiError.badRequest(err.code === 'LIMIT_FILE_SIZE' ? `File too large (max ${env.MAX_UPLOAD_MB} MB)` : err.message)
   else if (err?.type === 'entity.parse.failed') e = ApiError.badRequest('Invalid JSON body')
   else if (err instanceof URIError) e = ApiError.badRequest('Malformed URL') // e.g. /properties/%E0%A4%A

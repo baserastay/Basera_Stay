@@ -2,6 +2,7 @@ import { z } from '../../utils/zod.js'
 import { isId } from '../../config/db.js'
 import { ENQUIRY_STATUSES } from './enquiry.model.js'
 import { checkStay, isValidDate } from '../../utils/dates.js'
+import { realNumber } from '../../utils/people.js'
 import { searchText } from '../../utils/url.js'
 
 const opt = max => z.string().trim().max(max).optional().or(z.literal('').transform(() => undefined))
@@ -15,11 +16,11 @@ const stayDate = label => z.string().refine(isValidDate, `Invalid ${label} date`
 
 export const createEnquiryBody = z.object({
   name: z.string().trim().min(2, 'Please enter your name').max(100),
-  phone: z.string().trim().regex(/^\+?[0-9\s-]{7,20}$/, 'Enter a valid phone number').refine(v => v.replace(/\D/g, '').length >= 7, 'Enter a valid phone number').optional().or(z.literal('').transform(() => undefined)),
+  phone: z.string().trim().regex(/^\+?[0-9\s-]{7,20}$/, 'Enter a valid phone number').refine(v => realNumber(v, 7), 'Enter a valid phone number').optional().or(z.literal('').transform(() => undefined)),
   email: z.string().trim().email('Enter a valid email').max(254).optional().or(z.literal('').transform(() => undefined)),
   propertyId: opt(20), propertyTitle: opt(200),
   checkIn: stayDate('check-in'), checkOut: stayDate('check-out'),
-  guests: opt(30), message: opt(3000),
+  guests: z.string().trim().regex(/^(?=.*[1-9])\d{1,4}(\s*-\s*\d{1,4}|\+)?$/, 'Choose the number of guests').optional().or(z.string().trim().length(0).transform(() => undefined)), message: opt(3000),
   source: z.enum(['property', 'contact', 'search', 'other']).default('other'),
   website: z.unknown().optional(), // honeypot: real people leave it empty (handled in the route: bots get a fake "thank you")
 })

@@ -6,7 +6,7 @@ import { tx } from '../../config/db.js'
 import { propertyRepository } from '../properties/property.repository.js'
 import { settingsRepository } from '../settings/settings.repository.js'
 import { ApiError } from '../../utils/ApiError.js'
-import { duplicateCodeMessage, assignCodes, codeError } from '../../utils/propertyCode.js'
+import { duplicateCodeMessage, assignCodes, codeError, detailsError } from '../../utils/propertyCode.js'
 import { directionsTo, learnPlaces } from '../../utils/directions.js'
 import { commonStrictRules, publicProperty, ADMIN_ONLY_FIELDS } from '../../utils/strictRules.js'
 import { withBookingDates } from '../bookings/booking.dates.js'
@@ -65,6 +65,7 @@ export const legacyService = {
       const kept = keepOtherTrash ? [...docs, ...(await propertyRepository.listTrash()).filter(t => !docs.some(d => d.publicId === t.publicId))] : docs
       // FM / HL / AB codes. A typed code that does not fit is refused; a missing one (or any, in a backup restore) gets the next free one
       if (!force) { const bad = docs.map(codeError).find(Boolean); if (bad) throw ApiError.badRequest(bad) }
+      if (!force) { const was = new Map((await propertyRepository.all()).map(p => [p.publicId, p])), wrong = docs.map(d => detailsError(d, was.get(d.publicId))).find(Boolean); if (wrong) throw ApiError.badRequest(wrong) }
       assignCodes(kept) // docs are changed in place
       const dup = duplicateCodeMessage(kept, prefix)
       if (dup) throw ApiError.badRequest(dup)

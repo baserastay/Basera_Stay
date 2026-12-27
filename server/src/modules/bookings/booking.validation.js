@@ -1,19 +1,25 @@
-import { z, says } from '../../utils/zod.js'
+import { z, says, typedNumber } from '../../utils/zod.js'
 import { isId } from '../../config/db.js'
 import { checkStay, isStayDate, isValidDate } from '../../utils/dates.js'
 import { REF_RE, cleanRef } from './booking.ref.js'
 import { amountOf, extrasTotal, taken } from '../../utils/extras.js'
-import { moreEmails, morePhones, phoneField } from '../../utils/people.js'
+import { isName, isPhoneText, moreEmails, morePhones, NAME_WRONG, phoneField } from '../../utils/people.js'
 import { upiField } from '../../utils/upi.js'
 import { searchText } from '../../utils/url.js'
 
 export const MAX_GUESTS = 200
+export const ID_TYPES = ['Aadhaar', 'Driving licence', 'Passport', 'Voter ID', 'Other government ID']
+export const ID_LATER = 'Collect later'
+/** What is wrong with the ID number of the main guest, or ''. Same check in lib/guestId.ts */
+export const idProblem = (type, v) => type === ID_LATER ? ''
+  : type === 'Aadhaar' ? (!/^\d{12}$/.test(v) ? 'Aadhaar number must have 12 digits' : /^(\d)\1+$/.test(v) ? 'Enter the real Aadhaar number, or choose “Collect later”' : '')
+  : !/^[A-Z0-9/]{4,30}$/.test(v) || /^(.)\1+$/.test(v) ? `Enter the number of the ${type === 'Other government ID' ? 'ID' : type}, or choose “Collect later”` : ''
 const text = max => z.string().trim().max(max).default('')
 const needed = (what, max) => z.string({ error: says(`Enter the ${what}`) }).trim().min(1, `Enter the ${what}`).max(max)
 const date = label => z.string({ error: says(`Enter the ${label} date`) }).trim().min(1, `Enter the ${label} date`).refine(isStayDate, `The ${label} date is not valid`)
 const time = label => z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, `Enter the ${label} time`)
 // an empty box must not count as 0
-const number = (label, rules) => z.preprocess(v => (v === null || v === undefined || String(v).trim() === '' ? undefined : Number(v)),
+const number = (label, rules) => z.preprocess(v => typedNumber(v),
   rules(z.number({ error: says(`Enter ${label}`, `${label}: enter a number`) }).int(`${label}: whole numbers only`)))
 const people = (label, min) => number(label, n => n.min(min, `${label} must be at least ${min}`).max(MAX_GUESTS, `${label}: at most ${MAX_GUESTS}`))
 const rupees = (label, min) => number(label, n => n.min(min, min ? `Enter ${label}` : `${label} cannot be negative`).max(100_000_000, `${label} is too large`))
@@ -35,7 +41,7 @@ export const bookingBody = z.object({
   ref: z.string().transform(cleanRef).refine(v => REF_RE.test(v) && !/-000$/.test(v), 'Booking ID: use a number from 1 to 9999, e.g. FM001-JAN-001').optional(), // left out = next free ID (new) / not changed (edit)
   propertyId: z.string().trim().min(1, 'Choose a property').max(20),
   bookingDate: date('booking'),
-  guestName: z.string().trim().min(2, 'Enter the guest name').max(100),
+  guestName: z.string().trim().min(2, 'Enter the guest name').max(100).refine(isName, NAME_WRONG),
   phone: phoneField, morePhones, // more people who get the WhatsApp message
   email: needed('email', 254).toLowerCase().email('Enter a valid email'), // To
   moreEmails, // CC
@@ -43,14 +49,15 @@ export const bookingBody = z.object({
   checkOut: date('check-out'), checkOutTime: time('check-out'),
   visitors: people('People coming', 1), // people coming to the property
   staying: people('People staying', 0), // of those, people staying the night
-  aadhaar: z.string().transform(v => v.replace(/[\s-]/g, '')).refine(v => /^\d{12}$/.test(v), 'Aadhaar number must have 12 digits'),
+  idType: z.enum([...ID_TYPES, ID_LATER], { error: 'Choose the ID type' }).default('Aadhaar'),
+  aadhaar: z.string().trim().max(40).default('').transform(v => v.replace(/[\s-]/g, '').toUpperCase()), // number of the chosen ID (the name is from when it was always Aadhaar)
   finalAmount: rupees('Final amount', 1),
   tokenAmount: rupees('Token amount', 0),
   payments: z.array(z.object({ ...payment, id: id.optional(), by: z.string().max(200).optional() })).max(100).optional(), // money received after the token; left out = not changed
   extras: z.array(z.object({ name: needed('name of every extra amenity', 200), price: needed('charge of every extra amenity', 100), time: optionalTime,
     qty: z.number().int('Extra amenities: whole numbers only').min(0, 'Extra amenities: the number cannot be negative').max(99, 'Extra amenities: at most 99 of each').optional().transform(v => v || undefined) })).max(50),
   wifiName: needed('Wi-Fi name', 100), wifiPassword: needed('Wi-Fi password', 100),
-  caretakerName: needed('caretaker name', 100), caretakerPhone: needed('caretaker number', 60).refine(v => v.replace(/\D/g, '').length >= 10, 'Enter a valid caretaker number'),
+  caretakerName: needed('caretaker name', 100), caretakerPhone: needed('caretaker number', 60).refine(isPhoneText, 'Enter a valid caretaker number'),
   upiId: upiField.optional(), upiName: z.string().trim().max(60).optional(), // where the guest pays; '' = no Make Payment link
   keepUpi: z.boolean().optional(), // the "Fixed" switch: also for the next bookings of this property
   rules, propertyRules: rules.default([]), // fixed rules (all farmhouses …) and this property's own; the PDF prints them as one list
@@ -58,18 +65,21 @@ export const bookingBody = z.object({
   notes: text(3000),
   room: z.string().trim().max(200).optional(), rooms: z.number().int('Number of rooms: whole numbers only').min(1, 'At least 1 room').max(1000).optional(), // hotel: which room category, how many; left out = not changed
   status,
+  seenAt: z.string().max(40).optional(), // "updatedAt" of the booking when the form was opened
   allowOverlap, // the admin saw the warning that the dates are already taken
 }).strict()
   .refine(b => b.rules.length + b.propertyRules.length, { message: 'Add at least one rule', path: ['rules'] })
   .refine(b => b.staying <= b.visitors, { message: 'People staying cannot be more than people coming', path: ['staying'] })
   .refine(b => b.bookingDate <= b.checkIn, { message: 'The booking date cannot be after the check-in date', path: ['bookingDate'] })
   .superRefine(checkStay)
+  .superRefine((b, ctx) => { const message = idProblem(b.idType, b.aadhaar); if (message) ctx.addIssue({ code: 'custom', message, path: ['aadhaar'] }) })
   .superRefine((b, ctx) => {
     const bad = (path, message) => ctx.addIssue({ code: 'custom', message, path: [path] }), x = taken(b.extras).find(e => amountOf(e.price) === null)
     if (x) return bad('extras', `Write the charge of "${x.name}" as one amount, e.g. ₹500, to add it to the bill`)
     if (extrasTotal(b.extras) > 100_000_000) return bad('extras', 'The extra amenities cost too much. Check the charges')
     if (b.tokenAmount > b.finalAmount + extrasTotal(b.extras)) bad('tokenAmount', 'Token amount cannot be more than the total to pay')
   })
+  .transform(b => (b.idType === ID_LATER ? { ...b, aadhaar: '' } : b))
 
 /** cancel / confirm again: works for older bookings with empty fields too */
 export const statusBody = z.object({ status: z.enum(['confirmed', 'cancelled']), allowOverlap }).strict()
@@ -86,7 +96,6 @@ export const listQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 })
-export const ID_TYPES = ['Aadhaar', 'Driving licence', 'Passport', 'Voter ID', 'Other government ID']
 export const guestIdBody = z.object({
   name: z.string().trim().min(2, 'Enter your full name').max(100),
   phone: z.string({ error: says('Enter your mobile number') }).trim().min(1, 'Enter your mobile number').pipe(phoneField),

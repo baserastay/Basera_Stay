@@ -4,9 +4,8 @@ import { ApiError } from '../../utils/ApiError.js'
 import { propertyRepository } from '../properties/property.repository.js'
 import { isDuplicate } from '../../config/db.js'
 import { notifyWhatsApp } from '../../utils/whatsapp.js'
+import { maxGuestsOf } from '../../utils/people.js'
 
-// "12-25 Guests" → 25 (largest number); null when the property has no limit set
-const maxGuestsOf = text => { const n = (text ?? '').match(/\d+/g)?.map(Number).filter(x => x > 0) ?? []; return n.length ? Math.max(...n) : null }
 const guestsLow = v => { const n = Number((v ?? '').match(/\d+/)?.[0]); return n > 0 ? n : null }
 
 const DEDUPE_MS = 10 * 60_000

@@ -12,7 +12,7 @@ for (const [name, opts] of [['laptop', undefined], ['phone', MOBILE]]) test(`Vie
   await opens(view, new RegExp(`^${BASE}/$`)); await opens(view, new RegExp(`^${BASE}/$`)) // a second click: one more tab, not the same one
   await page.locator('nav.adm-tabs button', { hasText: 'Hero' }).first().click(); await page.getByLabel('Hero title').fill('Not saved')
   await opens(view, new RegExp(`^${BASE}/$`)); assert.equal(await page.getByLabel('Hero title').inputValue(), 'Not saved')
-  await page.locator('nav.adm-tabs button', { hasText: 'Properties' }).first().click()
+  await page.locator('nav.adm-tabs button', { hasText: 'Properties' }).first().click(); await page.getByRole('button', { name: 'Continue without saving' }).click()
   await opens(page.getByRole('link', { name: 'View', exact: true }).first(), /\/(property|farmhouse)\//)
   assert.equal(ctx.pages().length, start + 4)
 })

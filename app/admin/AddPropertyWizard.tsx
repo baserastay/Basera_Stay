@@ -1,4 +1,5 @@
 'use client'
+import { amountProblem, countProblem, numberOf, typedNumber } from '@/lib/amounts'
 import { useEffect, useState } from 'react'
 import { img as small } from '@/lib/img'
 import type { PropertyItem, Faq, Listing } from '@/lib/types'
@@ -10,6 +11,7 @@ import { nextCode, codeProblem, codeLetters } from '@/lib/propertyCodes'
 import CodeInput, { padDigits } from './CodeInput'
 import { isLink, PLATFORM_PRESETS } from '@/lib/platforms'
 import { ask, tell, viewerStop } from './askDialog'
+import { UploadNotes, UploadTiles, dropUploads, pickFromS3, uploadInBackground, useUploadList, useUploads, type PhotoList } from './s3Photos'
 import { isViewer } from '@/lib/viewer'
 import { FARM_EXTRAS } from '@/lib/strictRules'
 import { DEFAULT_PROPERTY_TYPE, kindOptions, HOTEL_TAG } from '@/lib/propertyTypes'
@@ -56,7 +58,7 @@ const HOTEL_AMENITY_PRESETS = [
   '📹 CCTV security',
 ]
 /** "Maximum 3 guests per room", or per category when they differ */
-const people = (r: { guests: string }) => Number(r.guests) || 0
+const people = (r: { guests: string }) => numberOf(r.guests)
 const sameForAll = (rooms: RoomDraft[]) => rooms.every(r => people(r) === people(rooms[0]))
 const eachRoom = (rooms: RoomDraft[]) => rooms.map((r, i) => `${r.name.trim() || `Category ${i + 1}`} ${people(r)}`).join(', ')
 const guestRule = (rooms: RoomDraft[]) => !rooms.length || sameForAll(rooms) ? `Maximum ${rooms[0] ? pl(people(rooms[0]), 'guest') : '2 guests'} per room` : `Maximum guests per room: ${eachRoom(rooms)}`
@@ -127,24 +129,6 @@ const uniq = (a: string[]) => a.filter((x, i) => a.indexOf(x) === i)
 const pl = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`
 const inr = (n: string) => (Number(n) ? Number(n).toLocaleString('en-IN') : '')
 
-// property: id of the property the photos belong to → the server stores them in that property's S3 bucket
-// meta: the property's name/code, so a property that is not saved yet still gets its own named folder
-async function upload(files: FileList | null, property?: string, meta?: { name?: string; code?: string }): Promise<string[]> {
-  if (!files?.length) return []
-  if (isViewer()) return Array.from(files, f => `${URL.createObjectURL(f)}#${encodeURIComponent(f.name)}`) // preview only: the files stay in this browser
-  const fd = new FormData()
-  if (property) fd.append('property', property)
-  if (property && meta?.name) fd.append('propertyName', meta.name)
-  if (property && meta?.code) fd.append('propertyCode', meta.code)
-  Array.from(files).forEach(f => fd.append('files', f))
-  try {
-    const r = await fetch('/api/upload', { method: 'POST', body: fd })
-    const d = await r.json().catch(() => ({}))
-    if (!r.ok) { tell('Upload failed', d.error || (r.status === 401 ? 'Session expired, please log in again.' : 'Upload failed')); return [] }
-    return d.urls ?? []
-  } catch { tell('Upload failed', 'The server could not be reached. Is it running?'); return [] }
-}
-
 type Draft = {
   title: string; propertyType: string; location: string; mapQuery: string; mapUrl: string; code: string; cardTitle: string
   price: string; bedrooms: string; bathrooms: string; beds: string; guestsMin: string; guestsMax: string; pool: boolean
@@ -186,6 +170,8 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
   const [step, setStep] = useState(0)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  const uploading = useUploads().some(j => j.list.startsWith(`new${newId}:`) && ['waiting', 'sending', 'taking'].includes(j.state))
+  useEffect(() => () => dropUploads(`new${newId}:`), [newId]) // closed: nothing left to add them to
   const [custom, setCustom] = useState('')
   // editing a field clears that field's red error (it is checked again on Next)
   const ERR_KEY: Record<string, string> = { guestsMin: 'guests', guestsMax: 'guests' }
@@ -238,7 +224,7 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
   const guestsText = isHotel ? (d.rooms.some(r => people(r)) ? pl(Math.max(...d.rooms.map(people)), 'Guest') : '') : d.guestsMin && d.guestsMax ? `${d.guestsMin}-${d.guestsMax} Guests` : d.guestsMax ? `Up to ${d.guestsMax} Guests` : ''
   // hotel: the starting price is the cheapest room category
   const roomPrices = d.rooms.map(r => Number(r.price)).filter(n => n > 0)
-  const totalRooms = d.rooms.reduce((n, r) => n + (Number(r.count) || 0), 0)
+  const totalRooms = d.rooms.reduce((n, r) => n + numberOf(r.count), 0)
   const priceValue = isHotel ? (roomPrices.length ? String(Math.min(...roomPrices)) : '') : d.price
   const priceText = priceValue ? `Starting From ₹${inr(priceValue)}` : ''
   // the house rule about guests per room follows the categories, unless the admin wrote their own
@@ -274,17 +260,19 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
         if (!d.rooms.length) e.rooms = 'Add at least one room category'
         else if (d.rooms.some(r => !r.name.trim())) e.rooms = 'Every room category needs a name'
         else if (d.rooms.some((r, i) => d.rooms.findIndex(x => x.name.trim().toLowerCase() === r.name.trim().toLowerCase()) !== i)) e.rooms = 'Two room categories have the same name — give each a different name'
+        else if (d.rooms.some(r => amountProblem(r.price) || countProblem(r.count) || countProblem(r.guests))) e.rooms = 'Price, rooms and people: whole numbers only, without a dot or minus'
         else if (d.rooms.some(r => !(Number(r.price) >= 100))) e.rooms = 'Enter the price per night (₹100 or more) for every category'
         else if (d.rooms.some(r => !(Number(r.count) >= 1))) e.rooms = 'Each category needs at least 1 room'
         else if (d.rooms.some(r => !(people(r) >= 1 && people(r) <= 50))) e.rooms = 'Enter the number of people (1 to 50) for every category'
       } else {
         if (!Number(d.price) || Number(d.price) < 100) e.price = 'Enter the starting price per night (₹100 or more)'
         if (Number(d.price) > 10000000) e.price = 'Price looks too high'
+        if (amountProblem(d.price)) e.price = amountProblem(d.price)
       }
       const b = Number(d.bedrooms), ba = Number(d.bathrooms)
       if (!Number.isInteger(b) || b < 0 || b > 50) e.bedrooms = '0–50'
       if (!Number.isInteger(ba) || ba < 0 || ba > 50) e.bathrooms = '0–50'
-      if (!isHotel && d.beds && (!Number.isInteger(Number(d.beds)) || Number(d.beds) > 200)) e.beds = '0–200'
+      if (!isHotel && d.beds && (!Number.isInteger(Number(d.beds)) || Number(d.beds) < 0 || Number(d.beds) > 200)) e.beds = '0–200'
       const gMin = Number(d.guestsMin), gMax = Number(d.guestsMax)
       if (!d.guestsMax || !Number.isInteger(gMax) || gMax < 1) e.guests = 'Enter the maximum number of guests'
       else if (d.guestsMin && (!Number.isInteger(gMin) || gMin < 1 || gMin > gMax)) e.guests = 'Minimum must be between 1 and the maximum'
@@ -296,6 +284,7 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
       if (isHotel) { const miss = d.rooms.find(r => !r.images.length); if (miss) e.images = `Add at least one photo for “${miss.name.trim() || 'each category'}”` }
       else if (d.images.length === 0) e.images = 'Add at least one photo — the first photo is the cover shown on the website'
     }
+    if (uploading) delete e.images // on their way; Create waits for them
     if (s === 2 && d.description.trim().length < 30) e.description = 'Write a short description (at least 30 characters)'
     return e
   }
@@ -349,9 +338,23 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
     ;[a[i], a[j]] = [a[j], a[i]]; setImgs(a)
   }
   const [drag, setDrag] = useState<number | null>(null)
-  const addFiles = async (files: FileList | null) => { setBusy(true); const u = await upload(files, newId, { name: d.title, code: codeShown }); setBusy(false); if (u.length) { setImgs([...imgs, ...u]); setErrors(e => ({ ...e, images: '' })) } }
+  // photos are uploaded in the background: every step stays usable and more can be added. They go into the form as it is by then.
+  const roomAt = Math.min(catIdx, d.rooms.length - 1)
+  const plus = (a: string[], u: string[]) => uniq([...a, ...u])
+  const list: PhotoList = {
+    id: `new${newId}:${isHotel ? roomAt : 'all'}`, title: d.title || 'New property', property: newId, meta: { name: d.title, code: codeShown }, have: imgs,
+    add: u => {
+      setD(x => (isHotelType(x.propertyType) ? { ...x, rooms: x.rooms.map((r, k) => (k === Math.min(roomAt, x.rooms.length - 1) ? { ...r, images: plus(r.images, u) } : r)) } : { ...x, images: plus(x.images, u) }))
+      setErrors(e => ({ ...e, images: '' }))
+    },
+  }
+  useUploadList(list)
+  const addFiles = (files: FileList | null) => uploadInBackground(files, list)
 
-  const Err = ({ k }: { k: string }) => errors[k] ? <div className="wz-err">{errors[k]}</div> : null
+  // a wrong number is told while it is typed, everything else on Next
+  const wrong: Record<string, string> = { price: amountProblem(d.price), bedrooms: countProblem(d.bedrooms), bathrooms: countProblem(d.bathrooms), beds: countProblem(d.beds), guests: countProblem(d.guestsMin) || countProblem(d.guestsMax),
+    rooms: isHotel ? d.rooms.map(r => amountProblem(r.price) || countProblem(r.count) || countProblem(r.guests)).find(Boolean) ?? '' : '' }
+  const Err = ({ k }: { k: string }) => { const m = errors[k] || wrong[k]; return m ? <div className="wz-err" role="alert">{m}</div> : null }
 
   return (
     <div className="wz-overlay" onMouseDown={e => { if (e.target === e.currentTarget) close() }}>
@@ -418,8 +421,8 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
               <div className="wz-box wz-grid">
               {!isHotel && <div className="wz-sec">Price &amp; size</div>}
               {!isHotel && <label>Starting price per night (₹) *
-                <div className="wz-prefix"><span>₹</span><input inputMode="numeric" value={d.price} placeholder={isAirbnb ? '3500' : '10000'} onChange={e => set({ price: e.target.value.replace(/\D/g, '').slice(0, 8) })} className={errors.price ? 'bad' : ''} /></div>
-                {d.price && !errors.price && <small>Shown as “{priceText}/night”</small>}
+                <div className="wz-prefix"><span>₹</span><input inputMode="numeric" value={d.price} placeholder={isAirbnb ? '3500' : '10000'} onChange={e => set({ price: typedNumber(e.target.value, 8) })} className={errors.price ? 'bad' : ''} /></div>
+                {d.price && !errors.price && !wrong.price && <small>Shown as “{priceText}/night”</small>}
                 <Err k="price" />
               </label>}
               {isHotel ? (
@@ -433,11 +436,11 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
                           <div><span className="wz-mini">Category name</span>
                             <input value={r.name} placeholder="e.g. Deluxe" maxLength={60} aria-label={`Room category ${i + 1} name`} onChange={e => setRoom(i, { name: e.target.value })} /></div>
                           <div><span className="wz-mini">Price / night</span>
-                            <div className="wz-prefix"><span>₹</span><input inputMode="numeric" placeholder="2500" value={r.price} aria-label={`${r.name || 'Category'} price per night`} onChange={e => setRoom(i, { price: e.target.value.replace(/\D/g, '').slice(0, 8) })} /></div></div>
+                            <div className="wz-prefix"><span>₹</span><input inputMode="numeric" placeholder="2500" value={r.price} aria-label={`${r.name || 'Category'} price per night`} onChange={e => setRoom(i, { price: typedNumber(e.target.value, 8) })} /></div></div>
                           <div><span className="wz-mini">Rooms</span>
-                            <div className="wz-step"><button type="button" aria-label="One room less" onClick={() => setRoom(i, { count: String(Math.max(1, Number(r.count) - 1)) })}>−</button><input inputMode="numeric" aria-label={`${r.name || 'Category'} number of rooms`} value={r.count} onChange={e => setRoom(i, { count: e.target.value.replace(/\D/g, '').slice(0, 3) })} /><button type="button" aria-label="One room more" onClick={() => setRoom(i, { count: String(Math.min(999, Number(r.count) + 1)) })}>+</button></div></div>
+                            <div className="wz-step"><button type="button" aria-label="One room less" onClick={() => setRoom(i, { count: String(Math.max(1, numberOf(r.count) - 1)) })}>−</button><input inputMode="numeric" aria-label={`${r.name || 'Category'} number of rooms`} value={r.count} onChange={e => setRoom(i, { count: typedNumber(e.target.value, 3) })} /><button type="button" aria-label="One room more" onClick={() => setRoom(i, { count: String(Math.min(999, numberOf(r.count) + 1)) })}>+</button></div></div>
                           <div><span className="wz-mini">Number of people</span>
-                            <div className="wz-step"><button type="button" aria-label="One person less" onClick={() => setRoom(i, { guests: String(Math.max(1, people(r) - 1)) })}>−</button><input inputMode="numeric" aria-label={`${r.name || 'Category'} number of people`} value={r.guests} onChange={e => setRoom(i, { guests: e.target.value.replace(/\D/g, '').slice(0, 2) })} /><button type="button" aria-label="One person more" onClick={() => setRoom(i, { guests: String(Math.min(50, people(r) + 1)) })}>+</button></div></div>
+                            <div className="wz-step"><button type="button" aria-label="One person less" onClick={() => setRoom(i, { guests: String(Math.max(1, people(r) - 1)) })}>−</button><input inputMode="numeric" aria-label={`${r.name || 'Category'} number of people`} value={r.guests} onChange={e => setRoom(i, { guests: typedNumber(e.target.value, 2) })} /><button type="button" aria-label="One person more" onClick={() => setRoom(i, { guests: String(Math.min(50, people(r) + 1)) })}>+</button></div></div>
                           <button type="button" className="wz-btn del wz-room-x" aria-label={`Remove ${r.name || 'category'}`} title="Remove this category" onClick={() => setRooms(d.rooms.filter((_, k) => k !== i))}>✕</button>
                         </div>
                         <input className="wz-room-feat" value={r.features} placeholder="Features (optional): King bed · City view · Bathtub" maxLength={300} aria-label={`${r.name || 'Category'} features`} onChange={e => setRoom(i, { features: e.target.value })} />
@@ -450,24 +453,24 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
                 </div>
               ) : <>
               <div className="wz-row">
-                <label>{isAirbnb ? 'Bedrooms (BHK)' : 'Bedrooms'}
-                  <div className="wz-step"><button type="button" onClick={() => set({ bedrooms: String(Math.max(0, Number(d.bedrooms) - 1)) })}>−</button><input inputMode="numeric" value={d.bedrooms} onChange={e => set({ bedrooms: e.target.value.replace(/\D/g, '').slice(0, 2) })} /><button type="button" onClick={() => set({ bedrooms: String(Math.min(50, Number(d.bedrooms) + 1)) })}>+</button></div>
+                <label htmlFor="wz-bedrooms">{isAirbnb ? 'Bedrooms (BHK)' : 'Bedrooms'}
+                  <div className="wz-step"><button type="button" aria-label="One bedroom less" onClick={() => set({ bedrooms: String(Math.max(0, numberOf(d.bedrooms) - 1)) })}>−</button><input id="wz-bedrooms" inputMode="numeric" value={d.bedrooms} onChange={e => set({ bedrooms: typedNumber(e.target.value, 2) })} /><button type="button" aria-label="One bedroom more" onClick={() => set({ bedrooms: String(Math.min(50, numberOf(d.bedrooms) + 1)) })}>+</button></div>
                   <Err k="bedrooms" />
                 </label>
-                <label>Bathrooms
-                  <div className="wz-step"><button type="button" onClick={() => set({ bathrooms: String(Math.max(0, Number(d.bathrooms) - 1)) })}>−</button><input inputMode="numeric" value={d.bathrooms} onChange={e => set({ bathrooms: e.target.value.replace(/\D/g, '').slice(0, 2) })} /><button type="button" onClick={() => set({ bathrooms: String(Math.min(50, Number(d.bathrooms) + 1)) })}>+</button></div>
+                <label htmlFor="wz-bathrooms">Bathrooms
+                  <div className="wz-step"><button type="button" aria-label="One bathroom less" onClick={() => set({ bathrooms: String(Math.max(0, numberOf(d.bathrooms) - 1)) })}>−</button><input id="wz-bathrooms" inputMode="numeric" value={d.bathrooms} onChange={e => set({ bathrooms: typedNumber(e.target.value, 2) })} /><button type="button" aria-label="One bathroom more" onClick={() => set({ bathrooms: String(Math.min(50, numberOf(d.bathrooms) + 1)) })}>+</button></div>
                   <Err k="bathrooms" />
                 </label>
               </div>
-              <label>Beds <span className="wz-opt">optional</span>
-                <div className="wz-step" style={{ maxWidth: 220 }}><button type="button" onClick={() => set({ beds: String(Math.max(0, Number(d.beds) - 1)) })}>−</button><input inputMode="numeric" value={d.beds} placeholder="0" onChange={e => set({ beds: e.target.value.replace(/\D/g, '').slice(0, 3) })} /><button type="button" onClick={() => set({ beds: String(Math.min(200, Number(d.beds) + 1)) })}>+</button></div>
+              <label htmlFor="wz-beds">Beds <span className="wz-opt">optional</span>
+                <div className="wz-step" style={{ maxWidth: 220 }}><button type="button" aria-label="One bed less" onClick={() => set({ beds: String(Math.max(0, numberOf(d.beds) - 1)) })}>−</button><input id="wz-beds" inputMode="numeric" value={d.beds} placeholder="0" onChange={e => set({ beds: typedNumber(e.target.value, 3) })} /><button type="button" aria-label="One bed more" onClick={() => set({ beds: String(Math.min(200, numberOf(d.beds) + 1)) })}>+</button></div>
                 <small>{Number(d.beds) > 0 ? `Shown as “${d.beds} ${d.beds === '1' ? 'Bed' : 'Beds'}” on the card and property page` : 'Total beds (double + single). Leave 0 to hide it.'}</small>
                 <Err k="beds" />
               </label>
               <label>Guests (min – max) *
                 <div className="wz-row tight">
-                  <input inputMode="numeric" placeholder="Min" value={d.guestsMin} onChange={e => set({ guestsMin: e.target.value.replace(/\D/g, '').slice(0, 4) })} />
-                  <input inputMode="numeric" placeholder="Max" value={d.guestsMax} onChange={e => set({ guestsMax: e.target.value.replace(/\D/g, '').slice(0, 4) })} className={errors.guests ? 'bad' : ''} />
+                  <input inputMode="numeric" aria-label="Minimum guests" placeholder="Min" value={d.guestsMin} onChange={e => set({ guestsMin: typedNumber(e.target.value, 4) })} />
+                  <input inputMode="numeric" aria-label="Maximum guests" placeholder="Max" value={d.guestsMax} onChange={e => set({ guestsMax: typedNumber(e.target.value, 4) })} className={errors.guests ? 'bad' : ''} />
                 </div>
                 {guestsText && !errors.guests && <small>Shown as “{guestsText}” · used by the website search</small>}
                 <Err k="guests" />
@@ -508,9 +511,11 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
                 onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}
                 onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files) } }}>
                 <input type="file" accept="image/*" multiple hidden onChange={e => { addFiles(e.target.files); e.target.value = '' }} />
-                <b>{busy ? 'Uploading…' : 'Click to upload photos'}</b>
+                <b>{uploading ? 'Click to add more photos' : 'Click to upload photos'}</b>
                 <span>or drag & drop images here · JPG, PNG, WebP</span>
               </label>
+              <button type="button" className="wz-btn" style={{ marginTop: 10 }} disabled={busy} onClick={async () => { const u = await pickFromS3({ ...list, multiple: true }); if (u.length) list.add(u) }}>Choose photos already in S3</button>
+              <UploadNotes list={list.id} />
               <Err k="images" />
               {imgs.length > 0 && <p className="wz-hint">Drag to reorder. The <b>first photo is the cover</b> on the website. Under each photo, write what it shows (helps you appear in Google search). You can also add or change these later.</p>}
               <div className="wz-photos">
@@ -533,6 +538,7 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
                     onChange={e => set({ imageAlts: { ...d.imageAlts, [src]: e.target.value.replace(/\s*\n\s*/g, ' ').trimStart() } })} />
                   </div>
                 ))}
+                <UploadTiles list={list.id} />
               </div>
             </div>
           )}
@@ -654,7 +660,7 @@ export default function AddPropertyWizard({ newId, onCancel, onCreate, stayTypes
           <div style={{ flex: 1 }} />
           {step < STEPS.length - 1
             ? <button type="button" className="wz-btn primary" onClick={next} disabled={busy}>Next →</button>
-            : <button type="button" className="wz-btn primary" onClick={create} disabled={busy}>{d.publish ? 'Create & publish' : 'Create (hidden)'}</button>}
+            : <button type="button" className="wz-btn primary" onClick={create} disabled={busy || uploading}>{uploading ? 'Uploading photos…' : d.publish ? 'Create & publish' : 'Create (hidden)'}</button>}
         </div>
       </div>
     </div>

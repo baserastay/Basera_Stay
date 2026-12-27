@@ -18,7 +18,7 @@ test('own popups instead of browser ones: log out with unsaved edits, new passwo
   await page.getByRole('button', { name: /log out/i }).first().click()
   assert.match(await pop.innerText(), /Log out without saving/); await pop.getByRole('button', { name: 'Stay' }).click(); await pop.waitFor({ state: 'detached' })
   assert.equal(await page.getByLabel('Hero title').inputValue(), 'Not saved')
-  await tab(page, 'Admin team').click()
+  await tab(page, 'Admin team').click(); await pop.getByRole('button', { name: 'Continue without saving' }).click(); await pop.waitFor({ state: 'detached' })
   await page.getByRole('button', { name: 'Reset password' }).first().click()
   const field = pop.getByLabel('New password'); assert.ok((await field.inputValue()).length >= 8)
   await field.fill('short'); await field.press('Enter'); await pop.getByRole('alert').waitFor(); assert.ok(await pop.isVisible())

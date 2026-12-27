@@ -31,6 +31,9 @@ z.config({
 /** z.string({ error: says('Enter the name') }): one text for a missing value, another one (or the same) for a wrong type */
 export const says = (missing, wrong = missing) => i => (i.code !== 'invalid_type' ? undefined : i.input === undefined ? missing : wrong)
 
+/** What was typed into a number box: '' and null = empty (never 0), true / [] / {} = not a number */
+export const typedNumber = (v, empty) => (v === null || v === undefined || (typeof v === 'string' && !v.trim()) ? empty : typeof v === 'string' || typeof v === 'number' ? Number(v) : NaN)
+
 const ifSent = field => z.any().transform((v, ctx) => {
   if (v === undefined) return undefined
   const r = field.safeParse(v)

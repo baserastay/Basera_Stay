@@ -357,9 +357,13 @@ CREATE TABLE IF NOT EXISTS channel_links (
   "readError" text NOT NULL DEFAULT '',
   "alertedAt" timestamptz,
   "createdBy" text NOT NULL DEFAULT '',
-  "createdAt" timestamptz NOT NULL DEFAULT now(),
-  UNIQUE ("propertyId", room, channel)
+  "createdAt" timestamptz NOT NULL DEFAULT now()
 );
+-- One property can have several accounts at the same site (e.g. two MakeMyTrip logins). account: '' = the first one, else a random name of its own
+ALTER TABLE channel_links ADD COLUMN IF NOT EXISTS account text NOT NULL DEFAULT '';
+ALTER TABLE channel_links ADD COLUMN IF NOT EXISTS "accountName" text NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX IF NOT EXISTS channel_links_account_idx ON channel_links ("propertyId", room, channel, account);
+ALTER TABLE channel_links DROP CONSTRAINT IF EXISTS "channel_links_propertyId_room_channel_key"; -- was: one account per site
 -- nights closed at the site that are no bookings: its calendar is not open that far, or they were taken here already when it was connected
 -- last try to reach the site, whether it worked or not
 ALTER TABLE channel_links ADD COLUMN IF NOT EXISTS "triedAt" timestamptz;
@@ -490,6 +494,28 @@ CREATE TABLE IF NOT EXISTS property_photos (
   url text NOT NULL,
   "uploadedAt" timestamptz NOT NULL DEFAULT now(),
   UNIQUE ("propertyId", file)
+);
+-- Fingerprints of the website's photos in S3, as chosen by the admin and as stored: the same photo is recognised later
+CREATE TABLE IF NOT EXISTS photo_hashes (
+  sha256 text NOT NULL,
+  "propertyId" text NOT NULL,
+  file text NOT NULL,
+  PRIMARY KEY (sha256, "propertyId", file)
+);
+CREATE INDEX IF NOT EXISTS photo_hashes_file_idx ON photo_hashes ("propertyId", file);
+-- What every photo in S3 looks like (16×16 colours), by its content: finds the same photo in another size, type or quality.
+-- look NULL = cannot be read (broken file): not tried again
+CREATE TABLE IF NOT EXISTS photo_looks (
+  etag text NOT NULL,
+  size bigint NOT NULL,
+  ratio real,
+  look bytea,
+  PRIMARY KEY (etag, size)
+);
+-- Photos taken from S3 again but perhaps not saved yet: the cleanup leaves them alone until then
+CREATE TABLE IF NOT EXISTS media_holds (
+  url text PRIMARY KEY,
+  until timestamptz NOT NULL
 );
 `
 

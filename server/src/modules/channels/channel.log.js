@@ -2,7 +2,7 @@
 // The rows are written in the same transaction as the booking, so a change can never be saved without its update waiting to be sent.
 import { newId, query } from '../../config/db.js'
 import { enqueue, queueOn } from '../../utils/jobs.js'
-import { channelOf } from './channel.catalog.js'
+import { cameFrom, siteLabel } from './channel.catalog.js'
 
 /** A connection problem to show as it is. final: trying again cannot help · waitMs: not before */
 export class ChannelError extends Error { constructor(message, { final = false, waitMs = 0 } = {}) { super(message); Object.assign(this, { final, waitMs }) } }
@@ -17,7 +17,7 @@ export function tellSites(x) {
 const accountsNow = async () => Object.fromEntries((await query('SELECT provider, state FROM channel_accounts')).rows.map(a => [a.provider, a]))
 /** The sites one connection reaches */
 export function targetOf(link, accounts) {
-  if (link.provider !== 'channex') return channelOf(link.channel)?.name ?? link.channel
+  if (link.provider !== 'channex') return siteLabel(link)
   const on = (accounts.channex?.state.channels ?? []).filter(c => c.active && c.properties.includes(link.remoteProperty)).map(c => c.name)
   return on.length ? [...new Set(on)].join(', ') : 'Channex (no booking site is active there)'
 }
@@ -26,7 +26,7 @@ export function targetOf(link, accounts) {
 async function noteFor(entries) {
   const ids = [...new Set(entries.map(e => e.propertyId))]
   if (!ids.length) return
-  const links = (await query(`SELECT l.id, l.provider, l.channel, l."propertyId", l.room, l."remoteProperty", p.code, p.title FROM channel_links l LEFT JOIN properties p ON p."publicId" = l."propertyId" WHERE l."propertyId" = ANY($1)`, [ids])).rows
+  const links = (await query(`SELECT l.id, l.provider, l.channel, l.account, l."accountName", l."propertyId", l.room, l."remoteProperty", p.code, p.title FROM channel_links l LEFT JOIN properties p ON p."publicId" = l."propertyId" WHERE l."propertyId" = ANY($1)`, [ids])).rows
   if (!links.length) return
   const accounts = await accountsNow()
   for (const e of entries) for (const l of links) {
@@ -48,7 +48,7 @@ export async function noteBooking(what, before, after) {
   const b = after ?? before, source = b.source ?? b.platform?.platform ?? 'Offline', ref = (b.kind === 'platform' ? b.platform?.reference : b.ref) || ''
   const stay = x => `${day(x.checkIn)} to ${day(x.checkOut)}`, moved = before && after && nights(before) && nights(after) && stay(before) !== stay(after)
   const action = `${what}, ${moved ? `${stay(before)} → ${stay(after)}` : stay(b)}`
-  const ours = l => l.provider === 'ical' && b.extProvider === 'ical' && channelOf(l.channel)?.name === source // the site it came from
+  const ours = l => l.provider === 'ical' && cameFrom(l, b) // the account it came from
   const at = [...new Set([before, after].filter(Boolean).map(x => `${x.propertyId}\n${x.room || ''}`))].map(k => k.split('\n'))
   await noteFor(at.map(([propertyId, room]) => ({ propertyId, room, action, bookingId: b.id, ref, source, skip: ours })))
 }

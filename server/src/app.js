@@ -18,6 +18,7 @@ import { publicEnquiryRouter } from './modules/enquiries/enquiry.routes.js'
 import { publicBookingRouter } from './modules/bookings/booking.routes.js'
 import { publicChannelRouter } from './modules/channels/channel.routes.js'
 import { adminRouter } from './modules/admin/admin.routes.js'
+import { mediaRouter } from './modules/media/media.routes.js'
 import { uploadRouter } from './modules/uploads/upload.routes.js'
 import { legacyRouter } from './modules/legacy/legacy.routes.js'
 import { sendPropertyFile } from './utils/propertyStorage.js'
@@ -101,6 +102,7 @@ export function createApp() {
   app.use('/api/v1', apiLimiter, v1)
 
   // Endpoints the existing frontend already calls
+  app.use('/api/media', apiLimiter, mediaRouter)
   app.use('/api', apiLimiter, legacyRouter)
 
   app.use(notFound)

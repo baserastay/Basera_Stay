@@ -29,7 +29,7 @@ const PAGES: Record<string, Page> = {
   gallery: { icon: '🏡', title: 'Property lists & cards', where: 'On the Farmhouses, Hotels and Airbnb pages. The cards are on the home page too.', url: '/farmhouses-in-gurgaon', places: [
     { title: 'Line under the big title', help: 'At the top of the list page.', frame: 'banner', find: true, keys: 'h1Sub' },
     { title: 'Search bar', help: 'Where guests choose dates and number of people.', frame: 'form', find: true, keys: 'checkInLabel datePlaceholder checkOutLabel guestsLabel guestsPlaceholder typeLabel typeAll searchButton' },
-    { title: 'Property card', help: 'One box per property, with photo, price and button.', frame: 'card', keys: 'badgeAvailable badgeUnavailable badgeTooSmall wordBedrooms wordBathrooms wordBeds wordGuest wordGuests bookedPrefix bookedMore tooSmallNote ctaCheck ctaUnavailable ctaTooSmall callUs' },
+    { title: 'Property card', help: 'One box per property, with photo, price and button.', frame: 'card', keys: 'badgeAvailable badgeUnavailable badgeTooSmall wordBedroom wordBedrooms wordBathroom wordBathrooms wordBed wordBeds wordGuest wordGuests bookedPrefix bookedMore tooSmallNote ctaCheck ctaUnavailable ctaTooSmall callUs' },
     { title: 'Headings and tabs above the cards', help: 'The tabs show when you have more than one kind of property.', frame: 'section', keys: 'listTitle tabAll tabAllSuffix sectionCount sectionNoneFit' },
     { title: 'Result after a search', help: 'The line guests see after they press Search.', frame: 'section', keys: 'countAvailable countFit countForGroup noneFit noneAvailable noneAvailableGroup clearSearch wordNight wordNights wordProperty wordProperties' },
     { title: 'Mistakes in the search bar', help: 'Shown in red when a date or number is missing or wrong.', frame: 'errors', keys: 'errNothingChosen errNoCheckIn errNoCheckOut errInvalidDates errPastCheckIn errCheckOutOrder errTooFarAhead errTooLong' },
@@ -37,7 +37,7 @@ const PAGES: Record<string, Page> = {
     { title: 'Full-screen photos', help: 'Under a photo that is opened large.', frame: 'section', keys: 'viewerLoading viewerHint' },
   ] },
   property: { icon: '🛏️', title: 'Property page', where: 'On the page of every farmhouse, Airbnb and hotel.', url: 'PROPERTY', places: [
-    { title: 'Photos and small tags', help: 'At the top of the page, under the photos.', frame: 'card', keys: 'back viewPhotos morePhotos bedrooms bedroomOne bathrooms washroomOne beds bedOne poolTag guestsTag perNight' },
+    { title: 'Photos and small tags', help: 'At the top of the page, under the photos.', frame: 'card', keys: 'back viewPhotos morePhotos bedrooms bedroomOne bathrooms bathroomOne washroomOne beds bedOne poolTag guestsTag perNight' },
     { title: 'Headings on the page', help: 'The title above each part.', frame: 'section', find: true, keys: 'aboutTitle amenitiesTitle houseRulesTitle locationTitle faqTitle' },
     { title: 'Hotel rooms', help: 'Only on hotel pages: the room categories.', frame: 'section', keys: 'roomsTitle roomsNote roomsLeft roomsLeftOne roomPerNight roomSelected roomEnquire roomCalendarFor labelRoom roomPickHint' },
     { title: 'Calendar', help: 'Shows which dates are open and which are booked.', frame: 'calendar', keys: 'calTitle calMonths calWeekdays calAvailable calBooked calPast' },

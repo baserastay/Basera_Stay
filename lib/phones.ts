@@ -1,0 +1,11 @@
+// Phone boxes of the admin panel. Same rules as server/src/utils/people.js.
+/** Only what a phone number can hold; several numbers may be written with "/" or "," between them */
+export const phoneChars = (v: string) => v.replace(/[^\d\s+(),./-]/g, '')
+export const isPhoneText = (v: string) => /^[\d\s+(),./-]*$/.test(v) && v.replace(/\D/g, '').length >= 10
+export const CARETAKER_WRONG = 'Enter a number with at least 10 digits'
+/** One mobile number: 10 to 15 digits, not one digit repeated */
+export const isMobile = (v: string) => { const d = v.replace(/\D/g, ''); return /^\+?[0-9\s-]{10,20}$/.test(v.trim()) && d.length >= 10 && d.length <= 15 && !/^(\d)\1+$/.test(d) }
+export const MOBILE_WRONG = 'Enter a valid mobile number with at least 10 digits'
+/** A name has at least one letter: not only spaces, numbers or signs */
+export const isName = (v: string) => v.trim().length >= 2 && new RegExp('\\p{L}', 'u').test(v)
+export const NAME_WRONG = 'Enter the guest name in letters'

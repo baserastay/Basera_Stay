@@ -154,7 +154,7 @@ export default function EnquiriesPanel({ properties }: { properties: PropertyIte
         : (
           <div style={{ display: 'grid', gap: 12 }}>
             {res.data.map(e => (
-              <div key={e.id} role="article" aria-label={`${e.readAt ? 'Read' : 'Unread'} enquiry from ${e.name}`} style={{ ...card, ...(!e.readAt && { borderLeft: '5px solid #1e4e8c' }), opacity: busy === e.id ? 0.6 : 1 }}>
+              <div key={e.id} role="article" aria-label={`${e.readAt ? 'Read' : 'Unread'} enquiry from ${e.name}`} style={{ ...card, borderLeft: e.readAt ? card.border : '5px solid #1e4e8c', opacity: busy === e.id ? 0.6 : 1 }}>
                 <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                   <b style={{ fontSize: 16, minWidth: 0, overflowWrap: 'anywhere' }}>{e.name}</b>
                   <Badge text={e.readAt ? 'Read' : 'Unread'} tone={e.readAt ? 'green' : 'blue'} />

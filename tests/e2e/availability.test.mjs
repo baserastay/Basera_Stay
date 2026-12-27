@@ -89,12 +89,12 @@ test('hotel: a room category keeps its own blocked dates with the name; a platfo
   // a hotel booking asks for one number of people; a farmhouse for people coming and staying
   await page.getByRole('button', { name: 'All properties' }).first().click(); await tab(page, 'Bookings').click(); await page.getByRole('button', { name: '+ New booking' }).click(); const f = l => page.getByLabel(l, { exact: true }), farm = (await api.content()).properties.find(p => p.id !== id && p.code.startsWith('FM'))
   await f('Property name and code *').selectOption(farm.id); await f('People staying *').fill('9'); await f('People coming *').fill('1'); await f('Property name and code *').selectOption(id)
-  assert.equal(await page.getByText(/People (coming|staying)/).count(), 0); await f('Number of people *').fill('3')
+  assert.equal(await page.getByText(/People (coming|staying)/).count(), 0); await f('Number of people *').fill('3'); await page.getByText(/at most 2 guests/).first().waitFor(); await f('Number of people *').fill('2')
   for (const [l, v] of [['Guest name *', 'Hotel Guest'], ['Mobile number (WhatsApp) *', '9876543210'], ['Email *', 'h@example.test'], ['Aadhaar number *', '123456789012'], ['Check-in date *', iso(8)], ['Check-out date *', iso(9)], ['Final amount (₹) *', '3000'], ['Token amount received (₹) *', '1000'], ['Wi-Fi name *', 'N'], ['Wi-Fi password *', 'P'], ['Caretaker name *', 'C'], ['Caretaker number *', '9000000009']]) await f(l).fill(v)
   if (!(await page.getByLabel(/^(Fixed|Property) rule 1$/).count())) { await page.getByRole('button', { name: '+ Add fixed rule' }).click(); await f('Fixed rule 1').fill('ID needed') }
   await shot(page, 'b-hotel.png'); await page.getByRole('button', { name: 'Create booking and PDF' }).click(); await page.getByRole('heading', { name: /Hotel Guest/ }).waitFor()
-  assert.match(await page.locator('dl').innerText(), /Number of people\s*3/); assert.equal(await page.getByText('People coming / staying').count(), 0); await page.getByText('Guest IDs (0 of 3)').waitFor()
-  await page.getByRole('button', { name: 'Edit', exact: true }).click(); assert.equal(await f('Number of people *').inputValue(), '3'); await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  assert.match(await page.locator('dl').innerText(), /Number of people\s*2/); assert.equal(await page.getByText('People coming / staying').count(), 0); await page.getByText('Guest IDs (0 of 2)').waitFor()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click(); assert.equal(await f('Number of people *').inputValue(), '2'); await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await page.getByRole('button', { name: 'Delete', exact: true }).click(); await page.getByRole('button', { name: 'Delete booking' }).click(); await page.getByRole('heading', { name: 'Bookings', exact: true }).waitFor()
   assert.deepEqual(page.errors, []); await page.context().close()
 })

@@ -7,7 +7,8 @@ import { propertyRepository } from '../properties/property.repository.js'
 import { settingsRepository } from '../settings/settings.repository.js'
 import { ApiError } from '../../utils/ApiError.js'
 import { env } from '../../config/env.js'
-import { activeBookings, nightsOf, setNoShow, takenMessage } from './booking.dates.js'
+import { indiaToday } from '../../utils/dates.js'
+import { activeBookings, bookable, nightsOf, setNoShow, takenMessage } from './booking.dates.js'
 import { commonStrictRules, mergeRules } from '../../utils/strictRules.js'
 import { directionsTo, learnPlaces } from '../../utils/directions.js'
 import { cleanPeople } from '../../utils/people.js'
@@ -54,6 +55,7 @@ async function pdfOf(b) {
 // property name + code are copied into the booking, so an old booking never changes when the property does
 async function withProperty(data, old) {
   const p = await propertyRepository.findByPublicId(data.propertyId)
+  bookable(p, data, old)
   if (p) return { ...data, propertyCode: p.code, propertyTitle: p.title }
   if (old && old.propertyId === data.propertyId) return { ...data, propertyCode: old.propertyCode, propertyTitle: old.propertyTitle } // property deleted since
   throw ApiError.badRequest('This property does not exist any more. Reload the page and choose again.')
@@ -69,8 +71,10 @@ async function checkFree(b, ownId, allowOverlap) {
 
 // Later payments: a new one gets the name of the admin; together with the token never more than the final amount + the extra amenities taken
 const more = left => ApiError.badRequest(left > 0 ? `Only ${rupees(left)} is left to pay` : 'This booking is already paid in full')
+const notYet = d => { if (d > indiaToday()) throw ApiError.badRequest('The payment date is in the future. Enter the day the money was received.') }
 function withPayments(data, old, by) {
   const had = old?.payments ?? []
+  for (const p of data.payments ?? []) if (had.find(x => x.id === p.id)?.date !== p.date) notYet(p.date)
   const payments = data.payments ? data.payments.map(({ id, amount, date, mode }) => { const o = had.find(x => x.id === id); return { id: o?.id ?? newId(), amount, date, mode, by: o ? o.by : by } }) : had
   if (payments.reduce((n, p) => n + p.amount, data.tokenAmount) > data.finalAmount + extrasTotal(data.extras)) throw ApiError.badRequest('The money received cannot be more than the total to pay (final amount + extra amenities)')
   return { ...data, payments }
@@ -119,7 +123,7 @@ export const bookingService = {
     return { items: items.map(({ aadhaar: _private, ...b }) => forAdmin(b)), meta: { page: f.page, limit: f.limit, total, pages: Math.ceil(total / f.limit) } }
   },
   async detail(id) { const b = await get(id); const m = await messagesOf(b); return { ...forAdmin(b), map: m.map, payTo: m.payTo, messages: { whatsapp: m.whatsapp, subject: m.email.subject, emailText: m.email.text, emailHtml: m.email.body }, photosDeleteOn: photosDeleteOn(b), ...(await idsOf(b)) } },
-  async create({ allowOverlap, keepRules, keepUpi, ...data }, by) {
+  async create({ allowOverlap, keepRules, keepUpi, seenAt: _new, ...data }, by) {
     const full = cleanPeople(withPayments(await withProperty(data), null, by))
     // one after the other for the same property: two people saving at the same moment cannot take the same night
     const b = await tx(async () => { await lockDates(full.propertyId); await checkFree(full, null, allowOverlap); const x = await repo.create(full, by); await noteBooking('New booking', null, x); return x })
@@ -129,14 +133,18 @@ export const bookingService = {
     // nothing goes to the guest by itself: the admin sends the email and WhatsApp message with the buttons
     return { booking: await this.detail(b.id), propertyUpdate }
   },
-  async update(id, { allowOverlap, keepRules, keepUpi, ...data }, by) {
+  async update(id, { allowOverlap, keepRules, keepUpi, seenAt, ...data }, by) {
     const old = await get(id)
+    // the form holds the whole booking: saving an old copy would e.g. remove a payment somebody else has added since
+    const sameAsSeen = at => { if (seenAt && (!at || seenAt !== new Date(at).toISOString())) throw ApiError.badRequest('This booking was changed by someone else after you opened it. Nothing was saved. Go back, open it again and repeat your change.') }
+    sameAsSeen(old.updatedAt)
     if (data.upiId === undefined) Object.assign(data, { upiId: old.upiId, upiName: old.upiName }) // left out = not changed
     for (const k of ['moreEmails', 'morePhones', 'room', 'rooms']) data[k] ??= old[k]
     const full = cleanPeople(withPayments(await withProperty(data, old), old, by))
     // correcting a phone number must not ask about dates again
     await tx(async () => {
       if (['propertyId', 'checkIn', 'checkOut', 'status', 'room', 'rooms'].some(k => old[k] !== full[k])) { await lockDates(full.propertyId); await checkFree(full, id, allowOverlap) }
+      sameAsSeen(await repo.lock(id)) // once more, now that nobody else can write: a payment added in this very moment is not lost
       await noteBooking('Booking changed', old, await repo.update(id, full))
     })
     tellSites()
@@ -151,6 +159,8 @@ export const bookingService = {
   },
   async addPayment(id, p, by) {
     const b = await get(id)
+    if (b.status === 'cancelled' || b.noShowKept != null) throw ApiError.badRequest('This booking is closed (cancelled or no-show), so no payment can be added')
+    notYet(p.date)
     if (!(await repo.addPayment(id, { id: newId(), ...p, by }))) throw more(b.balance)
     queueDrive()
     return this.detail(id)

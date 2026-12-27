@@ -27,15 +27,15 @@ test('revenue: October by type and property, diesel apart, other months', async 
   await total.waitFor(); assert.equal(await month.textContent(), new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }), 'opens on this month')
   for (let i = 0; i < 60 && (await month.textContent()) !== 'October 2025'; i++) await before.click()
   await total.getByText('₹80,500').first().waitFor() // 76,500 + 4,000 after commission
-  const text = await total.innerText(); for (const s of ['8 bookings', '₹8,000', '₹72,500', '₹50,000 received', '₹22,500 pending', '₹9,100']) assert.ok(text.includes(s), `${s} in ${text}`)
+  const text = await total.innerText(); for (const s of ['8 bookings', '₹8,000', '₹22,500', '₹50,000 received after token', '₹9,100']) assert.ok(text.includes(s), `${s} in ${text}`)
   assert.match(await page.getByRole('region', { name: 'By type' }).innerText(), /₹76,500[\s\S]*7\s*bookings[\s\S]*₹4,000[\s\S]*1\s*booking/); await shot(page, 'rv-top.png')
   // one type only
   const tabs = page.getByRole('group', { name: 'Choose property type' }); await tabs.getByRole('button', { name: /Farmhouse/ }).click(); await total.getByText('₹76,500').first().waitFor()
   assert.equal(await page.getByRole('region', { name: 'By type' }).count(), 0); assert.ok(!(await page.getByRole('region', { name: 'By property' }).innerText()).includes(air.code)); await tabs.getByRole('button', { name: 'All properties' }).click(); await total.getByText('₹80,500').first().waitFor()
-  const row = page.locator('button.rv-card', { hasText: farm.code }); assert.match(await row.innerText(), /₹76,500[\s\S]*7\s*bookings[\s\S]*₹68,500\s*remaining balance[\s\S]*₹46,000 received\s*₹22,500 pending/)
+  const row = page.locator('button.rv-card', { hasText: farm.code }); assert.match(await row.innerText(), /₹76,500[\s\S]*7\s*bookings[\s\S]*₹22,500\s*remaining balance[\s\S]*₹46,000 received after token/)
   await row.click(); const stays = page.getByRole('region', { name: `Bookings of ${farm.code}` })
-  await total.getByText('₹76,500').first().waitFor(); assert.match(await total.innerText(), /7 bookings[\s\S]*₹8,000[\s\S]*₹68,500[\s\S]*₹46,000 received\s*₹22,500 pending/, 'the boxes follow the property')
-  assert.match((await stays.innerText()).replace(/\s+/g, ' '), /01 Oct → 02 Oct Guest 1 Token ₹1,000 Remaining balance ₹7,000 ₹7,000 received Diesel ₹1,000 Cash Total ₹8,000[\s\S]*Guest 6 Token ₹2,000 Remaining balance ₹10,000 ₹10,000 pending[\s\S]*All 7 bookings Token ₹8,000 Remaining balance ₹68,500 ₹46,000 received ₹22,500 pending Diesel ₹9,100 Total ₹76,500/); assert.match(await stays.innerText(), /31 Oct → 01 Nov/)
+  await total.getByText('₹76,500').first().waitFor(); assert.match(await total.innerText(), /7 bookings[\s\S]*₹8,000[\s\S]*₹22,500[\s\S]*₹46,000 received after token/, 'the boxes follow the property')
+  assert.match((await stays.innerText()).replace(/\s+/g, ' '), /01 Oct → 02 Oct Guest 1 Token ₹1,000 Remaining balance ₹0 ₹7,000 received after token Diesel ₹1,000 Cash Total ₹8,000[\s\S]*Guest 6 Token ₹2,000 Remaining balance ₹10,000[\s\S]*All 7 bookings Token ₹8,000 Remaining balance ₹22,500 ₹46,000 received after token Diesel ₹9,100 Total ₹76,500/); assert.match(await stays.innerText(), /31 Oct → 01 Nov/)
   // diesel typed here: beside the stay, the revenue stays the same
   const g7 = stays.getByRole('listitem').filter({ hasText: 'Guest 7' }); await g7.getByRole('button', { name: /add$/ }).click(); await shot(page, 'rv-edit.png')
   await g7.getByLabel('Diesel amount (₹)').fill('1500'); await g7.getByLabel('Diesel paid by').selectOption('Online'); await g7.getByLabel('Diesel amount (₹)').press('Enter')

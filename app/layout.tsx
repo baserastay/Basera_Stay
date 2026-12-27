@@ -102,11 +102,11 @@ export default async function RootLayout({
   return (
     <html lang="en">
       <head>
-        {/* Google Tag Manager (GTM-T3MTWHLQ) + Google Analytics (G-1NZK6KW20J), on every page except the admin panel
-            (staff visits are not counted). The queue (dataLayer) starts at once, so the page view and every event are
-            recorded; the two Google scripts (~150 KB) are fetched only after the page has loaded and is idle, or at the
+        {/* Google Tag Manager (GTM-T3MTWHLQ), on every page except the admin panel (staff visits are not counted).
+            It loads Basera's own Google Analytics (G-Q0M3S2BGSY); G-1NZK6KW20J belongs to aravalifarm.com, don't add it here. The queue (dataLayer) starts at once, so the page view and every event are
+            recorded; Google's scripts are fetched only after the page has loaded and is idle, or at the
             first tap/scroll, so they never slow down the first view (better LCP/INP). */}
-        <script dangerouslySetInnerHTML={{ __html: "if(!/^\\/admin(\\/|$)/.test(location.pathname)){window.dataLayer=window.dataLayer||[];dataLayer.push({'gtm.start':new Date().getTime(),event:'gtm.js'});window.gtag=function(){dataLayer.push(arguments)};gtag('js',new Date());gtag('config','G-1NZK6KW20J');var done=0,go=function(){if(done)return;done=1;['https://www.googletagmanager.com/gtm.js?id=GTM-T3MTWHLQ','https://www.googletagmanager.com/gtag/js?id=G-1NZK6KW20J'].forEach(function(u){var s=document.createElement('script');s.async=true;s.src=u;document.head.appendChild(s)})};['pointerdown','keydown','scroll','touchstart'].forEach(function(e){addEventListener(e,go,{once:true,passive:true})});addEventListener('load',function(){(window.requestIdleCallback||setTimeout)(go,{timeout:2500});setTimeout(go,3500)})}" }} />
+        <script dangerouslySetInnerHTML={{ __html: "if(!/^\\/admin(\\/|$)/.test(location.pathname)){window.dataLayer=window.dataLayer||[];dataLayer.push({'gtm.start':new Date().getTime(),event:'gtm.js'});var done=0,go=function(){if(done)return;done=1;var s=document.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtm.js?id=GTM-T3MTWHLQ';document.head.appendChild(s)};['pointerdown','keydown','scroll','touchstart'].forEach(function(e){addEventListener(e,go,{once:true,passive:true})});addEventListener('load',function(){(window.requestIdleCallback||setTimeout)(go,{timeout:2500});setTimeout(go,3500)})}" }} />
         {/* web fonts are self-hosted (app/webfonts.css): no outside font CSS holds up the first paint */}
         {/* Site photos were removed: any picture that no longer exists is hidden instead of showing a broken icon */}
         <style dangerouslySetInnerHTML={{ __html: 'img[src=""],img:not([src]){display:none!important}' }} />

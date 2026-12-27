@@ -127,7 +127,7 @@ test('booking: form → PDF and links → guest uploads ID → admin sees it', a
   await wifi.getByLabel('Wi-Fi name').fill('E2E-NET-2'); await page.locator('button.hb-save').click(); await page.getByText('Saved ✓').first().waitFor()
   assert.deepEqual((await api.content()).properties.slice(0, 1).map(p => [p.wifiName, p.wifiPassword])[0], ['E2E-NET-2', 'CHANGED-IN-BOOKING'])
   if (process.env.STRICT_SHOT) { await wifi.scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(process.env.STRICT_SHOT, 'wifi-care.png') }) }
-  await page.getByRole('button', { name: 'All properties' }).click(); await page.getByText('1 upcoming dates booked').waitFor()
+  await page.getByRole('button', { name: 'All properties' }).click(); await page.getByText('1 upcoming date booked').waitFor()
   await page.locator('nav.adm-tabs button', { hasText: 'Bookings' }).click()
   await page.getByRole('button', { name: '+ New booking' }).click()
   await page.getByLabel('Property name and code *').selectOption(p0.id)
@@ -136,7 +136,7 @@ test('booking: form → PDF and links → guest uploads ID → admin sees it', a
   await f('Check-in date *').fill('2035-01-11'); await f('Check-out date *').fill('2035-01-12')
   assert.equal(await page.getByText(/Already booked/).count(), 0, 'same-day turnover is fine')
   await f('Check-in date *').fill('2035-01-09'); await page.getByText(/Already booked: FM\d+-JAN-001, Asha Verma/).waitFor()
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await page.getByText('Asha Verma').click()
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await page.locator('dialog.ask').getByRole('button', { name: 'Leave' }).click(); await page.getByText('Asha Verma').click()
 
   const guest = await newPage(MOBILE)
   await guest.goto(idLink)

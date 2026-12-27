@@ -1,7 +1,7 @@
 // Admin → Notes & Finance: expenses and income typed by hand, and notes with reminders. Only for admins, never on the website.
 // Money of bookings is not copied in here: the admin page reads it from the bookings themselves, so it can never be out of date or counted twice.
 import { Router } from 'express'
-import { z, says } from '../../utils/zod.js'
+import { z, says, typedNumber } from '../../utils/zod.js'
 import { query, newId, isId, q } from '../../config/db.js'
 import { ApiError } from '../../utils/ApiError.js'
 import { asyncHandler as h } from '../../utils/asyncHandler.js'
@@ -15,7 +15,7 @@ import { propertyRepository } from '../properties/property.repository.js'
 const text = (max, label) => z.string().trim().max(max, `The ${label} is too long (at most ${max} characters)`).default('')
 const need = (label, max) => z.string({ error: says(`Enter the ${label}`) }).trim().min(1, `Enter the ${label}`).max(max, `The ${label} is too long (at most ${max} characters)`)
 const property = z.string().trim().max(20).default('') // '' = general, not for one property
-const number = (label, min, max) => z.preprocess(v => (v === null || v === undefined || String(v).trim() === '' ? undefined : Number(v)),
+const number = (label, min, max) => z.preprocess(v => typedNumber(v),
   z.number({ error: says(`Enter the ${label} of every item`, `The ${label} of an item must be a number`) }).min(min, `The ${label} of an item is too small`).max(max, `The ${label} of an item is too large`))
 const item = z.object({ name: need('name of every item', 80), qty: number('quantity', 0.001, 100_000), price: number('price', 0, 10_000_000) }).strict()
 /** Total of an item list in whole rupees, added up in paise (same as itemsTotal in app/admin/FinancePanel.tsx) */
@@ -24,7 +24,7 @@ const entry = z.object({
   kind: z.enum(['expense', 'income'], { error: 'Choose expense or income' }),
   propertyId: property,
   // an empty box must not count as 0
-  amount: z.preprocess(v => (v === null || v === undefined || String(v).trim() === '' ? undefined : Number(v)),
+  amount: z.preprocess(v => typedNumber(v),
     z.number({ error: says('Enter the amount', 'The amount must be a number') }).int('Enter the amount in whole rupees').min(1, 'The amount must be more than 0').max(100_000_000, 'The amount is too large')),
   date: need('date', 40).refine(isStayDate, 'The date is not valid'),
   category: need('category or source', 60),

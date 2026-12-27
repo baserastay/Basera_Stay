@@ -21,7 +21,10 @@ const MIN = 60_000
 // GET /api/content is not counted: the website's own server reads it once per page render, all from ONE address,
 // so normal traffic would use up the shared budget and pages would lose their content.
 const isContentRead = req => req.method === 'GET' && req.originalUrl.split('?')[0].replace(/\/$/, '') === '/api/content'
-export const apiLimiter = limiter('api', { windowMs: 15 * MIN, limit: 600, skip: isContentRead, handler: json('Too many requests. Please slow down.') })
+// The small photos in "Choose from S3" have a limit of their own: scrolling through them must not use up the admin's budget
+const isPreview = req => req.method === 'GET' && req.originalUrl.split('?')[0] === '/api/media/preview'
+export const previewLimiter = limiter('preview', { windowMs: 15 * MIN, limit: 3000, handler: json('Too many previews. Please wait a minute.') })
+export const apiLimiter = limiter('api', { windowMs: 15 * MIN, limit: env.API_LIMIT, skip: req => isContentRead(req) || isPreview(req), handler: json('Too many requests. Please slow down.') })
 
 // Searching reads whole tables: a script must not be able to do it non-stop (typing never gets near this)
 export const searchLimiter = limiter('search', { windowMs: MIN, limit: 60, skip: req => !req.query.search, handler: json('Too many searches. Please wait a minute.') })

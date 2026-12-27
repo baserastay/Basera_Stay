@@ -26,6 +26,12 @@ const nextConfig = {
   // Photos go through /_next/image (lib/img.ts): resized + WebP, cached for 30 days
   images: { formats: ['image/webp'], minimumCacheTTL: 2_592_000 },
   poweredByHeader: false,
+  experimental: {
+    // Uploads pass through this website to the API. Next.js keeps only the first 10 MB of a request unless told otherwise
+    // (the rest is dropped and the upload fails after 30 s). Same limits as nginx: 210 MB, 5 minutes.
+    middlewareClientMaxBodySize: '210mb',
+    proxyTimeout: 300_000,
+  },
   // lets a second dev server run side by side (e.g. for testing) without clashing
   distDir: process.env.NEXT_DIST_DIR || '.next',
   async headers() {

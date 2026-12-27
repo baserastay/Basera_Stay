@@ -45,8 +45,9 @@ test('Channel Manager: says "not connected", connects a calendar, shows what was
   await site('Airbnb').getByRole('button', { name: 'Remove Airbnb' }).click(); await dlg.getByRole('button', { name: 'Remove', exact: true }).click(); await gone(); await node('Airbnb').waitFor({ state: 'detached' }); assert.equal(await page.locator('.hub-node').count(), 4); assert.equal((await api.get(API)).body.data.links.length, 0)
   await page.getByRole('button', { name: '+ Add platform' }).click(); await shot(page, 'site'); await dlg.getByRole('button', { name: '+ Airbnb' }).click(); await gone(); await site('Airbnb').getByRole('button', { name: 'Create our link' }).waitFor()
   // a platform of my own: in every property, with bookings by hand
-  const name = dlg.getByLabel('Name of the platform *'), addIt = dlg.getByRole('button', { name: 'Add platform' })
-  await page.getByRole('button', { name: '+ Add platform' }).click(); await name.fill('airbnb'); await addIt.click(); await dlg.getByText('Airbnb is already in the list').waitFor(); await name.fill('Vrbo')
+  const name = dlg.getByLabel(/platform \*$/), addIt = dlg.getByRole('button', { name: 'Add platform' })
+  await page.getByRole('button', { name: '+ Add platform' }).click(); await name.fill('agoda'); await addIt.click(); await gone(); await page.getByText('Agoda is already in the list. Connect it below.').waitFor(); await site('Agoda').waitFor()
+  await page.getByRole('button', { name: '+ Add platform' }).click(); await name.fill('Vrbo')
   const file = dlg.locator('input[type=file]'); await file.setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') }); await dlg.getByText(/This file cannot be used/).waitFor()
   await file.setInputFiles(path.resolve('public/Images/basera-stays-logo-dark.png')); await dlg.getByAltText('Chosen logo').waitFor(); await shot(page, 'logo'); await addIt.click(); await gone()
   await site('Vrbo').getByRole('button', { name: 'Create our link' }).waitFor(); await shot(page, 'own'); const mine = node('Vrbo').locator('img'); assert.match(await mine.getAttribute('src'), /^data:image\/png/); assert.ok(await mine.evaluate(i => i.naturalWidth > 0 && i.naturalWidth <= 160 && i.naturalHeight <= 96))
@@ -100,4 +101,31 @@ test('a booking from a calendar link: dates blocked at once, guest and email fil
     } else { await dlg.getByRole('heading', { name: 'Edit platform booking' }).waitFor(); assert.equal(await dlg.getByLabel('Email').inputValue(), 'guest@example.test'); assert.equal(await dlg.getByLabel('Booking number on the platform').isDisabled(), true); await shot(page, 'later-phone'); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)) }
     assert.deepEqual(page.errors, [])
   }
+})
+
+for (const [name, opts] of [['computer', undefined], ['phone', { viewport: { width: 390, height: 844 } }]]) test(`two accounts of the same platform on one property (${name})`, async () => {
+  const api = await adminApi(), farm = (await api.content()).properties.find(p => p.code?.startsWith('FM')), page = await newPage(opts); page.setDefaultTimeout(10_000); await uiLogin(page)
+  await api.post(`${API}/platforms/remove`, { propertyId: farm.id, channel: 'makemytrip' }); await api.post(`${API}/platforms/add`, { propertyId: farm.id, channel: 'makemytrip' })
+  const mine = async () => (await api.get(API)).body.data.links.filter(l => l.propertyId === farm.id && l.channel === 'makemytrip'), dlg = page.getByRole('dialog'), gone = () => dlg.waitFor({ state: 'detached' }), site = page.getByRole('article', { name: 'MakeMyTrip' })
+  await page.evaluate(() => [...document.querySelectorAll('nav.adm-tabs button.tab')].find(b => b.textContent.includes('Channel')).click())
+  await page.locator('.hub-node', { hasText: farm.code }).click(); await page.locator('.hub-node', { hasText: 'MakeMyTrip' }).click()
+  const more = site.getByRole('button', { name: '+ Add another MakeMyTrip account' })
+  await site.getByRole('button', { name: 'Create our link' }).waitFor(); assert.equal(await more.count(), 0, 'first connect one'); await site.getByRole('button', { name: 'Create our link' }).click()
+  await more.click(); await dlg.getByLabel('Name of this account *').fill('Second login'); await shot(page, `account-add-${name}`)
+  await dlg.getByLabel(/Link from this account/).fill('https://example.com/a.ics'); await dlg.getByRole('button', { name: 'Add account' }).click(); await dlg.getByText(/not a calendar link of MakeMyTrip/).waitFor()
+  await dlg.getByLabel(/Link from this account/).fill(''); await dlg.getByRole('button', { name: 'Add account' }).click(); await gone()
+  const second = page.getByRole('group', { name: 'Second login' }), first = page.getByRole('group', { name: 'Account 1' }); await second.waitFor()
+  assert.notEqual(await first.locator('input[readonly]').inputValue(), await second.locator('input[readonly]').inputValue(), 'each has its own link'); assert.match(await page.locator('.hub-node', { hasText: 'MakeMyTrip' }).innerText(), /2 accounts/)
+  for (const g of [first, second]) assert.ok(await g.locator('h3 img[src*=makemytrip]').evaluate(async i => { await i.decode(); return i.naturalWidth > 0 }), 'each account shows the logo')
+  await first.getByRole('button', { name: 'Rename' }).click(); await dlg.getByLabel('Name of this account *').fill('Main login'); await dlg.getByRole('button', { name: 'Save name' }).click(); await gone(); await page.getByRole('group', { name: 'Main login' }).waitFor()
+  await site.scrollIntoViewIfNeeded(); await shot(page, `accounts-${name}`); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits the screen')
+  // “+ Add platform” with a platform that is there means one more account of it
+  const plus = page.getByRole('button', { name: '+ Add platform' }), title = dlg.getByRole('heading', { name: 'Add another MakeMyTrip account' })
+  for (const [typed, want] of [['MakeMyTrip', ''], ['mmt', ''], ['MakeMyTrip Goa login', 'MakeMyTrip Goa login']]) {
+    await plus.click(); await dlg.getByLabel(/platform \*/).fill(typed); await dlg.getByText(/its logo is added by itself/).waitFor(); assert.equal(await dlg.getByText('Add logo').count(), 0); await dlg.getByRole('button', { name: 'Add platform', exact: true }).click(); await title.waitFor(); assert.equal(await dlg.getByLabel('Name of this account *').inputValue(), want)
+    if (want) { await dlg.getByRole('button', { name: 'Add account' }).click(); await gone(); const g = page.getByRole('group', { name: want }); await g.waitFor(); await g.getByRole('button', { name: 'Remove account' }).click(); await dlg.getByRole('button', { name: 'Remove account' }).click(); await g.waitFor({ state: 'detached' }) } else { await dlg.getByRole('button', { name: 'Cancel' }).click(); await gone() }
+  }
+  await plus.click(); await dlg.getByRole('button', { name: '+ MakeMyTrip account' }).waitFor(); await shot(page, `account-plus-${name}`); await dlg.getByRole('button', { name: '+ MakeMyTrip account' }).click(); await title.waitFor(); await dlg.getByRole('button', { name: 'Cancel' }).click(); await gone()
+  await second.getByRole('button', { name: 'Remove account' }).click(); await dlg.getByRole('button', { name: 'Remove account' }).click(); await second.waitFor({ state: 'detached' }); assert.deepEqual((await mine()).map(l => l.accountName), ['Main login'])
+  await api.post(`${API}/platforms/remove`, { propertyId: farm.id, channel: 'makemytrip' }); await api.post(`${API}/platforms/add`, { propertyId: farm.id, channel: 'makemytrip' }); assert.deepEqual(page.errors, [])
 })

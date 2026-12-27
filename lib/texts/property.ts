@@ -49,6 +49,7 @@ export const propertyTexts: TextGroup = {
     { key: "property.roomsLeftOne", label: "Hotel rooms: one room", default: "{n} room" },
     { key: "property.roomPerNight", label: "Hotel rooms: after the price", default: "/ night" },
     { key: "property.bedroomOne", label: "Tag: 1 bedroom", default: "{n} Bedroom" },
+    { key: "property.bathroomOne", label: "Tag: 1 bathroom", default: "{n} Bathroom" },
     { key: "property.washroomOne", label: "Tag: hotel washroom", default: "{n} Washroom" },
     { key: "property.roomSelected", label: "Hotel rooms: badge on the picked room", default: "Selected" },
     { key: "property.roomCalendarFor", label: "Hotel rooms: label before the room buttons on the calendar", default: "Showing dates for:" },

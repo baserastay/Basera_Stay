@@ -1,7 +1,7 @@
 // Bookings that came from another site (Airbnb, MakeMyTrip…), entered by the admin: they block dates like own bookings
 // and count in the monthly report. No PDF, ID link or email: the other site handles the guest.
 import { Router } from 'express'
-import { z, says } from '../../utils/zod.js'
+import { z, says, typedNumber } from '../../utils/zod.js'
 import { query, newId, isId, lockDates, q, tx } from '../../config/db.js'
 import { ApiError } from '../../utils/ApiError.js'
 import { asyncHandler as h } from '../../utils/asyncHandler.js'
@@ -10,8 +10,9 @@ import { idempotent } from '../../middlewares/idempotent.js'
 import { validate } from '../../middlewares/validate.js'
 import { ok } from '../../utils/response.js'
 import { checkStay, isStayDate, isValidDate } from '../../utils/dates.js'
+import { isName, NAME_WRONG, realNumber } from '../../utils/people.js'
 import { propertyRepository } from '../properties/property.repository.js'
-import { takenMessage, setNoShow, noShowBody, dieselBody, setDiesel, RECEIVED, TOTAL } from './booking.dates.js'
+import { bookable, takenMessage, setNoShow, noShowBody, dieselBody, setDiesel, RECEIVED, TOTAL } from './booking.dates.js'
 import { REF } from './booking.ref.js'
 import { noteBlocked, noteBooking, tellSites } from '../channels/channel.log.js'
 
@@ -20,7 +21,7 @@ const COLUMNS = ['propertyId', 'propertyCode', 'propertyTitle', 'room', 'rooms',
 const text = max => z.string().trim().max(max).default('')
 const date = label => z.string({ error: says(`Enter the ${label} date`) }).trim().min(1, `Enter the ${label} date`).refine(isStayDate, `The ${label} date is not valid`)
 // an empty box must not count as 0
-const number = (label, max, empty) => z.preprocess(v => (v === null || v === undefined || String(v).trim() === '' ? empty : Number(v)),
+const number = (label, max, empty) => z.preprocess(v => typedNumber(v, empty),
   z.number({ error: says(`Enter the ${label}`, `The ${label} must be a number`) }).int(`The ${label} must be a whole number`).min(0, `The ${label} cannot be negative`).max(max, `The ${label} is too large`))
 /** '' = the site did not say */
 export const PAYMENT_STATUS = ['', 'Paid to the platform', 'Pay at the property', 'Partly paid']
@@ -29,8 +30,8 @@ export const platformBody = z.object({
   room: text(200),
   platform: z.string().trim().min(2, 'Choose the platform').max(40),
   reference: text(60),
-  guestName: z.string().trim().min(2, 'Enter the guest name').max(100),
-  phone: z.string().trim().regex(/^(\+?[0-9\s-]{10,20})?$/, 'Enter a valid mobile number or leave it empty').default(''),
+  guestName: z.string().trim().min(2, 'Enter the guest name').max(100).refine(isName, NAME_WRONG),
+  phone: z.string().trim().regex(/^(\+?[0-9\s-]{10,20})?$/, 'Enter a valid mobile number or leave it empty').refine(v => !v || realNumber(v), 'Enter a valid mobile number or leave it empty').default(''),
   email: z.string().trim().max(200).default('').refine(v => !v || z.email().safeParse(v).success, 'Enter a valid email address or leave it empty'),
   guests: number('number of guests', 200, 0),
   checkIn: date('check-in'), checkOut: date('check-out'),
@@ -50,8 +51,9 @@ const find = async id => (await query('SELECT * FROM platform_bookings WHERE id 
 async function ready({ allowOverlap, replacesBlock, ...data }, old) {
   const p = await propertyRepository.findByPublicId(data.propertyId)
   if (!p && old?.propertyId !== data.propertyId) throw ApiError.badRequest('This property is not saved on the website yet, or does not exist any more. Save changes, then try again.')
-  // correcting an amount must not ask about dates again
   data.rooms ??= old?.rooms ?? 1; data.paymentStatus ??= old?.paymentStatus ?? ''
+  bookable(p, data, old)
+  // correcting an amount must not ask about dates again
   // a booking that came in from the site by itself: what the site decides is changed there, else the two would say different things.
   // A calendar link gives no booking number: that one may be added here
   if (old?.extId && ['propertyId', 'platform', 'reference', 'checkIn', 'checkOut'].some(k => old[k] !== data[k] && !(k === 'reference' && !old.reference))) throw ApiError.badRequest(`This booking comes from ${old.platform} by itself. Its property, dates and number can only be changed on ${old.platform}.`)

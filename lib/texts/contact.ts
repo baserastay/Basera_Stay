@@ -48,7 +48,7 @@ export const contactTexts: TextGroup = {
     { key: "contact.why2Title", label: "Why Basera card 2: title", default: "100+ bookings on Every Month" },
     { key: "contact.why2Text", label: "Why Basera card 2: text", default: "Get trusted Property with Basera " },
     { key: "contact.why3Title", label: "Why Basera card 3: title", default: "Private farmhouses in Gurgaon" },
-    { key: "contact.why3Text", label: "Why Basera card 3: text", default: "Deal Only in FarmHouse's" },
+    { key: "contact.why3Text", label: "Why Basera card 3: text", default: "Deal in FarmHouse | Airbnb | villa | Hotel" },
     { key: "contact.why4Title", label: "Why Basera card 4: title", default: "Trusted 24/7 customer service you can rely on" },
     { key: "contact.why4Text", label: "Why Basera card 4: text", default: "We're always here to help" },
     { key: "contact.formNameLabel", label: "Form: name label", default: "Full Name *" },

@@ -14,11 +14,11 @@ export const PLATFORM_PRESETS: { key: string; name: string; bg: string }[] = [
 export const presetOf = (k: string) => PLATFORM_PRESETS.find(p => p.key === k) ?? PLATFORM_PRESETS[PLATFORM_PRESETS.length - 1]
 export const isLink = (u: string) => /^https?:\/\//i.test((u ?? '').trim())
 
-/** Logo file for a review source typed in admin ("Google", "MMT", "Booking.com"…); '' when the site is not known */
-export function sourceLogo(source?: string): string {
+/** Logo file for a review source typed in admin ("Google", "MMT", "Booking.com"…); '' when the site is not known. wide: the full name as a banner */
+export function sourceLogo(source?: string, wide = false): string {
   const name = (source ?? '').toLowerCase().replace(/[^a-z]/g, '')
   const hit = ([['google', 'google'], ['makemytrip', 'makemytrip'], ['mmt', 'makemytrip'], ['booking', 'booking'], ['agoda', 'agoda'], ['airbnb', 'airbnb']] as const).find(([k]) => name.includes(k))
-  return hit ? `/Images/platforms/${hit[1]}.png` : ''
+  return hit ? (wide ? `/Images/platforms/wide/${hit[1]}.webp` : `/Images/platforms/${hit[1]}.png`) : ''
 }
 
 /** Links to show on the website, in order. Falls back to the older airbnbUrl/mmtUrl/bookingUrl fields */

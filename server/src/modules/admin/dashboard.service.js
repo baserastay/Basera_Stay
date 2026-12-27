@@ -3,7 +3,10 @@ import { userRepository } from '../users/user.repository.js'
 import { propertyRepository } from '../properties/property.repository.js'
 import { enquiryRepository } from '../enquiries/enquiry.repository.js'
 import { settingsRepository } from '../settings/settings.repository.js'
-import { moneyToCollect, withBookingDates } from '../bookings/booking.dates.js'
+import { activeBookings, moneyToCollect, takenNights, wholePlace } from '../bookings/booking.dates.js'
+import { query } from '../../config/db.js'
+import { CHANNELS, listedOn } from '../channels/channel.catalog.js'
+import { longClosed } from '../channels/channel.sync.js'
 
 const pad = n => String(n).padStart(2, '0')
 const key = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -23,6 +26,14 @@ function stays(sorted, fromKey, limit = 5, toKey = '9999-12-31') {
   return out
 }
 
+/** Nights with bookings of one property → how full it is, 0 to 1. Dates only blocked by hand are not bookings and are not in here */
+function filled(p, bookings) {
+  const out = new Map(), whole = wholePlace(p), all = (p.roomTypes ?? []).reduce((n, r) => n + (r.count || 0), 0)
+  for (const b of bookings) for (const d of takenNights(b)) out.set(d, whole ? 1 : Math.min(1, (out.get(d) ?? 0) + (all ? b.rooms / all : 0)))
+  return out
+}
+const dmy = d => d.split('-').reverse().join('/')
+
 export const dashboardService = {
   async summary() {
     const today = new Date(); today.setHours(0, 0, 0, 0)
@@ -34,12 +45,13 @@ export const dashboardService = {
     const prevWeekStart = addDays(today, -13)
     const chartStart = addDays(today, -13)
 
-    const [{ total: users, active: activeUsers, blocked: blockedUsers, admins, newSince: newUsers }, live, trash, enquiries, settings, due] = await Promise.all([
+    const [{ total: users, active: activeUsers, blocked: blockedUsers, admins, newSince: newUsers }, live, trash, enquiries, settings, due, bookings, closed, links] = await Promise.all([
       userRepository.stats(weekAgo),
-      propertyRepository.listLive().then(withBookingDates), propertyRepository.count({ deletedAt: { $ne: null } }),
+      propertyRepository.listLive(), propertyRepository.count({ deletedAt: { $ne: null } }),
       enquiryRepository.listForDashboard(),
       settingsRepository.get(),
-      moneyToCollect(),
+      moneyToCollect(), activeBookings(), longClosed(),
+      query('SELECT "propertyId", channel, provider FROM channel_links UNION ALL SELECT "propertyId", channel, \'\' FROM channel_hidden'), // connected, or taken off the list on purpose
     ])
 
     // Link enquiries to properties by id, or by title for forms that only send the name
@@ -79,10 +91,11 @@ export const dashboardService = {
     const enqStats = t => ({ ...t, daily: chartDays.map((d, i) => ({ date: d, count: t.daily[i] })) })
 
     const properties = live.map(p => {
-      const dates = [...p.bookedDates].sort() // stays() needs them in date order
-      const booked = new Set(dates)
-      const count = days => days.filter(d => booked.has(d)).length
-      const nextFree = next30.concat(daysFrom(addDays(today, 30), 335)).find(d => !booked.has(d)) ?? null
+      const fill = filled(p, bookings.filter(b => b.propertyId === p.publicId)), hand = new Set(p.bookedDates)
+      const dates = [...fill.keys()].sort() // stays() needs them in date order
+      const booked = { has: d => fill.get(d) >= 1 } // nothing left that night
+      const count = days => Math.round(days.reduce((n, d) => n + (fill.get(d) ?? 0), 0) * 10) / 10
+      const nextFree = next30.concat(daysFrom(addDays(today, 30), 335)).find(d => !booked.has(d) && !hand.has(d)) ?? null
       const upcoming = stays(dates, todayKey)
       // every booking that falls in the next 30 nights (no limit; a stay running past day 30 is cut at day 30)
       const staysNext30 = stays(dates, todayKey, Infinity, next30[next30.length - 1])
@@ -93,6 +106,12 @@ export const dashboardService = {
       if (!p.amenities.length) issues.push('No amenities')
       if (!(p.price ?? '').trim()) issues.push('No price')
       if (!p.mapQuery) issues.push('No map location')
+      // booking sites: only for what is on the website
+      const mine = links.rows.filter(l => l.propertyId === p.publicId)
+      const channelIssues = p.hidden ? [] : [
+        ...closed.filter(c => c.propertyId === p.publicId).map(c => `Closed on ${c.site} from ${dmy(c.from)}, open again ${dmy(c.to)}${c.room ? ` (${c.room})` : ''}, but open on the website`),
+        ...CHANNELS.filter(c => listedOn(p).includes(c.name) && !mine.some(l => l.channel === c.key || l.provider === 'channex')).map(c => `Listed on ${c.name}, but its calendar is not connected`),
+      ]
       return {
         kind: kindOf.get(p.publicId), propertyType: p.propertyType || 'Farmhouse',
         id: p.publicId, title: p.title || p.cardTitle, location: p.cardLocation || p.location, price: p.cardPrice || p.price,
@@ -106,22 +125,23 @@ export const dashboardService = {
         nextFreeDate: nextFree,
         upcomingStays: upcoming,
         staysNext30,
-        next30Days: next30.map(d => ({ date: d, booked: booked.has(d) })),
+        next30Days: next30.map(d => ({ date: d, booked: booked.has(d), blocked: !booked.has(d) && hand.has(d) })),
         enquiries: enqStats(perProp.get(p.publicId)),
-        issues,
+        issues, channelIssues,
       }
     })
 
     // Totals for a group of properties (all, farmhouses, hotels)
     const totals = list => {
-      const n = list.length, sum = f => list.reduce((t, p) => t + f(p), 0)
+      // how full: only properties guests can book, a hidden one would change the numbers
+      const open = list.filter(p => !p.hidden), n = open.length, sum = f => Math.round(open.reduce((t, p) => t + f(p), 0) * 10) / 10
       return {
-        live: n, visible: list.filter(p => !p.hidden).length, hidden: list.filter(p => p.hidden).length,
+        live: list.length, visible: n, hidden: list.length - n,
         bookedNightsNext30Days: sum(p => p.occupancy.bookedNext30), bookedNightsNext7Days: sum(p => p.occupancy.bookedNext7),
         occupancyNext30Days: n ? Math.round((sum(p => p.occupancy.bookedNext30) / (n * 30)) * 100) : 0,
         occupancyNext7Days: n ? Math.round((sum(p => p.occupancy.bookedNext7) / (n * 7)) * 100) : 0,
-        occupiedToday: list.filter(p => p.occupancy.bookedToday).length,
-        needAttention: list.filter(p => p.issues.length).length,
+        occupiedToday: open.filter(p => p.occupancy.bookedToday).length,
+        needAttention: list.filter(p => p.issues.length || p.channelIssues.length).length,
       }
     }
     const kinds = Object.fromEntries(KINDS.map(k => {

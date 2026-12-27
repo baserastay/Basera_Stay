@@ -1,5 +1,9 @@
 'use client'
 // Admin → Bookings: enter a confirmed booking, get its PDF and links, see the IDs guests uploaded. Uses /api/v1/admin/bookings.
+import { CARETAKER_WRONG, isMobile, isName, isPhoneText, MOBILE_WRONG, NAME_WRONG, phoneChars } from '@/lib/phones'
+import { amountProblem, countProblem, numberOf, typedNumber } from '@/lib/amounts'
+import { cleanId, ID_LATER, ID_TYPES, idProblem } from '@/lib/guestId'
+import { limitProblem } from '@/lib/bookingLimits'
 import { EmptyState, Skeleton } from '../components/Placeholder'
 import { LineBox } from './SortableRows'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
@@ -9,6 +13,7 @@ import { commonStrictRules, ruleKey, DEMO_DETAILS, hasDemo } from '@/lib/strictR
 import { amountOf, extraCost, extrasTotal, MAX_QTY, type BookingExtra } from '@/lib/extras'
 import { addDays, adminDateError, CLEARED, isDate, liveDateError, localToday, MAX_DATE, MIN_DATE, nightsBetween, outdated, stayProblems } from '@/lib/stayDates'
 import { cleanUpi, isUpi, UPI_WRONG } from '@/lib/upi'
+import { mayLeave, useLeaveGuard } from './leaveGuard'
 import { ask, tell } from './askDialog'
 import BookingIdInput, { idPrefix, useBookingId } from './BookingIdInput'
 import type { BookingJump } from './OverviewBookings'
@@ -28,12 +33,12 @@ type Payment = { id?: string; amount: number; date: string; mode: string; by?: s
 type Form = {
   payments: (Omit<Payment, 'amount'> & { amount: string })[] // money received after the token
   propertyId: string; bookingDate: string; guestName: string; phone: string; email: string; checkIn: string; checkInTime: string; checkOut: string; checkOutTime: string
-  visitors: string; staying: string; aadhaar: string; finalAmount: string; tokenAmount: string; extras: BookingExtra[]; wifiName: string; wifiPassword: string
+  visitors: string; staying: string; idType: string; aadhaar: string /* number of that ID */; finalAmount: string; tokenAmount: string; extras: BookingExtra[]; wifiName: string; wifiPassword: string
   caretakerName: string; caretakerPhone: string; upiId: string; upiName: string; moreEmails: string[]; morePhones: string[]; rules: string[]; propertyRules: string[]; notes: string; room: string; rooms: string; status: 'confirmed' | 'cancelled'
 }
 type Booking = Omit<Form, 'rooms' | 'payments' | 'visitors' | 'staying' | 'finalAmount' | 'tokenAmount' | 'aadhaar'> & {
   rooms?: number; id: string; ref: string; propertyCode: string; propertyTitle: string; visitors: number; staying: number; finalAmount: number; extrasAmount: number; total: number /* final + extras */; tokenAmount: number; payments: Payment[]; paid: number; balance: number; aadhaar?: string
-  idCount: number; openDates: string[]; noShowKept?: number | null; emailedAt?: string | null; createdBy: string; createdAt: string; links: { pdf: string; ids: string; pay: string }
+  idCount: number; openDates: string[]; noShowKept?: number | null; emailedAt?: string | null; createdBy: string; createdAt: string; updatedAt: string; links: { pdf: string; ids: string; pay: string }
 }
 type GuestId = { id: string; name: string; phone: string; email: string; idType: string; hasPhotos: boolean; hasBack: boolean; front: string; back: string; createdAt: string }
 type Detail = Booking & { guestIds: GuestId[]; drive: { folder: string; name: string; problem: string } | null; photosDeleteOn: string; messages: { whatsapp: string; subject: string; emailText: string; emailHtml: string }; map: { url: string; exact: boolean }; payTo: { upiId: string; upiName: string } }
@@ -45,7 +50,7 @@ const rs = (n: number) => `₹${n.toLocaleString('en-IN')}`
 const clock = (t: string) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` }
 const today = localToday
 const emptyForm = (): Form => ({
-  propertyId: '', bookingDate: today(), guestName: '', phone: '', email: '', checkIn: '', checkInTime: '13:00', checkOut: '', checkOutTime: '11:00', visitors: '', staying: '', aadhaar: '',
+  propertyId: '', bookingDate: today(), guestName: '', phone: '', email: '', checkIn: '', checkInTime: '13:00', checkOut: '', checkOutTime: '11:00', visitors: '', staying: '', idType: 'Aadhaar', aadhaar: '',
   finalAmount: '', tokenAmount: '', payments: [], extras: [], wifiName: '', wifiPassword: '', caretakerName: '', caretakerPhone: '', upiId: '', upiName: '', moreEmails: [], morePhones: [], rules: [], propertyRules: [], notes: '', room: '', rooms: '1', status: 'confirmed',
 })
 const FIELDS = Object.keys(emptyForm()) as (keyof Form)[]
@@ -54,7 +59,7 @@ const formOf = (b: Detail, c: SiteContent): Form => {
   // a booking from before there were two lists: the property's own rules go to their section
   const own = new Set((p?.strictRules ?? []).map(ruleKey)), split = !b.propertyRules, mine = split ? b.rules.filter(r => own.has(ruleKey(r)) && !fixed.has(ruleKey(r))) : b.propertyRules
   const v = Object.fromEntries(FIELDS.map(k => [k, b[k] ?? ''])) as unknown as Form
-  return { ...v, ...b.payTo, moreEmails: b.moreEmails ?? [], morePhones: b.morePhones ?? [], rules: split ? b.rules.filter(r => !mine.includes(r)) : b.rules, propertyRules: mine, rooms: String(b.rooms || 1), visitors: b.visitors ? String(b.visitors) : '', staying: String(b.staying), finalAmount: String(b.finalAmount), tokenAmount: String(b.tokenAmount), payments: b.payments.map(p => ({ ...p, amount: String(p.amount) })) }
+  return { ...v, ...b.payTo, idType: b.idType || 'Aadhaar', moreEmails: b.moreEmails ?? [], morePhones: b.morePhones ?? [], rules: split ? b.rules.filter(r => !mine.includes(r)) : b.rules, propertyRules: mine, rooms: String(b.rooms || 1), visitors: b.visitors ? String(b.visitors) : '', staying: String(b.staying), finalAmount: String(b.finalAmount), tokenAmount: String(b.tokenAmount), payments: b.payments.map(p => ({ ...p, amount: String(p.amount) })) }
 }
 
 // Rules in the form. "Fixed" = also in the next bookings; ✕ = not in this booking. A saved rule stays visible after ✕, so its tick can still be changed.
@@ -142,10 +147,12 @@ function Section({ title, hint, n, done, children }: { title: string; hint?: str
     </section>
   )
 }
-function F({ label, value, onChange, type = 'text', required, ...rest }: { label: string; value: string; onChange: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
+/** bad: what is wrong with the value, shown under the box */
+function F({ label, value, onChange, type = 'text', required, bad, ...rest }: { label: string; value: string; onChange: (v: string) => void; bad?: string } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
   const id = useId()
-  return <div><label style={lbl} htmlFor={id}>{label}{required ? ' *' : ''}</label><input id={id} style={inp} type={type} value={value} required={required} autoComplete="off" onChange={e => onChange(e.target.value)} {...rest} /></div>
+  return <div><label style={lbl} htmlFor={id}>{label}{required ? ' *' : ''}</label><input id={id} style={inp} type={type} value={value} required={required} autoComplete="off" onChange={e => onChange(e.target.value)} {...(bad && { 'aria-invalid': true, 'aria-describedby': id + 'e' })} {...rest} />{bad && <p id={id + 'e'} role="alert" style={wrongText}>{bad}</p>}</div>
 }
+const wrongText: React.CSSProperties = { margin: '6px 0 0', color: '#a3352a', fontSize: 14, fontWeight: 600 }
 const digits = (v: string) => v.replace(/\D/g, '')
 const tel = (v: string) => v.replace(/[^\d+\s-]/g, '')
 /** More emails or numbers below the first one: as many as needed (server: at most 30) */
@@ -242,6 +249,12 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
     return { ...e, ...(p && fromProperty(p, content)), ...(start && { checkIn: start.checkIn, bookingDate: start.checkIn && start.checkIn < e.bookingDate ? start.checkIn : e.bookingDate }) }
   })
   const [lists, setLists] = useState<RuleLists>(() => { const s = savedRules(content.properties.find(p => p.id === f.propertyId), content); return { rules: ruleRows(s.rules, booking && f.rules), propertyRules: ruleRows(s.propertyRules, booking && f.propertyRules) } })
+  // typed = other than at the start. Choosing the property only fills in what is saved in it: that is a start too, not typing
+  const now = JSON.stringify([f, lists]), first = useRef(now), restart = useRef(false)
+  if (restart.current) { restart.current = false; first.current = now }
+  const typed = now !== first.current
+  useLeaveGuard(typed)
+  const cancel = async () => { if (await mayLeave()) onCancel() }
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const uid = useId()
@@ -254,6 +267,7 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
   const change = (k: keyof RuleLists) => { const now = nextRules(saved[k], lists[k]); return prop && JSON.stringify(now) !== JSON.stringify(saved[k]) ? { was: saved[k], now } : undefined }
   const setRule = (k: keyof RuleLists, i: number, p: Partial<RuleRow>) => { setLists(l => ({ ...l, [k]: l[k].map((r, x) => (x === i ? { ...r, ...p } : r)) })); setErr('') }
   const pick = (p: PropertyItem) => {
+    if (!typed) restart.current = true
     const s = savedRules(p, content)
     // same kind of property: the fixed rules are the same list, so what was typed there stays
     setLists(l => ({ rules: prop && codeLetters(prop) === codeLetters(p) ? l.rules : ruleRows(s.rules), propertyRules: ruleRows(s.propertyRules) }))
@@ -279,26 +293,39 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
   const dateErr = cleared && !f.checkOut ? CLEARED : liveDateError(f.checkIn, f.checkOut), bookedLate = !!f.bookingDate && isDate(f.checkIn) && !dateErr && f.bookingDate > f.checkIn
   const past = !booking && !dateErr && isDate(f.checkIn) && f.checkIn < today()
   const setCheckIn = (checkIn: string) => { const gone = outdated(checkIn, f.checkOut); setCleared(gone); set({ checkIn, ...(gone && { checkOut: '' }) }) }
-  const tooMany = !hotel && f.visitors && Number(f.staying || 0) > Number(f.visitors) ? 'People staying cannot be more than people coming.' : ''
-  const later = f.payments.reduce((n, p) => n + Number(p.amount || 0), 0), extra = extrasTotal(f.extras), toPay = Number(f.finalAmount || 0) + extra, balance = toPay - Number(f.tokenAmount || 0) - later
+  // a saved booking is only checked again when its property, rooms or people were changed (same on the server)
+  const sameStay = !!booking && booking.propertyId === f.propertyId && (booking.room || '') === f.room && String(booking.rooms || 1) === f.rooms && String(booking.visitors || '') === f.visitors && (hotel || String(booking.staying) === f.staying)
+  const countsOk = ![f.visitors, f.staying, f.rooms].some(countProblem), people = Math.max(numberOf(f.visitors), hotel ? 0 : numberOf(f.staying))
+  const tooMany = !countsOk ? '' : !hotel && f.visitors && numberOf(f.staying) > numberOf(f.visitors) ? 'People staying cannot be more than people coming.'
+    : f.visitors && !people ? 'At least 1 person.' : hotel && cats.length > 0 && f.rooms && !numberOf(f.rooms) ? 'At least 1 room.'
+    : sameStay || f.status === 'cancelled' ? '' : limitProblem(prop, { room: hotel ? f.room : '', rooms: hotel ? numberOf(f.rooms) || 1 : 1, people })
+  const later = f.payments.reduce((n, p) => n + numberOf(p.amount), 0), extra = extrasTotal(f.extras), toPay = numberOf(f.finalAmount) + extra, balance = toPay - numberOf(f.tokenAmount) - later
+  const badMoney = [f.finalAmount, f.tokenAmount, ...f.payments.map(p => p.amount)].map(amountProblem).find(Boolean) ?? ''
   const setExtra = (i: number, p: Partial<BookingExtra>) => set({ extras: f.extras.map((y, k) => (k === i ? { ...y, ...p } : y)) })
   const unclear = f.extras.find(x => x.qty && amountOf(x.price) === null) // taken, but no amount to add
   const setPay = (i: number, p: Partial<Form['payments'][number]>) => set({ payments: f.payments.map((y, k) => (k === i ? { ...y, ...p } : y)) })
+  const idWrong = idProblem(f.idType, f.aadhaar)
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (busy) return
     if (bid.problem) { setErr(bid.problem); return goPart('Property') }
+    if (!isName(f.guestName)) { setErr(`${NAME_WRONG}.`); return goPart('Guest') }
+    if (!isMobile(f.phone)) { setErr(`${MOBILE_WRONG}.`); return goPart('Guest') }
+    if (idWrong) { setErr(`${idWrong}.`); return goPart('Guest') }
+    if (!countsOk) { setErr('Number of people and rooms: enter whole numbers.'); return goPart('Stay') }
+    if (badMoney) { setErr(badMoney); return goPart('Payment') }
     if (unclear) { setErr(`Write the charge of “${unclear.name || 'the extra amenity'}” as one amount, e.g. ₹500.`); return goPart('Extra amenities (paid)') }
     if (balance < 0) return setErr(`The money received cannot be more than the ${extra ? 'total to pay' : 'final amount'}.`)
-    if (tooMany) return setErr(tooMany)
+    if (tooMany) { setErr(tooMany); return goPart('Stay') }
     if (badUpi) { setErr(`${UPI_WRONG}.`); return goPart('UPI for payment') }
-    if (f.morePhones.some(p => p.trim() && digits(p).length < 10)) { setErr('Every mobile number needs at least 10 digits.'); return goPart('Guest') }
-    if (f.aadhaar.length !== 12) return setErr('Aadhaar number must have 12 digits.')
+    if (f.morePhones.some(p => p.trim() && !isMobile(p))) { setErr('Every mobile number needs at least 10 digits.'); return goPart('Guest') }
+    if (!isPhoneText(f.caretakerPhone)) { setErr(`Caretaker number: ${CARETAKER_WRONG.toLowerCase()}.`); return goPart('Wi-Fi and caretaker') }
+    if (f.payments.some((p, i) => p.date > today() && p.date !== booking?.payments[i]?.date)) { setErr('A payment date is in the future. Enter the day the money was received.'); return goPart('Payment') }
     const badDate = stayProblems(f.checkIn, f.checkOut)[0]; if (badDate) { setErr(adminDateError(badDate)); return goPart('Stay') }
     if (f.bookingDate > f.checkIn) return setErr('The booking date cannot be after the check-in date.')
     if (!used.rules.length && !used.propertyRules.length) return setErr('Add at least one rule.')
     setBusy(true)
-    const body = (extra: object) => JSON.stringify({ ...f, room: hotel ? f.room : '', rooms: hotel ? Math.max(1, Number(f.rooms)) : 1, ref: bid.send, ...(hotel && { staying: f.visitors }), ...used, keepRules: { common: change('rules'), own: change('propertyRules') }, ...(prop && { keepUpi: upiFixed }), ...extra })
+    const body = (extra: object) => JSON.stringify({ ...f, room: hotel ? f.room : '', rooms: hotel && cats.length ? Number(f.rooms) : 1, ref: bid.send, ...(hotel && { staying: f.visitors }), ...used, keepRules: { common: change('rules'), own: change('propertyRules') }, ...(prop && { keepUpi: upiFixed }), ...(booking && { seenAt: booking.updatedAt }), ...extra })
     if (booking) {
       const r = await saveWithWarning(x => api<Detail & { propertyUpdate: PropertyUpdate }>(`${BASE}/${booking.id}`, { method: 'PUT', body: body(x) }))
       setBusy(false)
@@ -313,12 +340,12 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
   }
   const ok: Record<string, boolean> = {
     Property: !!f.propertyId && !!f.bookingDate && !bid.problem,
-    Guest: f.guestName.trim().length > 1 && digits(f.phone).length >= 10 && /.@./.test(f.email) && f.aadhaar.length === 12,
-    Stay: !!(f.checkIn && f.checkOut && f.checkInTime && f.checkOutTime && f.visitors && (hotel || f.staying)) && !tooMany && !stayProblems(f.checkIn, f.checkOut).length,
+    Guest: isName(f.guestName) && isMobile(f.phone) && /.@./.test(f.email) && !idWrong,
+    Stay: !!(f.checkIn && f.checkOut && f.checkInTime && f.checkOutTime && f.visitors && (hotel || f.staying)) && countsOk && !tooMany && !stayProblems(f.checkIn, f.checkOut).length,
     'Extra amenities (paid)': !!prop && f.extras.every(x => x.name.trim() && x.price.trim()) && !unclear,
-    Payment: !!f.finalAmount && !!f.tokenAmount && balance >= 0 && f.payments.every(p => p.amount && p.date),
+    Payment: !!f.finalAmount && !!f.tokenAmount && !badMoney && balance >= 0 && f.payments.every(p => p.amount && p.date),
     'UPI for payment': !!upi && !badUpi,
-    'Wi-Fi and caretaker': !!(f.wifiName.trim() && f.wifiPassword.trim() && f.caretakerName.trim() && f.caretakerPhone.trim()),
+    'Wi-Fi and caretaker': !!(f.wifiName.trim() && f.wifiPassword.trim() && f.caretakerName.trim() && isPhoneText(f.caretakerPhone)),
     Rules: used.rules.length + used.propertyRules.length > 0 && LISTS.every(k => lists[k].every(r => r.off || r.text.trim())),
   }
   const parts = Object.keys(ok), part = (title: string) => ({ title, n: parts.indexOf(title) + 1, done: ok[title] })
@@ -327,7 +354,7 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
   return (
     <form onSubmit={submit}>
       <style>{FORM_CSS}</style>
-      <button type="button" className="ab" onClick={onCancel}>← Back</button>
+      <button type="button" className="ab" onClick={cancel}>← Back</button>
       <h1 className="bf-title">{booking ? `Edit booking ${booking.ref}` : 'New booking'}</h1>
       <p className="bf-sub">Fields with * must be filled.</p>
       <div className="bf"><div>
@@ -349,10 +376,16 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
 
       <Section {...part('Guest')}>
         <div className="bf-two">
-          <F label="Guest name" required minLength={2} maxLength={100} value={f.guestName} onChange={v => set({ guestName: v })} />
-          <F label="Aadhaar number" required inputMode="numeric" placeholder="12 digits" value={digits(f.aadhaar).replace(/(\d{4})(?=\d)/g, '$1 ')} onChange={v => set({ aadhaar: digits(v).slice(0, 12) })} />
+          <F label="Guest name" required minLength={2} maxLength={100} value={f.guestName} bad={f.guestName.length > 1 && !isName(f.guestName) ? `${NAME_WRONG}.` : undefined} onChange={v => set({ guestName: v })} />
           <div>
-            <F label="Mobile number (WhatsApp)" required inputMode="tel" maxLength={20} value={f.phone} onChange={v => set({ phone: tel(v) })} />
+            {f.idType === ID_LATER ? <><span style={lbl}>ID number</span><p style={{ margin: '0 0 8px', fontSize: 14, lineHeight: 1.5, color: '#6b5e4b' }}>Not asked now. Edit the booking to add it, or let the guests upload their IDs with the link.</p></>
+              : f.idType === 'Aadhaar' ? <F label="Aadhaar number" required inputMode="numeric" placeholder="12 digits" bad={f.aadhaar.length === 12 && idWrong ? `${idWrong}.` : undefined} value={digits(f.aadhaar).replace(/(\d{4})(?=\d)/g, '$1 ')} onChange={v => set({ aadhaar: cleanId('Aadhaar', v) })} />
+              : <F label={`${f.idType} number`} required maxLength={40} autoCapitalize="characters" value={f.aadhaar} onChange={v => set({ aadhaar: cleanId(f.idType, v) })} />}
+            <label style={{ ...lbl, margin: '10px 0 6px' }} htmlFor={uid + 'idt'}>ID type</label>
+            <select id={uid + 'idt'} style={inp} value={f.idType} onChange={e => set({ idType: e.target.value, aadhaar: '' })}>{[...ID_TYPES, ID_LATER].map(t => <option key={t}>{t}</option>)}</select>
+          </div>
+          <div>
+            <F label="Mobile number (WhatsApp)" required inputMode="tel" maxLength={20} value={f.phone} bad={digits(f.phone).length > 9 && !isMobile(f.phone) ? `${MOBILE_WRONG}.` : undefined} onChange={v => set({ phone: tel(v) })} />
             <More list={f.morePhones} onChange={morePhones => set({ morePhones })} name="Another mobile number" add="+ Add number" clean={tel} inputMode="tel" maxLength={20} />
           </div>
           <div>
@@ -361,7 +394,7 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
           </div>
         </div>
         <p style={{ margin: '12px 0 0', fontSize: 13, color: '#6b5e4b' }}>The first email is the “To” of the mail, all others get it in CC. Every number gets its own WhatsApp button after you save.</p>
-        <p style={{ margin: '10px 0 0', fontSize: 13, color: '#6b5e4b' }}>🔒 The Aadhaar number is stored encrypted. The PDF shows only its last 4 digits.</p>
+        <p style={{ margin: '10px 0 0', fontSize: 13, color: '#6b5e4b' }}>🔒 The ID number is stored encrypted. The PDF shows only its last 4 digits.</p>
       </Section>
 
       <Section {...part('Stay')}>
@@ -377,10 +410,10 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
         </div>
         <div style={grid}>
           {/* hotel guests all stay the night: one number */}
-          <F label={hotel ? 'Number of people' : 'People coming'} required inputMode="numeric" value={f.visitors} onChange={v => set({ visitors: digits(v).slice(0, 3) })} />
-          {!hotel && <F label="People staying" required aria-invalid={!!tooMany} inputMode="numeric" value={f.staying} onChange={v => set({ staying: digits(v).slice(0, 3) })} />}
+          <F label={hotel ? 'Number of people' : 'People coming'} required inputMode="numeric" value={f.visitors} bad={countProblem(f.visitors)} onChange={v => set({ visitors: typedNumber(v, 3) })} />
+          {!hotel && <F label="People staying" required aria-invalid={!!tooMany || !!countProblem(f.staying)} inputMode="numeric" value={f.staying} bad={countProblem(f.staying)} onChange={v => set({ staying: typedNumber(v, 3) })} />}
           {hotel && cats.length > 0 && <><div><label style={lbl} htmlFor="bf-room">Room category</label><select id="bf-room" style={inp} value={f.room} onChange={e => set({ room: e.target.value })}><option value="">Not chosen</option>{cats.map(r => <option key={r}>{r}</option>)}</select></div>
-            <F label="Number of rooms" required inputMode="numeric" value={f.rooms} onChange={v => set({ rooms: digits(v).slice(0, 3) })} /></>}
+            <F label="Number of rooms" required inputMode="numeric" value={f.rooms} bad={countProblem(f.rooms)} onChange={v => set({ rooms: typedNumber(v, 3) })} /></>}
         </div>
         {dateErr && <p role="alert" style={{ margin: '12px 0 0', color: '#a3352a', fontSize: 14, fontWeight: 600 }}>{dateErr}</p>}
         {bookedLate && <p role="alert" style={{ margin: '12px 0 0', color: '#a3352a', fontSize: 14, fontWeight: 600 }}>The booking date ({fmtDay(f.bookingDate)}) is after the check-in. Correct one of them.</p>}
@@ -414,19 +447,20 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
 
       <Section {...part('Payment')}>
         <div className={extra > 0 ? 'bf-two' : undefined} style={extra > 0 ? undefined : grid}>
-          <F label="Final amount (₹)" required inputMode="numeric" value={f.finalAmount} onChange={v => set({ finalAmount: digits(v).slice(0, 8) })} />
+          <F label="Final amount (₹)" required inputMode="numeric" value={f.finalAmount} bad={amountProblem(f.finalAmount)} onChange={v => set({ finalAmount: typedNumber(v) })} />
           {extra > 0 && <div className="bf-bal"><span style={{ ...lbl, margin: 0 }}>Extra amenities</span><b style={{ display: 'block', padding: '4px 0 0', fontSize: 20 }}>+ {rs(extra)}</b><span style={{ fontSize: 13, color: '#6b5e4b' }}>Total to pay {rs(toPay)}</span></div>}
-          <F label="Token amount received (₹)" required inputMode="numeric" value={f.tokenAmount} onChange={v => set({ tokenAmount: digits(v).slice(0, 8) })} />
-          <div className="bf-bal"><span style={{ ...lbl, margin: 0 }}>Remaining balance</span><output aria-label="Remaining balance" style={{ display: 'block', padding: '4px 0 0', fontSize: 20, fontWeight: 700, color: balance > 0 ? '#a3352a' : balance < 0 ? '#b91c1c' : '#1f5f35' }}>{balance < 0 ? `Received is more than ${extra ? 'the total' : 'final'}` : rs(balance)}</output></div>
+          <F label="Token amount received (₹)" required inputMode="numeric" value={f.tokenAmount} bad={amountProblem(f.tokenAmount)} onChange={v => set({ tokenAmount: typedNumber(v) })} />
+          <div className="bf-bal"><span style={{ ...lbl, margin: 0 }}>Remaining balance</span><output aria-label="Remaining balance" style={{ display: 'block', padding: '4px 0 0', fontSize: 20, fontWeight: 700, color: balance > 0 ? '#a3352a' : balance < 0 ? '#b91c1c' : '#1f5f35' }}>{badMoney ? '—' : balance < 0 ? `Received is more than ${extra ? 'the total' : 'final'}` : rs(balance)}</output></div>
         </div>
         <h3 style={{ margin: '18px 0 4px', fontSize: 15, color: '#2b2b2b' }}>Payments received for the balance</h3>
         <p style={{ margin: '0 0 12px', fontSize: 13, color: '#6b5e4b' }}>Leave this empty until the guest pays. You can add each payment later in the booking.</p>
         {f.payments.map((p, i) => (
           <div key={i} role="group" aria-label={`Payment ${i + 1}`} style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
-            <input style={{ ...inp, flex: '1 1 120px', width: 'auto', minWidth: 0 }} aria-label="Amount (₹)" placeholder="Amount (₹)" required inputMode="numeric" value={p.amount} onChange={e => setPay(i, { amount: digits(e.target.value).slice(0, 8) })} />
+            <input style={{ ...inp, flex: '1 1 120px', width: 'auto', minWidth: 0 }} aria-label="Amount (₹)" placeholder="Amount (₹)" required inputMode="numeric" aria-invalid={!!amountProblem(p.amount)} value={p.amount} onChange={e => setPay(i, { amount: typedNumber(e.target.value) })} />
             <input style={{ ...inp, flex: '1 1 140px', width: 'auto', minWidth: 0 }} aria-label="Date" type="date" required value={p.date} onChange={e => setPay(i, { date: e.target.value })} />
             <select style={{ ...inp, flex: '1 1 120px', width: 'auto', minWidth: 0 }} aria-label="Paid by" value={p.mode} onChange={e => setPay(i, { mode: e.target.value })}>{PAY_MODES.map(m => <option key={m}>{m}</option>)}</select>
             <button type="button" className="ab ab-del" aria-label={`Remove payment ${i + 1}`} onClick={() => set({ payments: f.payments.filter((_, k) => k !== i) })}>✕</button>
+            {amountProblem(p.amount) && <p role="alert" style={{ ...wrongText, margin: 0, flexBasis: '100%' }}>{amountProblem(p.amount)}</p>}
           </div>
         ))}
         <button type="button" className="ab" onClick={() => set({ payments: [...f.payments, { amount: '', date: today(), mode: 'UPI' }] })}>+ Add payment</button>
@@ -452,7 +486,7 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
           <F label="Wi-Fi name" required maxLength={100} value={f.wifiName} onChange={v => set({ wifiName: v })} />
           <F label="Wi-Fi password" required maxLength={100} value={f.wifiPassword} onChange={v => set({ wifiPassword: v })} />
           <F label="Caretaker name" required maxLength={100} value={f.caretakerName} onChange={v => set({ caretakerName: v })} />
-          <F label="Caretaker number" required inputMode="tel" maxLength={60} value={f.caretakerPhone} onChange={v => set({ caretakerPhone: v })} />
+          <F label="Caretaker number" required inputMode="tel" maxLength={60} value={f.caretakerPhone} onChange={v => set({ caretakerPhone: phoneChars(v) })} />
         </div>
         {hasDemo(f) && <p style={{ ...warn, margin: '14px 0 0' }}>⚠ Demo details are filled in. Enter the real ones before you send the PDF to a guest. You only do it once per property.</p>}
       </Section>
@@ -509,7 +543,7 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
         <div className="bf-act">
         {err && <p role="alert">{err}</p>}
         <button className="ab ab-primary" disabled={busy}>{busy ? 'Saving…' : booking ? 'Save booking' : 'Create booking and PDF'}</button>
-        <button type="button" className="ab" onClick={onCancel}>Cancel</button>
+        <button type="button" className="ab" onClick={cancel}>Cancel</button>
         </div>
       </aside></div>
     </form>
@@ -577,7 +611,9 @@ function Payments({ b, closed, onSaved }: { b: Detail; closed: boolean /* no-sho
   const add = async (e: React.FormEvent) => {
     e.preventDefault()
     if (busy) return
+    if (amountProblem(amount)) return setErr(amountProblem(amount))
     if (!Number(amount)) return setErr('Enter the amount received.')
+    if (!date || date > today()) return setErr('Enter the day the money was received (not in the future).')
     if (Number(amount) > b.balance) return setErr(`Only ${rs(b.balance)} is left to pay.`)
     setBusy(true); const r = await api(`${BASE}/${b.id}/payments`, { method: 'POST', body: JSON.stringify({ amount: Number(amount), date, mode }) }); setBusy(false)
     if (r.ok) setErr(''); else setErr(r.error)
@@ -600,8 +636,8 @@ function Payments({ b, closed, onSaved }: { b: Detail; closed: boolean /* no-sho
         {b.payments.map(p => line(p.id!, p.mode, [fmtDay(p.date), p.by && `added by ${p.by}`].filter(Boolean).join(', '), p.amount, !closed && <button type="button" className="ab ab-del" aria-label={`Remove payment of ${rs(p.amount)}`} onClick={() => remove(p)}>Remove</button>))}
       </ul>
       {!closed && (b.balance > 0 ? <form onSubmit={add} noValidate className="bd-pay">
-        <div><label style={lbl} htmlFor={uid + 'a'}>Amount received (₹)</label><input id={uid + 'a'} style={inp} inputMode="numeric" value={amount} onChange={e => { setAmount(digits(e.target.value).slice(0, 8)); setErr('') }} /></div>
-        <div><label style={lbl} htmlFor={uid + 'd'}>Date</label><input id={uid + 'd'} style={inp} type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
+        <div><label style={lbl} htmlFor={uid + 'a'}>Amount received (₹)</label><input id={uid + 'a'} style={inp} inputMode="numeric" value={amount} onChange={e => { const v = typedNumber(e.target.value); setAmount(v); setErr(amountProblem(v)) }} /></div>
+        <div><label style={lbl} htmlFor={uid + 'd'}>Date</label><input id={uid + 'd'} style={inp} type="date" max={today()} value={date} onChange={e => setDate(e.target.value)} /></div>
         <div><label style={lbl} htmlFor={uid + 'm'}>Paid by</label><select id={uid + 'm'} style={inp} value={mode} onChange={e => setMode(e.target.value)}>{PAY_MODES.map(m => <option key={m}>{m}</option>)}</select></div>
         <button className="ab ab-primary" disabled={busy}>Add payment</button>
       </form> : <p style={{ margin: '14px 0 0', color: '#1f5f35', fontWeight: 600, fontSize: 14 }}>Paid in full ✓</p>)}
@@ -688,7 +724,7 @@ function BookingDetail({ id, created, onBack, onEdit }: { id: string; created: b
   const hotel = b.propertyCode.startsWith('HL')
   // dates, money and property are on top of the page
   const rows: [string, React.ReactNode][] = [
-    ['Mobile', [b.phone, ...phones].join('\n')], ['Email', [b.email, ...cc].join('\n')], ['Aadhaar', b.aadhaar?.replace(/(\d{4})(?=\d)/g, '$1 ')],
+    ['Mobile', [b.phone, ...phones].join('\n')], ['Email', [b.email, ...cc].join('\n')], b.idType === ID_LATER ? ['ID of the guest', 'Not given yet. Click Edit to add it.'] : [b.idType || 'Aadhaar', !b.idType || b.idType === 'Aadhaar' ? b.aadhaar?.replace(/(\d{4})(?=\d)/g, '$1 ') : b.aadhaar],
     ...(hotel ? [['Number of people', b.visitors || b.staying], ['Rooms', b.room ? `${b.room} × ${b.rooms || 1}` : 'Category not chosen']] as [string, React.ReactNode][] : [['People coming', b.visitors], ['People staying', String(b.staying)]] as [string, React.ReactNode][]),
     ...(gone ? [['No-show, you kept', rs(b.noShowKept!)] as [string, string]] : []), ['Extra amenities in the bill', b.extras.filter(x => x.qty).map(x => `${[x.name, x.time].filter(Boolean).join(', ')}: ${rs(amountOf(x.price) ?? 0)} × ${x.qty} = ${rs(extraCost(x))}`).join('\n')], ['Extra amenities, not taken', b.extras.filter(x => !x.qty).map(x => [x.name, x.price, x.time].filter(Boolean).join(', ')).join('\n')],
     ['Wi-Fi name', b.wifiName], ['Wi-Fi password', b.wifiPassword], ['Caretaker', [b.caretakerName, b.caretakerPhone].filter(Boolean).join(', ')], ['UPI for payment', [b.payTo.upiId, b.payTo.upiName].filter(Boolean).join(', ')], ['Additional information', b.notes],

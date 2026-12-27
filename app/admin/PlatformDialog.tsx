@@ -4,6 +4,9 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { PropertyItem } from '@/lib/types'
 import { isHotelStay } from '@/lib/urls'
 import { addDays, adminDateError, CLEARED, isDate, liveDateError, localToday, MAX_DATE, MIN_DATE, outdated, stayProblems } from '@/lib/stayDates'
+import { amountProblem, countProblem, numberOf, typedNumber } from '@/lib/amounts'
+import { limitProblem } from '@/lib/bookingLimits'
+import { isMobile, isName, MOBILE_WRONG, NAME_WRONG } from '@/lib/phones'
 import { api } from './BackendPanels'
 import { ask } from './askDialog'
 
@@ -50,16 +53,23 @@ export default function PlatformDialog({ start, properties, replacesBlock, onSav
   }
   const prop = properties.find(p => p.id === f.propertyId)
   const rooms = (prop?.roomTypes ?? []).map(r => r.name).filter(Boolean)
-  const digits = (v: string, n: number) => v.replace(/\D/g, '').slice(0, n)
   const synced = !!start.synced, gone = start.status === 'cancelled' // synced: property, site, number and dates are decided there
-  const keep = Number(f.amount || 0) - Number(f.commission || 0)
+  const keep = numberOf(f.amount) - numberOf(f.commission)
+  const wrong: Partial<Record<keyof typeof f, string>> = { amount: amountProblem(f.amount), commission: amountProblem(f.commission), guests: countProblem(f.guests), rooms: countProblem(f.rooms), guestName: f.guestName.length > 1 && !isName(f.guestName) ? `${NAME_WRONG}.` : '' }
+  // more than the property has; a saved booking is only checked again when these numbers were changed (same on the server)
+  const same = !!start.id && start.propertyId === f.propertyId && (start.room ?? '') === f.room && String(start.rooms || 1) === f.rooms && (start.guests ? String(start.guests) : '') === f.guests
+  const tooMany = rooms.length > 0 && f.rooms && !countProblem(f.rooms) && !numberOf(f.rooms) ? 'At least 1 room.' : same ? '' : limitProblem(prop, { room: rooms.includes(f.room) ? f.room : '', rooms: rooms.length ? numberOf(f.rooms) || 1 : 1, people: numberOf(f.guests) })
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); e.stopPropagation()
     if (busy) return
     const badDate = stayProblems(f.checkIn, f.checkOut)[0]; if (badDate) return setErr(adminDateError(badDate))
+    const bad = Object.values(wrong).find(Boolean); if (bad) return setErr(bad)
+    if (!waiting || f.guestName.trim()) if (!isName(f.guestName)) return setErr(`${NAME_WRONG}.`)
+    if (f.phone.trim() && !isMobile(f.phone)) return setErr(`${MOBILE_WRONG}, or leave it empty.`)
+    if (tooMany) return setErr(tooMany)
     if (keep < 0) return setErr('The commission cannot be more than the booking amount.')
     const { otherName, rooms: many, ...rest } = f
-    const body = { ...rest, ...(waiting && { guestName: f.guestName.trim() || start.guestName!, amount: f.amount || '0' }), platform: f.platform === 'Other' ? otherName : f.platform, room: rooms.includes(f.room) ? f.room : '', rooms: rooms.length ? Math.max(1, Number(many)) : 1 }
+    const body = { ...rest, ...(waiting && { guestName: f.guestName.trim() || start.guestName!, amount: f.amount || '0' }), platform: f.platform === 'Other' ? otherName : f.platform, room: rooms.includes(f.room) ? f.room : '', rooms: rooms.length ? Number(many) : 1 }
     const send = (extra: object) => api<PlatformBooking>(start.id ? `${BASE}/${start.id}` : BASE, { method: start.id ? 'PUT' : 'POST', body: JSON.stringify({ ...body, ...extra }) })
     const own = replacesBlock ? { replacesBlock: true } : {}
     setBusy(true)
@@ -72,7 +82,7 @@ export default function PlatformDialog({ start, properties, replacesBlock, onSav
     if (r.ok) onSaved(r.data); else setErr(r.error)
   }
   const field = (k: keyof typeof f, label: string, rest: React.InputHTMLAttributes<HTMLInputElement> = {}, clean = (v: string) => v) => (
-    <div><label htmlFor={uid + k}>{label}{rest.required ? ' *' : ''}</label><input id={uid + k} autoComplete="off" value={f[k]} onChange={e => set({ [k]: clean(e.target.value) })} {...rest} /></div>
+    <div><label htmlFor={uid + k}>{label}{rest.required ? ' *' : ''}</label><input id={uid + k} autoComplete="off" value={f[k]} onChange={e => set({ [k]: clean(e.target.value) })} aria-invalid={!!wrong[k]} {...rest} />{wrong[k] && <p role="alert" className="pfd-bad">{wrong[k]}</p>}</div>
   )
   return (
     <dialog ref={box} className="pfd" aria-labelledby={uid + 't'} onKeyDown={e => e.stopPropagation()} onCancel={e => { e.preventDefault(); close() }}>
@@ -90,7 +100,7 @@ export default function PlatformDialog({ start, properties, replacesBlock, onSav
             </select></div>
           {rooms.length > 0 && <div><label htmlFor={uid + 'r'}>Room category</label>
             <select id={uid + 'r'} value={f.room} onChange={e => set({ room: e.target.value })}><option value="">Not chosen</option>{Array.from(new Set(rooms)).map(r => <option key={r}>{r}</option>)}</select></div>}
-          {rooms.length > 0 && field('rooms', 'Number of rooms', { required: true, inputMode: 'numeric' }, v => digits(v, 3))}
+          {rooms.length > 0 && field('rooms', 'Number of rooms', { required: true, inputMode: 'numeric' }, v => typedNumber(v, 3))}
           <div className={f.platform === 'Other' ? '' : 'wide'}><label htmlFor={uid + 's'}>Platform *</label>
             <select id={uid + 's'} required disabled={synced} value={f.platform} onChange={e => set({ platform: e.target.value })}><option value="" disabled>Choose…</option>{[...PLATFORMS, 'Other'].map(x => <option key={x}>{x}</option>)}</select></div>
           {f.platform === 'Other' && field('otherName', 'Platform name', { required: true, disabled: synced, minLength: 2, maxLength: 40 })}
@@ -100,11 +110,12 @@ export default function PlatformDialog({ start, properties, replacesBlock, onSav
           {field('guestName', 'Guest name', { required: !waiting, minLength: 2, maxLength: 100 })}
           {field('phone', 'Mobile number', { inputMode: 'tel', maxLength: 20 }, v => v.replace(/[^\d+\s-]/g, ''))}
           <div className="wide">{field('email', 'Email', { type: 'email', maxLength: 200 })}</div>
-          {field('amount', 'Booking amount (₹)', { required: !waiting, inputMode: 'numeric' }, v => digits(v, 8))}
-          {field('commission', 'Platform commission (₹)', { inputMode: 'numeric', placeholder: '0' }, v => digits(v, 8))}
+          {field('amount', 'Booking amount (₹)', { required: !waiting, inputMode: 'numeric' }, v => typedNumber(v))}
+          {field('commission', 'Platform commission (₹)', { inputMode: 'numeric', placeholder: '0' }, v => typedNumber(v))}
           <p className="wide pfd-keep">You keep <b style={keep < 0 ? { color: '#b42318' } : undefined}>{rupees(keep)}</b></p>
-          {field('guests', 'Number of guests', { inputMode: 'numeric' }, v => digits(v, 3))}
+          {field('guests', 'Number of guests', { inputMode: 'numeric' }, v => typedNumber(v, 3))}
           {field('reference', 'Booking number on the platform', { maxLength: 60, disabled: synced && !!start.reference })}
+          {tooMany && <p role="alert" className="wide pfd-bad">{tooMany}</p>}
           <div className="wide"><label htmlFor={uid + 'pay'}>Payment status</label><select id={uid + 'pay'} value={f.paymentStatus} onChange={e => set({ paymentStatus: e.target.value })}><option value="">Not known</option>{PAYMENT.map(x => <option key={x}>{x}</option>)}</select></div>
           <div className="wide">{field('notes', 'Notes', { maxLength: 1000 })}</div>
           <p className="wide pfd-note">{prop && isHotelStay(prop) ? 'Hotel: choose the room category. It closes on the website when all its rooms are booked.' : 'These nights are shown as booked on the website as soon as you save.'}</p>

@@ -106,11 +106,11 @@ test('"Delete" then "Delete permanently" before saving really removes the proper
   await page.locator('button.ab-del').first().click()
   let dlg = page.getByRole('dialog')
   if (await dlg.count()) await dlg.getByRole('button', { name: /delete|recovery|yes/i }).first().click()
-  await page.locator('nav.adm-tabs button', { hasText: 'Recovery' }).first().click()
+  await page.locator('nav.adm-tabs button', { hasText: 'Recovery' }).first().click(); await page.getByRole('button', { name: 'Continue without saving' }).click() // the delete is not saved yet: asked first
   await page.getByRole('button', { name: /delete permanently|delete forever/i }).first().click()
   dlg = page.getByRole('dialog')
   if (await dlg.count()) await dlg.getByRole('button', { name: /forever|permanent|delete/i }).first().click()
-  // delete and "delete permanently" are saved straight away; only save if something is still pending
+  // both are on the website once saved
   await page.waitForTimeout(800)
   if (await page.locator('button.hb-save').isEnabled()) { await page.locator('button.hb-save').click(); await page.getByText('Saved ✓').waitFor() }
   const c = await admin.content()

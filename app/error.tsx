@@ -17,6 +17,7 @@ export default function Error({ error, reset }: { error: Error & { digest?: stri
         </p>
         <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
           <button onClick={() => reset()} style={{ background: '#1f3d2b', color: '#fff', padding: '12px 22px', borderRadius: 999, border: 'none', fontWeight: 600, cursor: 'pointer', fontSize: '1rem' }}>{t('site.errorRetry')}</button>
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a full load also clears whatever broke this page */}
           <a href="/" style={{ border: '1px solid #1f3d2b', color: '#1f3d2b', padding: '12px 22px', borderRadius: 999, textDecoration: 'none', fontWeight: 600 }}>{t('site.errorHome')}</a>
           <a href="/contact" style={{ border: '1px solid #1f3d2b', color: '#1f3d2b', padding: '12px 22px', borderRadius: 999, textDecoration: 'none', fontWeight: 600 }}>{t('site.errorContact')}</a>
         </div>

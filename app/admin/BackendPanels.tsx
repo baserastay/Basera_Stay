@@ -1,5 +1,5 @@
 'use client'
-// Admin tabs that use the Express + MongoDB backend (/api/v1/admin/*):
+// Admin tabs that use the Express + PostgreSQL backend (/api/v1/admin/*):
 // Overview (dashboard), Users.
 import { stayTypesOf } from '@/lib/propertyTypes'
 import { ask, askText, tell, tellViewer } from './askDialog'
@@ -48,14 +48,14 @@ export const fmt = (d?: string) => (d ? new Date(d).toLocaleString('en-IN', { da
 export const fmtDay = (d?: string) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 
 export function Notice({ status, error, onRetry }: { status: number; error: string; onRetry: () => void }) {
-  const notConnected = status === 404 || status === 0
+  const notConnected = status === 0 || (status === 404 && /^(Route not found|Request failed)/.test(error)) // any other 404: the server answered, this one thing is gone
   return (
     <div style={{ ...card, textAlign: 'center', padding: 36 }}>
       <div style={{ fontSize: 30, marginBottom: 8 }}>{notConnected ? '🔌' : '⚠️'}</div>
-      <h3 style={{ margin: '0 0 6px', color: G }}>{notConnected ? 'Backend not connected' : 'Could not load'}</h3>
+      <h3 style={{ margin: '0 0 6px', color: G }}>{notConnected ? 'Server not reachable' : status === 404 ? 'Not found' : 'Could not load'}</h3>
       <p style={{ margin: '0 auto 14px', color: '#6b5e4b', fontSize: 14, maxWidth: 460 }}>
         {notConnected
-          ? 'This section needs the Express + MongoDB backend. Start it (cd server && npm run dev) and set BACKEND_URL in .env.local, then restart the website.'
+          ? 'The website cannot reach its server right now. Check the internet connection and try again. On your own computer: start the server (cd server && npm run dev) and set BACKEND_URL in .env.local.'
           : error}
       </p>
       <button className="ab" onClick={onRetry}>Try again</button>
@@ -99,7 +99,7 @@ type PropStat = {
   occupancy: { next7: number; next30: number; thisMonth: number; bookedNext7: number; bookedNext30: number; bookedToday: boolean }
   nextFreeDate: string | null; upcomingStays: { from: string; to: string; nights: number }[]
   staysNext30?: { from: string; to: string; nights: number }[]
-  next30Days: { date: string; booked: boolean }[]; enquiries: EnqStats; issues: string[]
+  next30Days: { date: string; booked: boolean; blocked?: boolean /* by hand, no booking */ }[]; enquiries: EnqStats; issues: string[]; channelIssues?: string[] /* booking sites that do not fit the website */
 }
 type Summary = {
   generatedAt: string; toCollect: Due
@@ -195,13 +195,14 @@ function DailyBars({ data, title }: { data: { date: string; count: number }[]; t
 }
 
 // 30 small cells: one per night, filled = booked
-function AvailabilityStrip({ days }: { days: { date: string; booked: boolean }[] }) {
+const HATCH = 'repeating-linear-gradient(45deg,#cfc4b0 0 3px,#f3ede3 3px 6px)' // blocked by hand
+function AvailabilityStrip({ days }: { days: PropStat['next30Days'] }) {
   return (
     <div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(15, 1fr)', gap: 4 }}>
         {days.map((d, i) => (
-          <div key={d.date} role="img" title={`${dWeek(d.date)} ${dShort(d.date)}: ${d.booked ? 'Booked' : 'Available'}`} aria-label={`${dShort(d.date)} ${d.booked ? 'booked' : 'available'}`}
-            style={{ aspectRatio: '1', borderRadius: 4, background: d.booked ? ACCENT : TRACK, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: d.booked ? 'white' : INK2, fontWeight: i === 0 ? 700 : 400, outline: i === 0 ? '2px solid #1f3d2b' : 'none', outlineOffset: 1 }}>
+          <div key={d.date} role="img" title={`${dWeek(d.date)} ${dShort(d.date)}: ${d.booked ? 'Booked' : d.blocked ? 'Blocked by hand' : 'Available'}`} aria-label={`${dShort(d.date)} ${d.booked ? 'booked' : d.blocked ? 'blocked by hand' : 'available'}`}
+            style={{ aspectRatio: '1', borderRadius: 4, background: d.booked ? ACCENT : d.blocked ? HATCH : TRACK, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: d.booked ? 'white' : INK2, fontWeight: i === 0 ? 700 : 400, outline: i === 0 ? '2px solid #1f3d2b' : 'none', outlineOffset: 1 }}>
             {new Date(d.date + 'T00:00:00').getDate()}
           </div>
         ))}
@@ -209,6 +210,7 @@ function AvailabilityStrip({ days }: { days: { date: string; booked: boolean }[]
       <div style={{ display: 'flex', gap: 14, fontSize: 12, color: INK2, marginTop: 8 }}>
         <span><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: ACCENT, marginRight: 5 }} />Booked</span>
         <span><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: TRACK, marginRight: 5 }} />Available</span>
+        {days.some(d => d.blocked) && <span><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: HATCH, marginRight: 5 }} />Blocked by hand</span>}
         <span style={{ marginLeft: 'auto' }}>Outlined = today</span>
       </div>
     </div>
@@ -240,7 +242,7 @@ function RecentEnquiries({ list, onAll }: { list: EnqRecent[]; onAll: () => void
   )
 }
 
-export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, stayTypes, onDiscard }: { report: (ids: string[] | null, label: string, reload: () => void) => React.ReactNode /* null = every property */; onGo: (tab: 'enquiries' | 'users' | 'properties' | 'bookings') => void; onOpenProperty: (id: string) => void; unsaved?: boolean; stayTypes?: StayTypes; onDiscard?: () => void }) {
+export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, stayTypes, onDiscard }: { report: (ids: string[] | null, label: string, reload: () => void) => React.ReactNode /* null = every property */; onGo: (tab: 'enquiries' | 'users' | 'properties' | 'bookings' | 'channels') => void; onOpenProperty: (id: string) => void; unsaved?: boolean; stayTypes?: StayTypes; onDiscard?: () => void }) {
   const SK = stayTypesOf(stayTypes)
   const chip = (k: string, small = false) => <span style={{ background: SK.get(k).color, color: 'white', fontSize: 12, fontWeight: 700, padding: small ? '1px 8px' : '3px 10px', borderRadius: 999, whiteSpace: 'nowrap' }}>{SK.get(k).icon} {SK.get(k).one}</span>
   const [res, setRes] = useState<ApiResult<Summary> | null>(null)
@@ -333,7 +335,7 @@ export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, 
         <div style={{ display: 'grid', gap: 16 }}>
           {kindScope && (
             <div style={{ ...card, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: SK.get(kindScope).soft, borderLeft: `5px solid ${SK.get(kindScope).color}` }}>
-              {chip(kindScope)} <span style={{ fontSize: 14, color: INK2 }}>Showing only {SK.get(kindScope).label.toLowerCase()}: numbers, enquiries and bookings below are for these {s.propertyStats.length} properties.</span>
+              {chip(kindScope)} <span style={{ fontSize: 14, color: INK2 }}>Showing only {SK.get(kindScope).label.toLowerCase()}: numbers, enquiries and bookings below are for {s.propertyStats.length === 1 ? 'this 1 property' : `these ${s.propertyStats.length} properties`}.</span>
               <button className="ab" style={{ marginLeft: 'auto' }} onClick={() => setScope('all')}>Show all</button>
             </div>
           )}
@@ -342,14 +344,14 @@ export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, 
               {usedKinds.map(k => {
                 const t = s0.kinds![k]
                 return (
-                  <div key={k} role="button" tabIndex={0} onClick={() => setScope(`kind:${k}`)} onKeyDown={e => { if (e.key === 'Enter') setScope(`kind:${k}`) }}
+                  <div key={k} role="button" tabIndex={0} onClick={() => setScope(`kind:${k}`)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setScope(`kind:${k}`) } }}
                     style={{ ...card, cursor: 'pointer', borderTop: `4px solid ${SK.get(k).color}` }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
                       {chip(k)}<b style={{ fontSize: 15 }}>{SK.get(k).label}</b>
                       <span style={{ marginLeft: 'auto', fontSize: 12, color: INK3 }}>Details →</span>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8, fontSize: 12, color: INK2 }}>
-                      {([[t.properties.live, 'properties'], [`${t.properties.occupancyNext30Days}%`, 'booked · 30d'], [t.properties.occupiedToday, 'booked tonight'], [t.enquiries.new, 'new enquiries']] as const).map(([v, l]) => (
+                      {([[t.properties.live, t.properties.live === 1 ? 'property' : 'properties'], [`${t.properties.occupancyNext30Days}%`, 'booked · 30d'], [t.properties.occupiedToday, 'booked tonight'], [t.enquiries.new, t.enquiries.new === 1 ? 'new enquiry' : 'new enquiries']] as const).map(([v, l]) => (
                         <div key={l}><div style={{ fontSize: 22, fontWeight: 600, color: '#1f1f1f', fontVariantNumeric: 'tabular-nums' }}>{v}</div>{l}</div>
                       ))}
                     </div>
@@ -362,9 +364,9 @@ export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, 
           <div className="t2" style={grid(210)}>
             <Tile label="New enquiries" value={s.enquiries.new} onClick={() => onGo('enquiries')} sub={<><Delta now={s.enquiries.last7Days} prev={s.enquiries.prev7Days} /> · {s.enquiries.last7Days} this week</>} />
             {collect(s.toCollect)}
-            <Tile label="Booked tonight" value={<>{s.properties.occupiedToday}<span style={{ fontSize: 16, color: INK3 }}> / {s.properties.live}</span></>} sub={`Next 7 days: ${s.properties.occupancyNext7Days}% occupied (${s.properties.bookedNightsNext7Days} nights)`} />
+            <Tile label="Booked tonight" value={<>{s.properties.occupiedToday}<span style={{ fontSize: 16, color: INK3 }}> / {s.properties.visible}</span></>} sub={`Next 7 days: ${s.properties.occupancyNext7Days}% occupied (${s.properties.bookedNightsNext7Days} ${s.properties.bookedNightsNext7Days === 1 ? 'night' : 'nights'})${s.properties.hidden ? ', without hidden properties' : ''}`} />
             <Tile label="Properties on website" value={s.properties.visible} onClick={() => onGo('properties')}
-              sub={[s.properties.hidden && `${s.properties.hidden} hidden`, s.properties.inRecovery && `${s.properties.inRecovery} in Recovery`, s.properties.needAttention && `${s.properties.needAttention} need attention`].filter(Boolean).join(' · ') || 'All live and complete'} />
+              sub={[s.properties.hidden && `${s.properties.hidden} hidden`, s.properties.inRecovery && `${s.properties.inRecovery} in Recovery`, s.properties.needAttention && `${s.properties.needAttention} ${s.properties.needAttention === 1 ? 'needs' : 'need'} attention`].filter(Boolean).join(' · ') || 'All live and complete'} />
           </div>
 
           {report(kindScope ? s.propertyStats.map(p => p.id) : null, kindScope ? SK.get(kindScope).label : 'All properties', () => load(true))}
@@ -440,8 +442,15 @@ export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, 
           <div style={grid(300)}>
             <div style={card}>
               <b style={{ fontSize: 15 }}>Needs attention</b>
-              {s.propertyStats.every(p => !p.issues.length) ? <p style={{ color: INK3, fontSize: 14 }}>✓ Every property has photos, description, amenities, price and map.</p> : (
+              {s.propertyStats.every(p => !p.issues.length && !p.channelIssues?.length) ? <p style={{ color: INK3, fontSize: 14 }}>✓ Every property has photos, description, amenities, price and map.</p> : (
                 <ul style={{ margin: '10px 0 0', padding: 0, listStyle: 'none', display: 'grid', gap: 8 }}>
+                  {s.propertyStats.filter(p => p.channelIssues?.length).map(p => (
+                    <li key={'c' + p.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap', fontSize: 13 }}>
+                      <span aria-hidden="true">🔗</span>
+                      <span style={{ flex: '1 1 180px' }}><b>{p.title}</b>{p.channelIssues!.map(t => <span key={t} style={{ display: 'block', color: INK2 }}>{t}.</span>)}</span>
+                      <button className="ab" style={{ height: 30 }} aria-label={`Open Channel Manager for ${p.title}`} onClick={() => onGo('channels')}>Channel Manager</button>
+                    </li>
+                  ))}
                   {s.propertyStats.filter(p => p.issues.length).map(p => (
                     <li key={p.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap', fontSize: 13 }}>
                       <span aria-hidden="true">⚠️</span>
@@ -518,6 +527,7 @@ export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, 
 
           <div style={card}>
             <b style={{ fontSize: 15 }}>Listing health</b>
+            {prop.channelIssues?.map(t => <p key={t} style={{ fontSize: 14, color: '#8a5a12', margin: '8px 0 0' }}>🔗 {t}. <button className="ab" style={{ height: 30 }} onClick={() => onGo('channels')}>Channel Manager</button></p>)}
             {prop.issues.length === 0 ? <p style={{ fontSize: 14, color: '#1f6b34', margin: '8px 0 0' }}>✓ Looks complete: photos, description, amenities, price and map are all set.</p> : (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
                 {prop.issues.map(i => <Badge key={i} text={i} tone="red" />)}
@@ -675,7 +685,7 @@ export function UsersPanel() {
           <input type="checkbox" checked={showAll} onChange={e => setShowAll(e.target.checked)} /> Show all accounts
         </label>
       </div>
-      {showAll && <p style={{ margin: '-6px 0 14px', fontSize: 13, color: '#8a5a12' }}>Also showing accounts without admin access (for example created through the website's sign-up). Only give admin access to people you know.</p>}
+      {showAll && <p style={{ margin: '-6px 0 14px', fontSize: 13, color: '#8a5a12' }}>Also showing accounts without admin access (for example created through the website’s sign-up). Only give admin access to people you know.</p>}
       {!res ? <Skeleton />
         : !res.ok ? <Notice {...res} onRetry={load} />
         : res.data.length === 0 ? <EmptyState icon="👤" title={showAll ? 'No one found.' : 'No one matches.'}>{!showAll && 'Tick “Show all accounts” to see accounts without access.'}</EmptyState>

@@ -162,7 +162,7 @@ Errors: `{ "success": false, "error": "message", "details"?: [{field, message}] 
 | POST | `/backups/:id/restore` | put the site back to that backup → `{ version }`. The current state is backed up first, so a restore can be undone |
 | GET | `/enquiries?status=&search=&page=` | inbox |
 | PATCH / DELETE | `/enquiries/:id` `{ status?, adminNote? }` | update / delete |
-| POST | `/uploads` (multipart `files`) | → `{ urls: [...] }` |
+| POST | `/uploads` (multipart `files`) | → `{ urls: [...], files: [...] }`; with S3 a photo that is already there is not stored again (`files[i].duplicate`; with `files[i].alike` it only looks the same: send it again with the field `anyway=1` to store it) |
 
 ### Compatibility endpoints (used by the current frontend)
 | Method | Path | Used by |
@@ -170,6 +170,8 @@ Errors: `{ "success": false, "error": "message", "details"?: [{field, message}] 
 | GET | `/api/content` | website + admin (visitors never get hidden/deleted properties). Admins also get `nextPropertyId`: the id a new property must use |
 | PUT | `/api/content` | admin "Save changes" (admin only). `version` (from the last GET / save) is required. `contact` / `stayTypes` are left untouched when not sent |
 | POST | `/api/upload` | admin photo/video upload |
+| GET | `/api/media?property=<id>` | admin: every photo/video in S3 (“Choose from S3”), also those put there by hand |
+| POST | `/api/media/use` | admin: `{ property, bucket, key }` → `{ url }`, the photo is now this property's |
 | GET / POST / DELETE | `/api/admin/login` | admin login screen (`{ username, password }`) |
 
 ---

@@ -2,7 +2,8 @@
 //
 // Starts a throwaway copy of the whole site — a wiped PostgreSQL test database, the API (server/) and the Next.js
 // website — seeds it with a few properties, runs every tests/e2e/*.test.mjs in a real browser, then
-// stops everything. It never touches the real database, server/.env or public/uploads.
+// stops everything. Every test file starts with a freshly seeded database and a new API, so bookings, wrong logins and
+// enquiries of one file never change the result of another. It never touches the real database, server/.env or public/uploads.
 //
 // Needs Google Chrome installed (or set PW_CHANNEL=msedge / PW_EXECUTABLE=/path/to/chromium).
 // Options:  E2E_WEB_PORT / E2E_API_PORT · E2E_DATABASE_URL (default postgres://<you>@localhost:5432/basera_e2e_test;
@@ -14,6 +15,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fakeS3 } from '../../server/tests/fakeS3.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const SERVER = path.join(ROOT, 'server')
@@ -32,7 +34,7 @@ function run(cmd, args, opts, { waitFor, name }) {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { ...opts, stdio: ['ignore', 'pipe', 'pipe'] })
     children.push(child)
-    const log = fs.createWriteStream(path.join(tmp, `${name}.log`))
+    const log = fs.createWriteStream(path.join(tmp, `${name}.log`), { flags: 'a' })
     let out = ''
     const onData = d => { log.write(d); out += d; if (waitFor && waitFor.test(out)) resolve(child) }
     child.stdout.on('data', onData); child.stderr.on('data', onData)
@@ -86,9 +88,6 @@ try {
   try {
     if (!(await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [dbName])).rowCount) await admin.query(`CREATE DATABASE "${dbName}"`)
   } finally { await admin.end() }
-  const db = new pg.Client({ connectionString: DB_URL })
-  await db.connect()
-  try { await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public') } finally { await db.end() }
   fs.mkdirSync(path.join(tmp, 'uploads'))
   fs.writeFileSync(path.join(tmp, 'content.json'), JSON.stringify(fixture()))
 
@@ -96,11 +95,23 @@ try {
   const apiEnv = {
     PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: 'development', MAP_LOOKUP: 'off', PORT: String(API_PORT), HOST: '127.0.0.1',
     DATABASE_URL: DB_URL, JWT_SECRET: 'e2e-only-secret-0123456789-0123456789-0123456789', JWT_EXPIRES_IN: '12h',
-    COOKIE_NAME: 'fs_token', CORS_ORIGINS: `http://localhost:${WEB_PORT}`, UPLOAD_DIR: path.join(tmp, 'uploads'), MAX_UPLOAD_MB: '5',
+    COOKIE_NAME: 'fs_token', CORS_ORIGINS: `http://localhost:${WEB_PORT}`, UPLOAD_DIR: path.join(tmp, 'uploads'), MAX_UPLOAD_MB: '5', API_LIMIT: '100000', // all tests come from one address
     ADMIN_EMAIL: ADMIN.email, ADMIN_USERNAME: ADMIN.username, ADMIN_PASSWORD: ADMIN.password, ADMIN_NAME: 'E2E Admin',
   }
-  await run(process.execPath, ['src/scripts/seed.js', `--file=${path.join(tmp, 'content.json')}`], { cwd: SERVER, env: apiEnv }, { name: 'seed' })
-  await run(process.execPath, ['src/server.js'], { cwd: SERVER, env: apiEnv }, { name: 'api', waitFor: /PostgreSQL connected/ })
+  // s3*.test.mjs run with photos on S3 (a stand-in, never AWS); all other files with photos on disk
+  const s3 = await fakeS3()
+  s3.buckets.add('e2e-media')
+  const s3Env = { S3_BUCKET_MODE: 'shared', S3_BUCKET: 'e2e-media', AWS_REGION: 'ap-south-1', AWS_ENDPOINT_URL: s3.url, AWS_ACCESS_KEY_ID: 'test', AWS_SECRET_ACCESS_KEY: 'test' }
+  let api
+  const freshApi = async (file = '') => {
+    if (api && api.exitCode === null) { const gone = new Promise(r => api.on('exit', r)); api.kill('SIGTERM'); const hard = setTimeout(() => api.kill('SIGKILL'), 3000); await gone; clearTimeout(hard) }
+    const db = new pg.Client({ connectionString: DB_URL })
+    await db.connect()
+    try { await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public') } finally { await db.end() }
+    await run(process.execPath, ['src/scripts/seed.js', `--file=${path.join(tmp, 'content.json')}`], { cwd: SERVER, env: apiEnv }, { name: 'seed' })
+    api = await run(process.execPath, ['src/server.js'], { cwd: SERVER, env: path.basename(file).startsWith('s3') ? { ...apiEnv, ...s3Env } : apiEnv }, { name: 'api', waitFor: /PostgreSQL connected/ })
+  }
+  await freshApi()
   await run(process.execPath, [path.join(ROOT, 'node_modules/next/dist/bin/next'), 'dev', '-p', String(WEB_PORT)],
     { cwd: ROOT, env: { ...process.env, BACKEND_URL: `http://127.0.0.1:${API_PORT}`, NEXT_DIST_DIR: DIST, NEXT_TELEMETRY_DISABLED: '1' } },
     { name: 'web', waitFor: /Ready in/ })
@@ -111,11 +122,17 @@ try {
 
   const only = process.argv[2]
   const files = fs.readdirSync(path.join(ROOT, 'tests/e2e')).filter(f => f.endsWith('.test.mjs') && (!only || f.includes(only))).map(f => path.join('tests/e2e', f))
-  const test = spawn(process.execPath, ['--test', '--test-concurrency=1', '--test-force-exit', ...files], {
-    cwd: ROOT, stdio: 'inherit',
-    env: { ...process.env, E2E_BASE: base, E2E_API: `http://127.0.0.1:${API_PORT}`, E2E_ADMIN_USER: ADMIN.username, E2E_ADMIN_PASS: ADMIN.password, E2E_TMP: tmp },
-  })
-  code = await new Promise(r => test.on('exit', c => r(c ?? 1)))
+  const failed = []
+  for (const [i, file] of files.entries()) {
+    if (i || path.basename(file).startsWith('s3')) await freshApi(file)
+    const test = spawn(process.execPath, ['--test', '--test-concurrency=1', '--test-force-exit', file], {
+      cwd: ROOT, stdio: 'inherit',
+      env: { ...process.env, E2E_BASE: base, E2E_API: `http://127.0.0.1:${API_PORT}`, E2E_ADMIN_USER: ADMIN.username, E2E_ADMIN_PASS: ADMIN.password, E2E_TMP: tmp, E2E_S3: s3.url },
+    })
+    if (await new Promise(r => test.on('exit', c => r(c ?? 1)))) failed.push(file)
+  }
+  code = failed.length || !files.length ? 1 : 0
+  console.log(!files.length ? `\n❌ no test file matches "${only}"` : failed.length ? `\n❌ ${failed.length} of ${files.length} test files failed:\n  ${failed.join('\n  ')}` : `\n✅ all ${files.length} test files passed`)
   if (process.env.E2E_KEEP) { console.log(`\nServers kept running: ${base} (admin: ${ADMIN.username} / ${ADMIN.password}). Ctrl+C to stop.`); await new Promise(r => process.on('SIGINT', r)) }
 } catch (e) {
   console.error('❌ e2e setup failed:', e.message)

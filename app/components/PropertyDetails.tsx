@@ -842,7 +842,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               <line x1="9" y1="3" x2="9" y2="21"></line>
               <line x1="3" y1="9" x2="21" y2="9"></line>
             </svg>
-            {t(rooms.length && property.bathrooms === 1 ? 'property.washroomOne' : 'property.bathrooms', { n: property.bathrooms })}
+            {t(property.bathrooms !== 1 ? 'property.bathrooms' : rooms.length ? 'property.washroomOne' : 'property.bathroomOne', { n: property.bathrooms })}
           </div>
 
           {/* Beds Tag (only when the admin set it) */}

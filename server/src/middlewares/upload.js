@@ -6,11 +6,11 @@ import multer from 'multer'
 import { env } from '../config/env.js'
 import { ApiError } from '../utils/ApiError.js'
 import { compressUploads } from '../utils/compressImage.js'
-import { s3Enabled, siteToS3, SITE, isPropertyId, storePropertyFiles } from '../utils/propertyStorage.js'
+import { EXT, MAGIC, firstBytes } from '../utils/mediaTypes.js'
+import { fingerprint, ownerOf, storeNewFiles } from '../utils/mediaLibrary.js'
+import { s3Enabled, siteToS3, SITE } from '../utils/propertyStorage.js'
 
 fs.mkdirSync(env.uploadDir, { recursive: true })
-
-const EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/avif': '.avif', 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov' }
 
 // Same as multer.diskStorage, plus: when an upload is cut off mid-file, the half-written file is closed and removed
 // (diskStorage leaves it on disk with its file handle open).
@@ -37,22 +37,6 @@ const multerUpload = multer({
 })
 
 // The browser only *claims* a type. Check the first bytes really are that kind of image/video.
-const at = (b, offset, text) => b.subarray(offset, offset + text.length).toString('latin1') === text
-const isoBox = b => ['ftyp', 'moov', 'mdat', 'free', 'skip', 'wide', 'pnot'].some(t => at(b, 4, t)) // MP4 / MOV / AVIF container
-const MAGIC = {
-  'image/jpeg': b => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
-  'image/png': b => at(b, 0, '\x89PNG\r\n\x1a\n'),
-  'image/gif': b => at(b, 0, 'GIF87a') || at(b, 0, 'GIF89a'),
-  'image/webp': b => at(b, 0, 'RIFF') && at(b, 8, 'WEBP'),
-  'image/avif': b => at(b, 4, 'ftyp') && ['avif', 'avis', 'mif1', 'msf1'].some(t => at(b, 8, t)),
-  'video/mp4': isoBox,
-  'video/quicktime': isoBox,
-  'video/webm': b => b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3,
-}
-async function firstBytes(file) {
-  const fh = await fs.promises.open(file.path, 'r')
-  try { const { buffer, bytesRead } = await fh.read(Buffer.alloc(16), 0, 16, 0); return buffer.subarray(0, bytesRead) } finally { await fh.close() }
-}
 async function checkContents(req, _res, next) {
   try {
     for (const f of req.files ?? []) {
@@ -85,7 +69,8 @@ export const upload = {
     },
     checkContents,
     // photos are made web-sized here, before storeUploads() puts them on S3 / disk
-    (req, _res, next) => compressUploads(req.files).then(() => next(), next),
+    // (the original's fingerprint is taken first: it is how the same photo is recognised later)
+    (req, _res, next) => (s3Enabled() ? fingerprint(req.files) : Promise.resolve()).then(() => compressUploads(req.files)).then(() => next(), next),
   ],
 }
 
@@ -94,14 +79,17 @@ export const publicUrl = file => `/uploads/${path.basename(file.path)}`
 // After upload.array(): photos of a property (form field "property" = its id) go to that property's S3 bucket
 // when S3 is set up; everything else (hero slides, logos, reviews…) goes to the site/ folder of the shared
 // bucket (S3_BUCKET_MODE=shared), or stays on disk under /uploads in per-property mode / without S3.
+// A photo that is already in S3 is not stored again. Answers { urls, files }: urls = the photos stored now,
+// files = one entry per file sent (see storeNewFiles).
 export async function storeUploads(req) {
-  const pid = typeof req.body?.property === 'string' ? req.body.property.trim() : ''
-  if (pid && !isPropertyId(pid)) throw ApiError.badRequest('Invalid property id')
+  const pid = ownerOf(req.body?.property)
+  const anyway = req.body?.anyway === '1' // “Upload as a new photo”: it only looks like one that is there
+  let files
   if (pid && s3Enabled()) {
     // name/code the admin panel sent: only used for a property that is not saved yet (the database wins otherwise)
     const text = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n) : '')
-    return storePropertyFiles(pid, req.files, { name: text(req.body?.propertyName, 200), code: text(req.body?.propertyCode, 20).toUpperCase() })
-  }
-  if (!pid && siteToS3()) return storePropertyFiles(SITE, req.files)
-  return req.files.map(publicUrl)
+    files = await storeNewFiles(pid, req.files, { name: text(req.body?.propertyName, 200), code: text(req.body?.propertyCode, 20).toUpperCase() }, anyway)
+  } else if (!pid && siteToS3()) files = await storeNewFiles(SITE, req.files, undefined, anyway)
+  else files = req.files.map(f => ({ name: f.originalname, url: publicUrl(f) }))
+  return { urls: files.filter(f => f.url && !f.repeated).map(f => f.url), files }
 }

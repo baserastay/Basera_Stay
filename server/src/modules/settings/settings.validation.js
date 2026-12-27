@@ -32,7 +32,7 @@ export const textsSchema = z.record(z.string().max(100).regex(/^[\w.-]+$/, 'Inva
 export const contactSchema = z.object({
   formTitle: s(200, 'Send Us a Message'), formSubtitle: s(300), buttonText: s(60, 'Send Us a Message'),
   successTitle: s(200, 'Message Sent Successfully!'), successMessage: s(1000),
-  phones: z.array(z.object({ number: s(30), whatsapp: z.string().trim().regex(/^\d{0,15}$/, 'WhatsApp number must be digits only').default('') })).max(10).default([]),
+  phones: z.array(z.object({ number: z.string().trim().max(30).regex(/^[\d\s+().-]*$/, 'Phone number: digits only, e.g. +91 92112 55393').default(''), whatsapp: z.string().trim().regex(/^\d{0,15}$/, 'WhatsApp number must be digits only').default('') })).max(10).default([]),
   // footer / contact details (empty = the website uses its built-in default)
   email: z.string().trim().max(120).regex(/^(\S+@\S+\.\S+)?$/, 'Enter a valid email address').default(''),
   instagram: z.string().trim().max(300).regex(/^(https:\/\/\S+)?$/, 'Instagram link must start with https://').default(''),

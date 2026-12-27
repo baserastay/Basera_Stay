@@ -361,12 +361,14 @@ test('admin resets a user password: old password stops working, new one works', 
   assert.equal((await request(app).post('/api/v1/auth/login').set('X-Forwarded-For', '10.6.6.3').send({ login: 'FORGET', password: 'newpass456' })).status, 200)
 })
 
+/** Real bookings for these nights: dates only blocked by hand do not count as booked */
+const bookNights = async (a, propertyId, nights) => { for (const d of nights) { const out = new Date(Date.parse(d) + 86_400_000).toISOString().slice(0, 10), r = await a.post('/api/v1/admin/platform-bookings').send({ propertyId, platform: 'Airbnb', guestName: 'Asha', checkIn: d, checkOut: out, amount: 1000, allowOverlap: true }); assert.equal(r.status, 201, JSON.stringify(r.body)) } }
 test('dashboard: per-property stats, enquiries linked by id or title', async () => {
   const a = await adminAgent()
   const p = (await a.post('/api/v1/admin/properties').send({ title: 'Dash Farm', images: ['/1.jpg'] })).body.data
   const d = new Date(); const k = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
   const t0 = k(d); d.setDate(d.getDate() + 1); const t1 = k(d); d.setDate(d.getDate() + 2); const t3 = k(d)
-  await a.patch(`/api/v1/admin/properties/${p.id}/availability`).send({ block: [t0, t1, t3] })
+  await bookNights(a, p.id, [t0, t1, t3])
   await request(app).post('/api/v1/enquiries').send({ name: 'By Id', phone: '9876543210', propertyId: p.id, source: 'property' })
   await request(app).post('/api/v1/enquiries').send({ name: 'By Title', phone: '9876543211', propertyTitle: 'dash farm', source: 'contact' })
   const r = await a.get('/api/v1/admin/dashboard'); assert.equal(r.status, 200)
@@ -390,7 +392,8 @@ test('Overview reflects every kind of change made anywhere', async () => {
   const c = (await a.get('/api/content')).body
   c.properties.push({ id: '900', title: 'Overview Farm', images: ['/o.jpg'], bookedDates: [key(0), key(1)] })
   assert.equal((await a.put('/api/content').send(c)).status, 200)
-  let d = await dash(); let p = d.propertyStats.find(x => x.id === '900')
+  let d = await dash(); { const s = d.propertyStats.find(x => x.id === '900'); assert.equal(s.occupancy.bookedNext7, 0, 'blocked by hand is not booked'); assert.equal(s.occupancy.bookedToday, false); assert.deepEqual(s.upcomingStays, []); assert.equal(s.next30Days[0].blocked, true); assert.equal(s.nextFreeDate, key(2)) }
+  await bookNights(a, '900', [key(0), key(1)]); d = await dash(); let p = d.propertyStats.find(x => x.id === '900')
   assert.ok(p, 'new property appears'); assert.equal(d.properties.live, before.properties.live + 1)
   assert.equal(p.occupancy.bookedToday, true); assert.equal(p.occupancy.bookedNext7, 2)
   assert.equal(d.properties.occupiedToday, before.properties.occupiedToday + 1)
@@ -398,8 +401,8 @@ test('Overview reflects every kind of change made anywhere', async () => {
   // 2. dates blocked via the availability API
   await a.patch('/api/v1/admin/properties/900/availability').send({ block: [key(2), key(3)], unblock: [key(0)] })
   d = await dash(); p = d.propertyStats.find(x => x.id === '900')
-  assert.equal(p.occupancy.bookedToday, false); assert.equal(p.occupancy.bookedNext7, 3)
-  assert.equal(p.nextFreeDate, key(0))
+  assert.equal(p.occupancy.bookedToday, true); assert.equal(p.occupancy.bookedNext7, 2)
+  assert.equal(p.nextFreeDate, key(4), 'blocked nights are not free')
 
   // 3. enquiries from the property page (id) and contact page (id + title) and a status change
   await request(app).post('/api/v1/enquiries').set('X-Forwarded-For', '10.90.0.1').send({ name: 'Prop Form', phone: '9876500001', propertyId: '900', propertyTitle: 'Overview Farm', source: 'property' })
@@ -422,6 +425,7 @@ test('Overview reflects every kind of change made anywhere', async () => {
   // 5. hide → counts as hidden; delete → leaves the list, enquiries become "unassigned"; restore → back
   await a.patch('/api/v1/admin/properties/900/hide')
   d = await dash(); assert.equal(d.properties.hidden, before.properties.hidden + 1); assert.equal(d.propertyStats.find(x => x.id === '900').hidden, true)
+  assert.equal(d.properties.occupiedToday, before.properties.occupiedToday, 'a hidden property does not count as booked'); assert.equal(d.properties.bookedNightsNext7Days, before.properties.bookedNightsNext7Days)
   await a.patch('/api/v1/admin/properties/900/unhide')
   await a.delete('/api/v1/admin/properties/900')
   d = await dash()
@@ -448,7 +452,7 @@ test('Overview: all bookings in the next 30 days per property', async () => {
   const p = (await a.post('/api/v1/admin/properties').send({ title: 'Stays Farm' })).body.data
   // 7 separate stays inside 30 days + one running past day 30 + one after
   const days = [1, 3, 4, 7, 10, 11, 12, 15, 20, 25, 28, 29, 30, 31, 40].map(key)
-  await a.patch(`/api/v1/admin/properties/${p.id}/availability`).send({ block: days })
+  await bookNights(a, p.id, days)
   const s = (await a.get('/api/v1/admin/dashboard')).body.data.propertyStats.find(x => x.id === p.id)
   assert.deepEqual(s.staysNext30.map(x => x.nights), [1, 2, 1, 3, 1, 1, 1, 2], 'no 5-item limit, stay cut at day 30, day 40 excluded')
   assert.equal(s.staysNext30.at(-1).to, key(29))

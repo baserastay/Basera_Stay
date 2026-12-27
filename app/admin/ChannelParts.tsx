@@ -33,8 +33,8 @@ function LinkBox({ label, url }: { label: string; url: string }) {
 const Dot = ({ tone, children }: { tone: Tone; children: ReactNode }) => <p className="lk-state"><i className={tone} />{children}</p>
 
 /** Both directions between this website and one platform, for a property or one room category */
-export function LinkPair({ link, site, channel, propertyId, room, count, online, minutes, onChanged }: {
-  link?: Link; site: string; channel: string; propertyId: string; room: string; count: number | null; online: boolean; minutes: number; onChanged: (said: string) => void
+export function LinkPair({ link, account = '', site, channel, propertyId, room, count, online, minutes, onChanged }: {
+  link?: Link; account?: string; site: string; channel: string; propertyId: string; room: string; count: number | null; online: boolean; minutes: number; onChanged: (said: string) => void
 }) {
   const id = useId(), has = !!link?.hasImport, linkId = link?.id
   const [theirs, setTheirs] = useState<{ url?: string; error?: string } | null>(null), [edit, setEdit] = useState(false), [url, setUrl] = useState(''), [busy, setBusy] = useState(''), [err, setErr] = useState('')
@@ -51,7 +51,7 @@ export function LinkPair({ link, site, channel, propertyId, room, count, online,
     if (!r.ok) { setErr(r.error); return }
     setEdit(false); setUrl(''); setTurn(n => n + 1); onChanged(said)
   }
-  const make = (importUrl: string, said: string) => send(importUrl ? 'theirs' : 'ours', '/links', 'POST', { provider: 'ical', channel, propertyId, room, importUrl }, said)
+  const make = (importUrl: string, said: string) => send(importUrl ? 'theirs' : 'ours', '/links', 'POST', { provider: 'ical', channel, propertyId, room, account, importUrl }, said)
   const save = () => (link ? send('theirs', `/links/${link.id}`, 'PATCH', { importUrl: url }, `The link of ${site} is saved.`) : make(url, `${site} is connected. Now add our link there.`))
   const another = async () => { if (link && await ask({ title: 'Make a new link?', text: `The old link stops working at once. Put the new one into ${site}, otherwise dates booked here stay open there.`, yes: 'Make new link', no: 'Keep the old one', danger: true })) send('ours', `/links/${link.id}/new-link`, 'POST', null, `New link made. Add it in ${site} and delete the old one there.`) }
   const drop = async () => { if (link && await ask({ title: `Remove the link of ${site}?`, text: `Bookings from ${site} then no longer come in. Bookings already saved stay.`, yes: 'Remove link', no: 'Keep', danger: true })) send('theirs', `/links/${link.id}`, 'PATCH', { importUrl: '' }, `The link of ${site} is removed.`) }

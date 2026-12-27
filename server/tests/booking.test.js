@@ -347,11 +347,11 @@ test('guest did not come: dates are free, only the kept money counts, and it can
 
 test('later payments: added, limited to what is left, kept by an edit, in the PDF; extra amenities go to the property', async () => {
   const p = (await a.post('/api/v1/admin/properties').send({ title: 'Pay Farm' })).body.data.id
-  const b = x => body({ propertyId: p, allowOverlap: true, checkIn: '2033-01-10', checkOut: '2033-01-11', payments: [{ amount: 1000, date: '2030-01-02', mode: 'Cash' }], ...x })
+  const b = x => body({ propertyId: p, allowOverlap: true, checkIn: '2033-01-10', checkOut: '2033-01-11', payments: [{ amount: 1000, date: '2024-01-02', mode: 'Cash' }], ...x })
   const { booking, propertyUpdate } = (await a.post('/api/v1/admin/bookings').send(b({ extras: [{ name: 'Bonfire', price: '₹600', time: '8 PM to 11 PM' }] }))).body.data, u = `/api/v1/admin/bookings/${booking.id}`
   assert.deepEqual([booking.paid, booking.balance, booking.payments[0].by], [6000, 14000, 'Admin']); assert.deepEqual(propertyUpdate.fields.paidExtras, [{ name: 'Bonfire', price: '₹600', time: '8 PM to 11 PM' }])
   assert.deepEqual((await a.get('/api/v1/admin/properties')).body.data.find(x => x.id === p).paidExtras, propertyUpdate.fields.paidExtras)
-  const add = x => a.post(`${u}/payments`).send({ amount: 4000, date: '2030-01-05', mode: 'UPI', ...x })
+  const add = x => a.post(`${u}/payments`).send({ amount: 4000, date: '2024-01-05', mode: 'UPI', ...x })
   for (const [x, m] of [[{ amount: 14001 }, /Only ₹14,000 is left/], [{ amount: 0 }, /Payment amount/], [{ mode: 'x' }, /how the payment/], [{ date: 'x' }, /payment date/]]) { const r = await add(x); assert.equal(r.status, 400); assert.match(r.body.error, m) }
   const two = await Promise.all([add({ amount: 9000 }), add({ amount: 9000 })]); assert.deepEqual(two.map(r => r.status).sort(), [201, 400], 'two at once: never more than the final amount')
   let d = (await a.get(u)).body.data; assert.deepEqual([d.paid, d.balance], [15000, 5000])
@@ -622,8 +622,8 @@ test('UPI: fixed per property or only for one booking; Make Payment in the messa
   await make({ upiId: 'basera@okaxis', keepUpi: false }); assert.deepEqual(await saved(), ['', ''])
   for (const bad of ['abc', '12345', 'a b@', '@okaxis', 'x@y z&am=1', '1234567890']) assert.equal((await a.post(B).send(body({ propertyId: p, allowOverlap: true, upiId: bad }))).status, 400, bad)
   // always the amount left now; paid, cancelled and unknown links
-  await a.post(`${B}/${b.id}/payments`).send({ amount: 5000, date: '2030-01-02', mode: 'UPI' }); assert.equal((await pay(b)).amount, 10000)
-  const full = (await a.post(`${B}/${b.id}/payments`).send({ amount: 10000, date: '2030-01-02', mode: 'UPI' })).body.data; assert.equal((await pay(b)).state, 'paid'); assert.ok(!full.messages.whatsapp.includes('Make Payment'))
+  await a.post(`${B}/${b.id}/payments`).send({ amount: 5000, date: '2024-01-02', mode: 'UPI' }); assert.equal((await pay(b)).amount, 10000)
+  const full = (await a.post(`${B}/${b.id}/payments`).send({ amount: 10000, date: '2024-01-02', mode: 'UPI' })).body.data; assert.equal((await pay(b)).state, 'paid'); assert.ok(!full.messages.whatsapp.includes('Make Payment'))
   await a.patch(`${B}/${one.id}/status`).send({ status: 'cancelled' }); d = await pay(one); assert.equal(d.state, 'closed'); assert.ok(!('upiId' in d))
   assert.equal((await request(app).get(`/api/v1/bookings/pay/${tokenOf(b.links.ids)}`)).status, 404)
   await a.put(`/api/v1/admin/properties/${p}`).send({ upiId: 'secret@upi' }); for (const u of ['/api/content', '/api/v1/properties', `/api/v1/properties/${p}`]) assert.ok(!(await request(app).get(u)).text.match(/secret@upi|upiId|upiName/), u)

@@ -20,6 +20,12 @@ export const ownSite = name => ({ key: OWN + name, name, api: '', codes: [], met
 export const channelOf = key => CHANNELS.find(c => c.key === key) ?? (String(key).startsWith(OWN) ? ownSite(key.slice(OWN.length)) : undefined)
 /** Is this the same site under another spelling? */
 export const sameSite = (a, b) => plain(a) === plain(b)
+/** Sites a property is listed on ("Also on" links shown on the website) */
+export function listedOn(p) {
+  const old = [['airbnb', p.airbnbUrl], ['mmt', p.mmtUrl], ['booking', p.bookingUrl]].map(([platform, url]) => ({ platform, name: '', url }))
+  const list = (Array.isArray(p.listings) ? p.listings : old).filter(l => l && !l.hidden && /^https?:\/\//i.test(l.url ?? ''))
+  return [...new Set(list.map(l => platformName(l.platform === 'custom' ? l.name : l.platform)).map(n => (n === 'Goibibo' ? 'MakeMyTrip' : n)))] // connected together
+}
 /** The site (built in or added by the admin) a channel inside Channex stands for: by its code, else by its title */
 export const siteKeyOf = (c, own) => channelByCode(c.code)?.key ?? own.map(ownSite).find(s => plain(c.title).includes(plain(s.name)) || sameSite(c.code, s.name))?.key ?? ''
 export const channelByCode = code => CHANNELS.find(c => c.codes.includes(String(code ?? '').toUpperCase()))
@@ -37,4 +43,16 @@ export function platformName(name, second) {
     if (k.includes('mytrav')) return 'MyTravaly'
   }
   return String(name || 'Booking site').trim().slice(0, 40)
+}
+
+// ---- several accounts of one property at the same site ----
+/** Name of a connection's site for people: "MakeMyTrip", or "MakeMyTrip (second login)" for a named account */
+export const siteLabel = l => `${channelOf(l.channel)?.name ?? l.channel}${l.accountName ? ` (${l.accountName})` : ''}`
+/** Identity of a calendar booking: site, account, property and room it was read from. The first account has no mark, so bookings saved before stay its own */
+export const extIdOf = (l, uid) => `${l.channel}${l.account ? `@${l.account}` : ''}:${l.propertyId}:${l.room}:${uid}`
+/** Was this booking read from the calendar of this very account? (Another account of the same site does not know it and has to be told) */
+export function cameFrom(l, b) {
+  if (b.extProvider !== 'ical' || (b.platform?.platform ?? b.source ?? b.platform) !== channelOf(l.channel)?.name) return false
+  const id = String(b.extId ?? ''), account = id.startsWith(`${l.channel}@`) ? id.slice(l.channel.length + 1).split(':')[0] : ''
+  return account === (l.account ?? '')
 }

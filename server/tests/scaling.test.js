@@ -57,7 +57,7 @@ test('the same request sent twice is carried out once, and both get the same ans
   // after an error the same key may be tried again
   const k2 = crypto.randomUUID(); assert.equal((await send(k2, { ...body, phone: '1' })).status, 400); assert.equal((await send(k2, { ...body, phone: '1' })).status, 400)
   // a payment
-  const id = x.body.data.booking.id, pay = () => a.post(`${B}/${id}/payments`).set('Idempotency-Key', 'payment-key-1').send({ amount: 500, date: '2030-01-02', mode: 'UPI' })
+  const id = x.body.data.booking.id, pay = () => a.post(`${B}/${id}/payments`).set('Idempotency-Key', 'payment-key-1').send({ amount: 500, date: '2024-01-02', mode: 'UPI' })
   const p = await Promise.all([pay(), pay(), pay()]); assert.deepEqual(p.map(z => z.status), [201, 201, 201], JSON.stringify(p[0].body)); assert.equal((await a.get(`${B}/${id}`)).body.data.payments.length, 1)
   // the key of one user means nothing for another
   const [o] = await login('oldadmin'); r = await o.post(B).set('Idempotency-Key', key).send(body); assert.equal(r.status, 201); assert.notEqual(r.body.data.booking.id, id)

@@ -93,7 +93,7 @@ export default function DuplicateDialog({ source, all, onCancel, onCreate }: Pro
               <ul style={{ margin: '6px 0 0', paddingLeft: 18, color: '#6b5e4b', lineHeight: 1.5 }}>{fresh.map(k => <li key={k}>{k}</li>)}</ul>
             </div>
           </div>
-          <p style={{ fontSize: 13, color: '#6b5e4b', margin: '12px 0 0' }}>The copy starts <b>hidden</b>. Edit what is different, add its photos, then <b>Save</b> and <b>Unhide</b>.</p>
+          <p style={{ fontSize: 13, color: '#6b5e4b', margin: '12px 0 0' }}>The copy starts <b>hidden</b>. Edit what is different, add its photos, then turn its <b>Hidden</b> switch to <b>Live</b> and <b>Save</b>.</p>
           <div style={{ display: 'flex', gap: 10, padding: '20px 0 22px' }}>
             <button type="button" className="ab" style={{ flex: 1 }} onClick={onCancel}>Cancel</button>
             <button type="submit" className="ab ab-primary" style={{ flex: 2 }} disabled={!!problem}>Create copy &amp; edit</button>

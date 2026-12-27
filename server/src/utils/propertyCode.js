@@ -1,6 +1,7 @@
 // Property code shown to guests ("BAS001"). A property can have its own code (Admin → property → Property code);
 // empty = automatic: the prefix (Admin → Contact → Property code letters, default BAS) + the id padded to 3 digits.
 // Codes must be unique across live properties and Recovery (so a restore never creates a duplicate).
+import { isPhoneText } from './people.js'
 export const DEFAULT_CODE_PREFIX = 'BAS'
 export const autoCode = (id, prefix) => `${(prefix ?? '').trim().toUpperCase() || DEFAULT_CODE_PREFIX}${String(id).padStart(3, '0')}`
 // New convention: FM001 (farm), HL001 (hotel: Hotel tag or room categories), AB001 (Airbnb: type "Hotel"). Same as lib/propertyCodes.ts
@@ -22,6 +23,13 @@ export function codeError(p) {
   if (!c || codeFits(p)) return ''
   if (!CODE_RE.test(c)) return `Property code ${c} of “${name}”: use 2 letters + 3 digits, e.g. ${L}001 (FM farm, HL hotel, AB Airbnb)`
   return `Property code ${c} of “${name}”: a ${KIND[L]} property's code must start with ${L}`
+}
+/** Other things a property cannot be saved with → message, else ''. Only what differs from `old` is checked, so old data never blocks a save */
+export function detailsError(p, old) {
+  const name = (p.title || p.cardTitle || 'this property').trim(), tel = p.caretakerPhone ?? '', rooms = l => (l ?? []).map(r => (r.name ?? '').trim().toLowerCase())
+  if (tel && tel !== old?.caretakerPhone && !isPhoneText(tel)) return `Caretaker number of “${name}”: enter a number with at least 10 digits, without letters`
+  const now = rooms(p.roomTypes), twice = p.roomTypes?.find((_, i) => now.indexOf(now[i]) !== i)
+  return twice && now.join('\n') !== rooms(old?.roomTypes).join('\n') ? `“${name}” has two room categories called “${twice.name.trim()}”. Give each a different name` : ''
 }
 export function assignCodes(list) {
   const changed = []

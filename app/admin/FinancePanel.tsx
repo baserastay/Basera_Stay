@@ -6,6 +6,7 @@ import { Skeleton } from '../components/Placeholder'
 import type { SiteContent } from '@/lib/types'
 import { stayKind, stayTypesOf } from '@/lib/propertyTypes'
 import { isDate, localToday, MAX_DATE, MIN_DATE } from '@/lib/stayDates'
+import { amountProblem, numberOf, typedNumber } from '@/lib/amounts'
 import { itemsToText, parseItems } from '@/lib/itemText'
 import { center, Badge, Tile, api, type ApiResult } from './BackendPanels'
 import { thisMonth } from './BookingCalendar'
@@ -99,9 +100,10 @@ function EntryForm({ kind, start, content, used, bought, onSaved, onClose }: { k
     set({ category, ...(category === 'Caretaker salary' && !f.paidTo && { paidTo: caretaker(f.propertyId) }) })
   }
   const decimal = (v: string) => (/^\d{0,8}(\.\d{0,3})?$/.test(v) ? v : null)
-  const list = items.filter(i => i.name.trim() || i.price), sumOf = itemsTotal(list), bill = Number(f.amount), rest = listed && bill && sumOf ? bill - sumOf : 0
+  const list = items.filter(i => i.name.trim() || i.price), sumOf = itemsTotal(list), bill = numberOf(f.amount), wrong = amountProblem(f.amount), rest = listed && bill && sumOf ? bill - sumOf : 0
   const addRest = () => { const other = { name: 'Other items', qty: '1', price: String(rest) }; if (text === null) setItems([...list, other]); else setText(`${text.trimEnd()}\n${other.name} ${rest}`); setErr('') }
   const save = async () => {
+    if (wrong) return setErr(wrong)
     if (text !== null && read.problems.length) return setErr(read.problems[0])
     if (list.length > 100) return setErr('At most 100 items in one list.')
     const half = list.findIndex(i => !i.name.trim() || !i.price || !Number(i.qty))
@@ -112,6 +114,7 @@ function EntryForm({ kind, start, content, used, bought, onSaved, onClose }: { k
     if (!isDate(f.date)) return setErr('Enter a valid date.')
     const category = f.category === OTHER ? f.other.trim() : f.category
     if (!category) return setErr(`Write the name of the ${word.what.toLowerCase()}.`)
+    if (f.date > localToday() && f.date !== start.date && !(await ask({ title: 'Is this date right?', rows: [['Date', f.date.split('-').reverse().join('/')]], text: 'This date is in the future.', yes: 'Save with this date', no: 'Go back' }))) return
     setBusy(true)
     const body = { kind, propertyId: f.propertyId, amount: listed ? sumOf : Number(f.amount), items: list.map(i => ({ name: i.name.trim(), qty: Number(i.qty), price: Number(i.price) })), paidTo: f.paidTo, date: f.date, category: category.toLowerCase() === 'diesel' && kind === 'expense' ? DIESEL : names.find(n => n.toLowerCase() === category.toLowerCase()) ?? category, mode: f.mode, details: f.details }
     const send = (extra: object) => api<Entry>(start.id ? `${BASE}/entries/${start.id}` : `${BASE}/entries`, { method: start.id ? 'PUT' : 'POST', body: JSON.stringify({ ...body, ...extra }) })
@@ -132,7 +135,7 @@ function EntryForm({ kind, start, content, used, bought, onSaved, onClose }: { k
       {f.category === OTHER && <div><label htmlFor={uid + 'o'}>Name it *</label><input id={uid + 'o'} required maxLength={60} autoComplete="off" value={f.other} onChange={e => set({ other: e.target.value })} /></div>}
       {listed && <div className="wide fn-items" role="group" aria-label="Items">
         <div className="fn-im"><div role="group" aria-label="How to write the items">{([[false, 'One by one'], [true, 'All in one box']] as const).map(([b, l]) => <button type="button" key={l} aria-pressed={b === (text !== null)} onClick={() => mode(b)}>{l}</button>)}</div>
-          <label htmlFor={uid + 'b'}>Bill total (₹), optional</label><input id={uid + 'b'} autoComplete="off" inputMode="numeric" value={f.amount} onChange={e => set({ amount: e.target.value.replace(/\D/g, '').slice(0, 8) })} /></div>
+          <label htmlFor={uid + 'b'}>Bill total (₹), optional</label><input id={uid + 'b'} autoComplete="off" inputMode="numeric" value={f.amount} aria-invalid={!!wrong} onChange={e => set({ amount: typedNumber(e.target.value) })} />{wrong && <p role="alert" className="pfd-bad">{wrong}</p>}</div>
         {text !== null ? <>
           <label htmlFor={uid + 'x'}>Items with their price</label>
           <textarea id={uid + 'x'} className="fn-ta" rows={5} maxLength={8000} aria-describedby={uid + 'h'} placeholder={'Milk 60, Bread 40\nRice 10 x 45\nOil 5 kg 700'} value={text} onChange={e => { setText(e.target.value); setErr('') }} />
@@ -152,7 +155,7 @@ function EntryForm({ kind, start, content, used, bought, onSaved, onClose }: { k
         <div className="fn-if">{text === null && <button type="button" className="ab" disabled={items.length >= 100} onClick={more}>+ Add item</button>}<button type="button" className="fn-link" onClick={() => { setItems([]); setText(null); if (!bill) set({ amount: sumOf ? String(sumOf) : '' }) }}>Write only the total</button><span>Total <b>{rs(sumOf)}</b></span></div>
         {rest !== 0 && <div className="fn-rest" role="status"><span>{rest > 0 ? <><b>{rs(rest)}</b> of the bill is not in the list yet.</> : <>The items are <b>{rs(-rest)}</b> more than the bill.</>}</span>{rest > 0 && <button type="button" className="ab" onClick={addRest}>Add {rs(rest)} as “Other items”</button>}<button type="button" className="ab" onClick={() => set({ amount: '' })}>Use {rs(sumOf)}</button></div>}
       </div>}
-      {!listed && <div><label htmlFor={uid + 'a'}>Amount (₹) *</label><input id={uid + 'a'} required autoComplete="off" inputMode="numeric" autoFocus={diesel} value={f.amount} onChange={e => set({ amount: e.target.value.replace(/\D/g, '').slice(0, 8) })} />{kind === 'expense' && !diesel && <button type="button" className="fn-link" onClick={openList}>Write each item and its price</button>}</div>}
+      {!listed && <div><label htmlFor={uid + 'a'}>Amount (₹) *</label><input id={uid + 'a'} required autoComplete="off" inputMode="numeric" autoFocus={diesel} value={f.amount} aria-invalid={!!wrong} onChange={e => set({ amount: typedNumber(e.target.value) })} />{wrong && <p role="alert" className="pfd-bad">{wrong}</p>}{kind === 'expense' && !diesel && <button type="button" className="fn-link" onClick={openList}>Write each item and its price</button>}</div>}
       <div className={listed ? 'wide' : ''}><label htmlFor={uid + 'd'}>Date *</label><input id={uid + 'd'} type="date" required min={MIN_DATE} max={MAX_DATE} value={f.date} onChange={e => set({ date: e.target.value })} /></div>
       <div className="wide"><label htmlFor={uid + 'p'}>Property</label><PropertySelect id={uid + 'p'} value={f.propertyId} old={start as Entry} content={content} onChange={v => set({ propertyId: v, ...(f.category === 'Caretaker salary' && f.paidTo === caretaker(f.propertyId) && { paidTo: caretaker(v) }) })} /></div>
       <div><label htmlFor={uid + 'm'}>{kind === 'expense' ? 'Paid by' : 'Received by'}</label><select id={uid + 'm'} value={f.mode} onChange={e => set({ mode: e.target.value as Entry['mode'] })}><option>Cash</option><option>Online</option><option value="">Not written down</option></select></div>

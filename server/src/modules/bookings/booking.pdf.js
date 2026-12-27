@@ -25,7 +25,8 @@ const nightsText = b => { const n = Math.round((Date.parse(b.checkOut) - Date.pa
 export const shortTitle = t => t.replace(/\s*[–—-]\s*a unit of basera stay.?s\s*$/i, '') || t
 const price = x => (/^\d+$/.test(x.price) ? rupees(x.price) : x.price || 'On request')
 // only the last 4 digits: this file is forwarded around on WhatsApp
-const aadhaar = b => (b.aadhaar ? `Aadhaar XXXX XXXX ${b.aadhaar.slice(-4)}` : '')
+const idType = b => b.idType || 'Aadhaar' // older bookings always had Aadhaar
+const idNumber = b => (!b.aadhaar ? '' : idType(b) === 'Aadhaar' ? `XXXX XXXX ${b.aadhaar.slice(-4)}` : `${'X'.repeat(Math.max(4, b.aadhaar.length - 4))}${b.aadhaar.slice(-Math.min(4, b.aadhaar.length >> 1))}`)
 const telLink = p => (/^\+?[\d\s-]{10,17}$/.test(p ?? '') ? `tel:${p.replace(/[\s-]/g, '')}` : undefined)
 
 /** Drawing tools. y is always the top of the letters. A "block" is { h, draw(x, y) }: measured first, drawn when its place is known */
@@ -109,7 +110,7 @@ function cards(doc, b, { idLink, place, mapUrl, pay, off, gone }) {
     }
   }
   const directions = { h: 36, draw: y => { text('Directions', M + P, y + 13, { s: S, c: SOFT }); button(doc, t, MAP, mapUrl, M + P + w - 170, y + 5, 170, 27, BLUE, '#fff', 11.5) } }
-  card('Guest details', filled([['Guest name', b.guestName], ['Mobile number', b.phone], ['Email', b.email], ['Aadhaar number', aadhaar(b).replace('Aadhaar ', '')]]))
+  card('Guest details', filled([['Guest name', b.guestName], ['Mobile number', b.phone], ['Email', b.email], [`${idType(b)} number`, idNumber(b)]]))
   card('Property', [...filled([['Property name', `${shortTitle(b.propertyTitle)}${b.propertyCode ? ` (${b.propertyCode})` : ''}`], ['Location', place]]), ...(mapUrl && open ? [directions] : [])])
   card('Stay', filled([['Check-in', `${day(b.checkIn)}, ${clock(b.checkInTime)}`], ['Check-out', `${day(b.checkOut)}, ${clock(b.checkOutTime)}`], ['Total stay', nightsText(b)], ...peopleRows(b).map(([k, v]) => [k, String(v)])]))
   card('Payment', [
@@ -144,7 +145,7 @@ function bill(doc, b, { idLink, place, mapUrl, pay, off, gone }) {
     }
     return e
   }
-  y = Math.max(col('Guest', b.guestName, [b.phone, b.email, aadhaar(b)], 0), col('Property', `${shortTitle(b.propertyTitle)}${b.propertyCode ? ` (${b.propertyCode})` : ''}`, [place, mapUrl && !off && !gone && MAP], 1),
+  y = Math.max(col('Guest', b.guestName, [b.phone, b.email, idNumber(b) && `${idType(b)} ${idNumber(b)}`], 0), col('Property', `${shortTitle(b.propertyTitle)}${b.propertyCode ? ` (${b.propertyCode})` : ''}`, [place, mapUrl && !off && !gone && MAP], 1),
     col('Stay', nightsText(b), peopleRows(b).map(([k, v]) => `${k}: ${v}`), 2)) + 12
 
   doc.rect(M, y, I, 56).lineWidth(1).strokeColor('#bbb').stroke(); line(M + I / 2, y, M + I / 2, y + 56, '#bbb')

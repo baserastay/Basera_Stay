@@ -25,6 +25,7 @@ export function normalisePhone(raw: string): string {
 export function validPhone(raw: string): string | null {
   const n = normalisePhone(raw)
   const digits = n.replace('+', '')
+  if (/^(\d)\1+$/.test(digits.slice(-10))) return null // "0000000000"
   if (/^\d{10}$/.test(n)) return n
   if (/^91\d{10}$/.test(digits)) return digits.slice(2)
   if (/^0\d{10}$/.test(n)) return n.slice(1)

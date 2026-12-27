@@ -2,6 +2,7 @@
 // The admin portal's own popups, used in place of the browser's confirm(), alert() and prompt():
 //   await ask({...})     → true (confirmed) or false (cancelled, Esc, click outside)
 //   await tell(title, text, rows)  → a message with one button
+//   await askOther({...}) → 'yes', 'other' (a third button) or null
 //   await askText({...}) → the typed text, or null when cancelled
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -15,11 +16,13 @@ export type Ask = {
   yes: string
   no?: string | null // null: only one button
   danger?: boolean // cannot be undone: red button
+  other?: string // a third button, between the two (askOther)
 }
 
 type Input = { label: string; value?: string; hint?: string; check?: (v: string) => string /* problem, or '' */ }
 
-function AskDialog({ title, rows, text, yes, no = 'Cancel', danger, input, onAnswer }: Ask & { input?: Input; onAnswer: (v: string | null) => void }) {
+const OTHER = '\u0000other'
+function AskDialog({ title, rows, text, yes, no = 'Cancel', danger, other, input, onAnswer }: Ask & { input?: Input; onAnswer: (v: string | null) => void }) {
   const box = useRef<HTMLDialogElement>(null)
   const safe = useRef<HTMLButtonElement>(null)
   const field = useRef<HTMLInputElement>(null)
@@ -30,7 +33,7 @@ function AskDialog({ title, rows, text, yes, no = 'Cancel', danger, input, onAns
   // native modal: keeps the focus inside and the page behind inactive. Focus starts on the safe answer.
   useEffect(() => { const d = box.current; if (d && !d.open) d.showModal(); (field.current ?? safe.current)?.focus() }, [])
   return (
-    <dialog ref={box} className="ask" aria-labelledby={uid + 't'} aria-describedby={uid + 'd'}
+    <dialog ref={box} className={other ? 'ask three' : 'ask'} aria-labelledby={uid + 't'} aria-describedby={uid + 'd'}
       onKeyDown={e => e.stopPropagation() /* Esc must not also close what is behind */}
       onCancel={e => { e.preventDefault(); onAnswer(null) }} onClick={e => { if (e.target === e.currentTarget && !input) onAnswer(null) }}>
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
@@ -52,6 +55,7 @@ function AskDialog({ title, rows, text, yes, no = 'Cancel', danger, input, onAns
         </div>}
         <div className="ask-btns">
           {no !== null && <button ref={safe} type="button" onClick={() => onAnswer(null)}>{no}</button>}
+          {other && <button type="button" onClick={() => onAnswer(OTHER)}>{other}</button>}
           <button ref={no === null ? safe : undefined} className={danger ? 'red' : 'go'}>{yes}</button>
         </div>
       </form>
@@ -65,15 +69,18 @@ function open(q: Ask & { input?: Input }): Promise<string | null> {
     const back = document.activeElement as HTMLElement | null
     const root = createRoot(host)
     let done = false
-    root.render(<AskDialog {...q} onAnswer={v => {
+    // a moment later: the Esc that asks the question must not also answer it
+    setTimeout(() => root.render(<AskDialog {...q} onAnswer={v => {
       if (done) return // a double click answers once
       done = true
       setTimeout(() => { root.unmount(); host.remove(); back?.focus?.({ preventScroll: true }); resolve(v) })
-    }} />)
+    }} />))
   })
 }
 
 export const ask = async (q: Ask): Promise<boolean> => (await open(q)) !== null
+/** Three answers: 'yes', 'other' or null (cancelled) */
+export const askOther = async (q: Ask & { other: string }): Promise<'yes' | 'other' | null> => { const a = await open(q); return a === null ? null : a === OTHER ? 'other' : 'yes' }
 export const askText = (q: Ask & { input: Input }): Promise<string | null> => open(q)
 let showing: Promise<unknown> | null = null
 /** The Viewer's message; one at a time */
@@ -101,11 +108,13 @@ const CSS = `
 .ask-f input{width:100%;min-height:44px;padding:0 12px;border:1px solid #cfc4b0;border-radius:10px;font-size:16px;background:#fffdf9;color:inherit}
 .ask-f input:focus-visible{outline:3px solid #c9a24a;outline-offset:1px}
 .ask-f p{margin:6px 0 0;min-height:20px;font-size:13.5px;color:#6b5e4b}.ask-f p.bad{color:#b42318;font-weight:600}
-.ask-btns{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}
+.ask-btns{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:22px}
 .ask-btns button{min-height:44px;padding:0 18px;border-radius:10px;border:1px solid #d9cdb8;background:#fff;color:#3b3328;font-size:15px;font-weight:600;cursor:pointer}
 .ask-btns button:hover{background:#f7f3ec}
 .ask-btns .go{background:#1f3d2b;border-color:#1f3d2b;color:#fff}.ask-btns .go:hover{background:#2a5139}
 .ask-btns .red{background:#b42318;border-color:#b42318;color:#fff}.ask-btns .red:hover{background:#96190f}
 .ask-btns button:focus-visible{outline:3px solid #c9a24a;outline-offset:2px}
 @media (max-width:480px){.ask-in{padding:20px}.ask-btns button{flex:1;padding:0 10px}}
+.ask.three{width:min(560px,calc(100vw - 32px))}
+@media (max-width:560px){.three .ask-btns{flex-direction:column-reverse}.three .ask-btns button{flex:none;width:100%}}
 `

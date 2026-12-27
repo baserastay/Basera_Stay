@@ -2,6 +2,8 @@
 import { EmptyState, Skeleton } from '../components/Placeholder'
 import { img as small } from '@/lib/img'
 import { cleanUpi, isUpi, UPI_WRONG } from '@/lib/upi'
+import { CARETAKER_WRONG, isPhoneText, phoneChars } from '@/lib/phones'
+import { storedProblem, typedCount } from '@/lib/amounts'
 import { Children, useEffect, useId, useRef, useState } from 'react'
 import type { SiteContent, PropertyItem, Review, Reel, Slide, ContactSettings } from '@/lib/types'
 import AvailabilityPanel from './AvailabilityPanel'
@@ -12,9 +14,11 @@ import { ALT_MAX, ALT_HINT, ALT_EXAMPLES } from '@/lib/altText'
 import DuplicateDialog, { duplicateOf } from './DuplicateDialog'
 import SortableRows, { LineBox } from './SortableRows'
 import AdminMenu, { MENU_CSS } from './AdminMenu'
+import { mayLeave } from './leaveGuard'
 import { kindOptions, kindLabel, kindValue, stayKind, stayTypesOf, newTagId, STAY_DEFAULTS, NEW_TAG_DEFAULTS, HEX, type StayKind, type StayView } from '@/lib/propertyTypes'
 import type { StayTypes, StayKindSettings } from '@/lib/types'
-import { ask as askUser, tell, viewerStop } from './askDialog'
+import { ask as askUser, askOther, tell, viewerStop } from './askDialog'
+import { UploadNotes, UploadStatus, UploadTiles, dropUploads, pickFromS3, uploadInBackground, uploadPhoto, uploadsDone, uploadsRunning, useUploadList, type PhotoList } from './s3Photos'
 import { isViewer, setViewer } from '@/lib/viewer'
 import RevenuePanel from './RevenuePanel'
 import FinancePanel, { useDueNotes } from './FinancePanel'
@@ -176,6 +180,7 @@ label.tg.ab{gap:8px;padding:0 10px}
 .ed-float-t{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#8a5a12;white-space:nowrap}
 .ed-float .ab{white-space:nowrap}
 @media (max-width:640px){.ed-float{left:12px;right:12px;transform:none;border-radius:16px;padding:8px;justify-content:space-between}.ed-float-t{display:none}.ed-float .ab{flex:1;justify-content:center;padding-left:6px;padding-right:6px}}
+@media (max-width:360px){.hide-xs{display:none}.adm-top>.adm-status.adm-status-btn{flex:0 0 40px;min-width:40px;justify-content:center}.ed-float{gap:6px}.ed-float .ab{flex:1 1 auto;min-width:0;font-size:12px;gap:4px;padding-left:4px;padding-right:4px}}
 .adm-status-btn{border:1px solid #e9c98f;cursor:pointer;font:inherit;font-size:12px}
 .adm-status-btn .adm-undo{font-weight:700;border-left:1px solid #e0b878;padding-left:6px}
 .adm-status-btn:hover{background:#f6d49c}
@@ -331,25 +336,6 @@ function useDragSortProps<T>(items: T[], onChange: (v: T[]) => void) {
 }
 
 
-// property: id of the property the photos belong to → the server stores them in that property's S3 bucket
-// meta: the property's name/code, so a property that is not saved yet still gets its own named folder
-async function upload(files: FileList | null, property?: string, meta?: { name?: string; code?: string }): Promise<string[]> {
-  if (!files?.length) return []
-  if (isViewer()) return Array.from(files, f => `${URL.createObjectURL(f)}#${encodeURIComponent(f.name)}`) // preview only: the files stay in this browser
-  const fd = new FormData()
-  if (property) fd.append('property', property)
-  if (property && meta?.name) fd.append('propertyName', meta.name)
-  if (property && meta?.code) fd.append('propertyCode', meta.code)
-  Array.from(files).forEach(f => fd.append('files', f))
-  try {
-    const r = await fetch('/api/upload', { method: 'POST', body: fd })
-    const d = await r.json().catch(() => ({}))
-    if (r.status === 401) { tell('Please log in again', 'Your admin session expired. Your unsaved edits are kept.'); return [] }
-    if (!r.ok) { tell('Upload failed', d.error); return [] }
-    return d.urls ?? []
-  } catch { tell('Upload failed', 'The server could not be reached. Is it running?'); return [] }
-}
-
 function Field({ label, value, onChange, area, inputProps }: { label: string; value: string | number; onChange: (v: string) => void; area?: boolean; inputProps?: React.InputHTMLAttributes<HTMLInputElement> }) {
   const id = useId()
   return (
@@ -373,19 +359,26 @@ function TextBox({ label, value, onChange, placeholder, max }: { label: string; 
   )
 }
 
-// whole number between 0 and max (the server rejects 2.5 or -3)
-const wholeNumber = (v: string, max = 100) => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)))
+// whole number between 0 and max. 2.5 or -3 stays as typed with a message, and Save stops (checkBeforeSave)
+const wholeNumber = (v: string, max = 100) => typedCount(v, max)
+/** Message under a number box */
+const Wrong = ({ v, money }: { v: unknown; money?: boolean }) => { const m = storedProblem(v, money); return m ? <span role="alert" style={{ display: 'block', color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>⚠ {m}</span> : null }
+/** A price text needs a number, or says that guests should ask */
+const PRICE_WRONG = 'the price needs a number, e.g. ₹10,000 (or “On request”)'
+const okPrice = (v?: string) => !v?.trim() || /\d/.test(v) || /request|call|ask|contact|enquir/i.test(v)
+const plural = (n: unknown, one: string) => `${n} ${one}${Number(n) === 1 ? '' : 's'}`
 
 /** Rating can be cleared and retyped; it is clamped to 1–5 when the field is left */
 function RatingField({ value, onChange }: { value: number; onChange: (v: number) => void }) {
-  const [t, setT] = useState(String(value))
+  const [t, setT] = useState(String(value)), [note, setNote] = useState('')
   useEffect(() => { setT(String(value)) }, [value])
   const commit = () => {
     const n = t.trim() === '' || !Number.isFinite(Number(t)) ? value : Math.min(5, Math.max(1, Math.round(Number(t))))
     setT(String(n)); if (n !== value) onChange(n)
   }
-  return <Field label="Rating (1–5)" value={t} inputProps={{ inputMode: 'numeric', maxLength: 3, onBlur: commit }}
-    onChange={v => { setT(v); const n = Number(v); if (v.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= 5 && n !== value) onChange(n) }} />
+  return <div><Field label="Rating (1–5)" value={t} inputProps={{ inputMode: 'numeric', onBlur: commit }}
+    onChange={typed => { if (/[.,]/.test(typed)) return setNote(`Only whole stars from 1 to 5. “${typed.trim()}” is not used, the rating stays ${value}.`); setNote(''); const v = typed.replace(/[^1-5]/g, '').slice(-1); setT(v); const n = Number(v); if (v.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= 5 && n !== value) onChange(n) }} />
+    {note && <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>⚠ {note}</p>}</div>
 }
 
 function PageHead({ title, text }: { title: string; text: string }) {
@@ -400,16 +393,42 @@ function ShowSection({ on, onChange, keeps }: { on: boolean; onChange: () => voi
   return <label className={'sec-show' + (on ? '' : ' off')} style={{ ...S.card, padding: '18px 22px' }}><div><b>Show this section on the website</b><small>{on ? 'Visible on the home page.' : `Hidden. ${keeps} stay saved here.`}</small></div><input type="checkbox" role="switch" aria-label="Show this section on the website" checked={on} onChange={onChange} /></label>
 }
 
-function UploadButton({ label, accept = 'image/*', multiple, onUrls, property, meta }: { label: string; accept?: string; multiple?: boolean; onUrls: (u: string[]) => void; property?: string; meta?: { name?: string; code?: string } }) {
-  const [busy, setBusy] = useState(false)
+type Meta = { name?: string; code?: string }
+function PhotoButtons({ label, accept, multiple, busy, onFiles, onPick }: { label: string; accept: string; multiple?: boolean; busy?: boolean; onFiles: (f: File[]) => void; onPick: () => void }) {
   const ref = useRef<HTMLInputElement>(null)
   // a <label> around a hidden file input: make it reachable and usable from the keyboard too
   return (
-    <label className="up-btn" role="button" tabIndex={0} aria-busy={busy} style={{ ...S.btn, display: 'inline-block' }}
-      onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ref.current?.click() } }}>
-      {busy ? 'Uploading…' : label}
-      <input ref={ref} type="file" hidden accept={accept} multiple={multiple} onChange={async e => { setBusy(true); onUrls(await upload(e.target.files, property, meta)); setBusy(false); e.target.value = '' }} />
-    </label>
+    <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8 }}>
+      <label className="up-btn" role="button" tabIndex={0} aria-busy={busy} style={{ ...S.btn, display: 'inline-block' }}
+        onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ref.current?.click() } }}>
+        {label}
+        <input ref={ref} type="file" hidden disabled={busy} accept={accept} multiple={multiple} onChange={e => { const f = Array.from(e.target.files ?? []); e.target.value = ''; if (f.length) onFiles(f) }} />
+      </label>
+      <button type="button" className="up-btn" style={S.btn} disabled={busy} onClick={onPick}>Choose from S3</button>
+    </span>
+  )
+}
+
+/** For a place that holds one photo or video */
+function UploadButton({ label, accept = 'image/*', onUrl, property, meta }: { label: string; accept?: string; onUrl: (u: string) => void; property?: string; meta?: Meta }) {
+  const [busy, setBusy] = useState('')
+  const done = useRef(onUrl); done.current = onUrl // an upload takes seconds: put the photo into what is on the screen when it ends, not when it began
+  const run = async (text: string, get: () => Promise<string>) => { setBusy(text); try { const u = await get(); if (u) done.current(u) } finally { setBusy('') } }
+  return <PhotoButtons label={busy || label} accept={accept} busy={!!busy} onFiles={f => run('Uploading…', () => uploadPhoto(f[0], { property, meta }))}
+    onPick={() => run(label, async () => (await pickFromS3({ property, meta, video: accept.startsWith('video') }))[0] ?? '')} />
+}
+
+/** For a list: photos are uploaded in the background, more can be added meanwhile. grid = show them here (a list with its own grid does that itself) */
+function AddPhotos({ label, accept = 'image/*', grid, to }: { label: string; accept?: string; grid?: boolean; to: PhotoList }) {
+  const jobs = useUploadList(to)
+  const now = useRef(to); now.current = to
+  return (
+    <div>
+      {grid && jobs.length > 0 && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 10, marginBottom: 10 }}><UploadTiles list={to.id} /></div>}
+      <PhotoButtons label={label} accept={accept} multiple onFiles={f => uploadInBackground(f, now.current)}
+        onPick={async () => { const u = await pickFromS3({ ...to, multiple: true, video: accept.startsWith('video') }); if (u.length) now.current.add(u) }} />
+      <UploadNotes list={to.id} />
+    </div>
   )
 }
 
@@ -422,7 +441,7 @@ function SingleMedia({ label, value, onChange, video, property, meta }: { label:
         {value && (video
           ? <video src={value} style={{ width: 120, height: 160, objectFit: 'cover', borderRadius: 8, background: '#000' }} muted />
           : <img src={small(value, 640)} alt="" loading="lazy" style={{ width: 120, height: 80, objectFit: 'cover', borderRadius: 8 }} />)}
-        <UploadButton label={video ? 'Upload video' : 'Upload image'} accept={video ? 'video/*' : 'image/*'} property={property} meta={meta} onUrls={u => u[0] && onChange(u[0])} />
+        <UploadButton label={video ? 'Upload video' : 'Upload image'} accept={video ? 'video/*' : 'image/*'} property={property} meta={meta} onUrl={onChange} />
       </div>
       <input id={id} style={{ ...S.input, marginTop: 6 }} placeholder="…or paste a URL / path" value={value} onChange={e => onChange(e.target.value)} />
     </div>
@@ -444,7 +463,7 @@ function AltField({ value, onChange, disabled, note, label = 'Photo description 
   )
 }
 
-function ImageList({ label, images, onChange, property, meta, alts, onAltsChange, head }: { head?: boolean; label: string; images: string[]; onChange: (v: string[]) => void; property?: string; meta?: { name?: string; code?: string }; alts?: Record<string, string>; onAltsChange?: (v: Record<string, string>) => void }) {
+function ImageList({ id, add, title, label, images, onChange, property, meta, alts, onAltsChange, head }: { /** name of this list, the same whenever it is shown */ id: string; /** adds photos to the newest content, also when this list is not on the screen any more */ add: (u: string[]) => void; title?: string; head?: boolean; label: string; images: string[]; onChange: (v: string[]) => void; property?: string; meta?: { name?: string; code?: string }; alts?: Record<string, string>; onAltsChange?: (v: Record<string, string>) => void }) {
   const setAlt = (src: string, text: string) => { const next = { ...(alts ?? {}) }; if (text) next[src] = text; else delete next[src]; onAltsChange?.(next) }
   const missing = onAltsChange ? images.filter(s => !alts?.[s]?.trim()).length : 0
   const move = (i: number, d: number) => { const a = [...images]; const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; onChange(a) }
@@ -478,8 +497,9 @@ function ImageList({ label, images, onChange, property, meta, alts, onAltsChange
             )}
           </div>
         ))}
+        <UploadTiles list={id} />
       </div>
-      <div style={{ marginTop: 8 }}><UploadButton label="+ Add photos" multiple property={property} meta={meta} onUrls={u => onChange([...images, ...u])} /></div>
+      <div style={{ marginTop: 8 }}><AddPhotos label="+ Add photos" to={{ id, add, title, property, meta, have: images }} /></div>
     </div>
   )
 }
@@ -488,6 +508,8 @@ function ImageList({ label, images, onChange, property, meta, alts, onAltsChange
  *  starting price + card price (cheapest room), guests (most per room), 1 bedroom / 1 washroom,
  *  and the property's photos / amenities (a room's photo or amenity is added; one no room has any more is removed). */
 const uniqStr = (a: string[]) => a.filter((x, i) => x && a.indexOf(x) === i)
+/** New photos at the end; one that is in the list is not added again (what the list holds stays as it is) */
+const plusPhotos = (now: string[], add: string[]) => [...now, ...uniqStr(add).filter(u => !now.includes(u))]
 function syncRooms(p: PropertyItem, v: RoomType[]): PropertyItem {
   const old = p.roomTypes ?? []
   const was = (k: 'images' | 'amenities') => uniqStr(old.flatMap(r => r[k] ?? []))
@@ -501,26 +523,38 @@ function syncRooms(p: PropertyItem, v: RoomType[]): PropertyItem {
   if (p.coverImage && !images.includes(p.coverImage) && was('images').includes(p.coverImage)) q.coverImage = images[0] ?? ''
   if (!p.coverImage && images[0]) q.coverImage = images[0]
   if (q.imageAlts) q.imageAlts = Object.fromEntries(Object.entries(q.imageAlts).filter(([src]) => images.includes(src) || src === q.coverImage))
-  const prices = v.map(r => r.price).filter(n => n > 0)
+  const prices = v.map(r => r.price).filter(n => Number.isInteger(n) && n > 0)
   if (prices.length) {
     q.price = `Starting From ₹${Math.min(...prices).toLocaleString('en-IN')}`
     q.cardPrice = `${q.price} / night`
   }
   if (v.length) {
-    const g = Math.max(...v.map(r => r.guests || 2))
+    const g = Math.max(...v.map(r => (Number.isInteger(r.guests) && r.guests) || 2))
     q.guests = `${g} Guest${g === 1 ? '' : 's'}`; q.bedrooms = 1; q.bathrooms = 1; q.showPool = false
   }
   return q
 }
 
+const roomKey = (p?: PropertyItem) => JSON.stringify((p?.roomTypes ?? []).map(r => [r.price, r.count, r.guests]))
+/** Price, number of rooms and guests of every room category: '' or what is missing */
+const roomNumbers = (l: RoomType[]) => {
+  for (const r of l) for (const [v, what, money] of [[r.price, 'a price per night', true], [r.count, 'the number of rooms (1 or more)', false], [r.guests, 'the guests per room (1 or more)', false]] as const)
+    if (storedProblem(v, money) || !(v > 0)) return `Enter ${what} for “${r.name.trim() || 'the room category'}”.`
+  return ''
+}
 /** Hotel room categories (Standard, Deluxe, …): price per night, number of rooms, guests, short features line */
 // only: index of the room picked in the Availability tabs → just that room is shown (to edit); undefined/-1 = whole hotel: all rooms + add
-function RoomTypesEditor({ items, onChange, property, meta, only = -1, onShowAll }: { items: RoomType[]; onChange: (v: RoomType[]) => void; property?: string; meta?: { name?: string; code?: string }; only?: number; onShowAll?: () => void }) {
+/** Photos that arrive for a room category: by its place, or by its name when the categories were moved; gone → to the property */
+function addToRoom(p: PropertyItem, i: number, name: string, u: string[]): PropertyItem {
+  const rooms = p.roomTypes ?? [], at = rooms[i]?.name === name ? i : rooms.findIndex(r => r.name === name), k = at >= 0 ? at : i
+  return rooms[k] ? syncRooms(p, rooms.map((r, x) => (x === k ? { ...r, images: plusPhotos(r.images ?? [], u) } : r))) : { ...p, images: plusPhotos(p.images, u) }
+}
+function RoomTypesEditor({ items, onChange, property, meta, only = -1, onShowAll, onPhotos }: { items: RoomType[]; onChange: (v: RoomType[]) => void; onPhotos: (room: number, name: string, u: string[]) => void; property?: string; meta?: { name?: string; code?: string }; only?: number; onShowAll?: () => void }) {
   const [open, setOpen] = useState<number | null>(null)
   const single = only >= 0 && only < items.length
   const up = (i: number, p: Partial<RoomType>) => onChange(items.map((x, k) => (k === i ? { ...x, ...p } : x)))
-  const num = (v: string, max: number) => Math.min(max, Number(v.replace(/\D/g, '')) || 0)
-  const total = items.reduce((n, r) => n + (r.count || 0), 0)
+  const num = typedCount
+  const total = items.reduce((n, r) => n + (Number(r.count) || 0), 0)
   const row = (r: RoomType, i: number, handle: React.ReactNode) => (
           <div style={{ border: '1px solid #eee', borderRadius: 10, padding: 16, marginBottom: 14 }}>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12 }}>
@@ -529,9 +563,9 @@ function RoomTypesEditor({ items, onChange, property, meta, only = -1, onShowAll
               {!single && <button style={S.danger} aria-label={`Remove room category ${i + 1}`} onClick={() => onChange(items.filter((_, k) => k !== i))}>✕</button>}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12, marginBottom: 12 }}>
-              <label style={{ fontSize: 12 }}>Price / night (₹)<input style={S.input} inputMode="numeric" value={r.price || ''} onChange={e => up(i, { price: num(e.target.value, 10000000) })} /></label>
-              <label style={{ fontSize: 12 }}>Number of rooms<input style={S.input} inputMode="numeric" value={r.count || ''} onChange={e => up(i, { count: num(e.target.value, 1000) })} /></label>
-              <label style={{ fontSize: 12 }}>Guests per room<input style={S.input} inputMode="numeric" value={r.guests || ''} placeholder="2" onChange={e => up(i, { guests: num(e.target.value, 50) })} /></label>
+              <label style={{ fontSize: 12 }}>Price / night (₹)<input style={S.input} inputMode="numeric" value={r.price || ''} onChange={e => up(i, { price: num(e.target.value, 10000000) })} /><Wrong v={r.price} money /></label>
+              <label style={{ fontSize: 12 }}>Number of rooms<input style={S.input} inputMode="numeric" value={r.count || ''} onChange={e => up(i, { count: num(e.target.value, 1000) })} /><Wrong v={r.count} /></label>
+              <label style={{ fontSize: 12 }}>Guests per room<input style={S.input} inputMode="numeric" value={r.guests || ''} onChange={e => up(i, { guests: num(e.target.value, 50) })} /><Wrong v={r.guests} /></label>
             </div>
             <input style={S.input} aria-label={`Room category ${i + 1} features`} placeholder="Optional: King bed · City view · Bathtub" maxLength={300} value={r.features ?? ''} onChange={e => up(i, { features: e.target.value })} />
             <button style={{ ...S.btn, marginTop: 8 }} onClick={() => setOpen(open === i ? null : i)} disabled={single}>
@@ -539,7 +573,7 @@ function RoomTypesEditor({ items, onChange, property, meta, only = -1, onShowAll
             </button>
             {(open === i || single) && (
               <div style={{ marginTop: 10, display: 'grid', gap: 12 }}>
-                <ImageList label={`${r.name.trim() || 'Room'} photos (first = this room's cover)`} images={r.images ?? []} property={property} meta={meta} onChange={v => up(i, { images: v })} />
+                <ImageList label={`${r.name.trim() || 'Room'} photos (first = this room's cover)`} id={`p${property}:room${i}`} title={`${meta?.name ?? ''} · ${r.name}`} add={u => onPhotos(i, r.name, u)} images={r.images ?? []} property={property} meta={meta} onChange={v => up(i, { images: v })} />
                 <StringList label={`${r.name.trim() || 'Room'} amenities`} items={r.amenities ?? []} onChange={v => up(i, { amenities: v })} />
               </div>
             )}
@@ -561,7 +595,7 @@ function RoomTypesEditor({ items, onChange, property, meta, only = -1, onShowAll
       {!single && <button style={S.btn} onClick={() => { let n = 'New Room', k = 2; while (items.some(r => r.name.trim().toLowerCase() === n.toLowerCase())) n = `New Room ${k++}`; onChange([...items, { name: n, price: 0, count: 1, guests: 2, features: '', images: [], amenities: [], bookedDates: [] }]); setOpen(items.length) }}>+ Add room category</button>}
       {(() => {
         const names = items.map(r => r.name.trim().toLowerCase())
-        const msg = names.some(n => !n) ? 'Every room category needs a name.' : names.some((n, i) => names.indexOf(n) !== i) ? 'Two room categories have the same name — give each a different name.' : items.some(r => !(r.price > 0)) ? 'Enter a price for every room category.' : ''
+        const msg = names.some(n => !n) ? 'Every room category needs a name.' : names.some((n, i) => names.indexOf(n) !== i) ? 'Two room categories have the same name — give each a different name.' : roomNumbers(items)
         return msg ? <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '8px 0 0' }}>⚠ {msg}</p> : <p style={{ color: '#6b5e4b', fontSize: 12, margin: '8px 0 0' }}>Price, card price, guests, photos and amenities of the property update automatically from these rooms.</p>
       })()}
     </div>
@@ -698,7 +732,7 @@ function ListingsEditor({ p, onChange, onCopyAll }: { p: PropertyItem; onChange:
   return (
     <div>
       <h3 style={{ marginTop: 0, marginBottom: 4 }}>Also listed on</h3>
-      <p style={{ margin: '0 0 12px', fontSize: 13, color: '#6b7280' }}>Logos shown on this property's card in Gallery. Guests click to open the property on that site (new tab).</p>
+      <p style={{ margin: '0 0 12px', fontSize: 13, color: '#6b7280' }}>Logos shown on this property’s card in Gallery. Guests click to open the property on that site (new tab).</p>
       {items.length === 0 && <p style={{ fontSize: 14, color: '#6b7280', margin: '0 0 10px' }}>No platforms yet. Add one below.</p>}
       <SortableRows items={items} onChange={onChange} name="platform">
       {(l, i, handle) => {
@@ -719,14 +753,14 @@ function ListingsEditor({ p, onChange, onCopyAll }: { p: PropertyItem; onChange:
             <div onBlur={() => { const u = l.url.trim(); if (u && !isLink(u) && /^[\w-]+(\.[\w-]+)+/.test(u.replace(/^\/\//, ''))) put(i, { url: 'https://' + u.replace(/^\/\//, '') }) }}>
               <Field label="Property link (https://…)" value={l.url} onChange={v => put(i, { url: v.trim() })} />
             </div>
-            {bad && <p style={{ color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>Link must start with https:// — this link is not saved and won't show on the website until fixed (your other changes still save).</p>}
+            {bad && <p style={{ color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>Link must start with https:// — this link is not saved and won’t show on the website until fixed (your other changes still save).</p>}
             {!l.url.trim() && <p style={{ color: '#92400e', fontSize: 13, margin: '4px 0 0' }}>No link yet — not shown on the website.</p>}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginTop: 8 }}>
               <Field label="Name on button (optional)" value={l.name} onChange={v => put(i, { name: v })} />
               <div>
                 <div style={S.label}>Own logo (optional)</div>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <UploadButton label={l.logo ? 'Change logo' : 'Upload logo'} onUrls={u => u[0] && put(i, { logo: u[0] })} />
+                  <UploadButton label={l.logo ? 'Change logo' : 'Upload logo'} onUrl={u => put(i, { logo: u })} />
                   {l.logo && <button style={S.danger} onClick={() => put(i, { logo: '' })}>Use default</button>}
                 </div>
               </div>
@@ -779,14 +813,16 @@ function WifiEditor({ p, set }: { p: PropertyItem; set: (p: PropertyItem) => voi
 }
 
 function CaretakerEditor({ p, set }: { p: PropertyItem; set: (p: PropertyItem) => void }) {
+  const badPhone = !!p.caretakerPhone && !isPhoneText(p.caretakerPhone)
   return (
     <section aria-label="Caretaker">
       <CardHead title="Caretaker" hint={ADMIN_ONLY} />
       <p style={inPdf}>Used in the next booking and its PDF. Change it here or in a booking: the last change is kept.</p>
       <div style={twoCols}>
       <Field label="Caretaker name" value={p.caretakerName ?? ''} onChange={v => set({ ...p, caretakerName: v })} inputProps={{ maxLength: 100, autoComplete: 'off' }} />
-      <Field label="Caretaker number" value={p.caretakerPhone ?? ''} onChange={v => set({ ...p, caretakerPhone: v })} inputProps={{ maxLength: 60, autoComplete: 'off', inputMode: 'tel' }} />
+      <Field label="Caretaker number" value={p.caretakerPhone ?? ''} onChange={v => set({ ...p, caretakerPhone: phoneChars(v) })} inputProps={{ maxLength: 60, autoComplete: 'off', inputMode: 'tel', 'aria-invalid': badPhone }} />
       </div>
+      {badPhone && <p role="alert" style={{ margin: '4px 0 0', color: '#a3352a', fontSize: 14, fontWeight: 600 }}>{CARETAKER_WRONG}.</p>}
     </section>
   )
 }
@@ -833,7 +869,7 @@ function PaidExtrasEditor({ items, onChange, farm }: { farm: boolean; items: Pai
   )
 }
 
-function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps, commonRules, onCommonRules, bookings, onBookings, liveProps, savedVersion }: { liveProps: PropertyItem[]; savedVersion?: string; bookings: BookingDates[]; onBookings: (v: BookingDates[]) => void; commonRules: string[]; onCommonRules: (v: string[]) => void; p: PropertyItem; set: (p: PropertyItem) => void; onCopyAll?: (v: Listing[]) => void; stayTypes?: StayTypes; codePrefix?: string; allProps?: PropertyItem[] }) {
+function PropertyEditor({ p, set, change, onCopyAll, stayTypes, codePrefix, allProps, commonRules, onCommonRules, bookings, onBookings, liveProps, savedVersion }: { liveProps: PropertyItem[]; savedVersion?: string; bookings: BookingDates[]; onBookings: (v: BookingDates[]) => void; commonRules: string[]; onCommonRules: (v: string[]) => void; p: PropertyItem; set: (p: PropertyItem) => void; /** changes this property as it is by then, also when another one is open */ change: (fn: (p: PropertyItem) => PropertyItem) => void; onCopyAll?: (v: Listing[]) => void; stayTypes?: StayTypes; codePrefix?: string; allProps?: PropertyItem[] }) {
   const f = <K extends keyof PropertyItem>(k: K, v: PropertyItem[K]) => set({ ...p, [k]: v })
   // hotels: each room category has its own calendar (cal = its index); -1 = whole property (blocks every room)
   const rooms = p.roomTypes ?? []
@@ -872,7 +908,7 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps, co
         <AvailabilityPanel p={p} calName={calName} room={calIdx < 0 ? '' : rooms[calIdx].name} dates={dates} setDates={setDates} bookings={bookings} onBookings={onBookings} properties={liveProps} savedVersion={savedVersion} />
       </div>
       {/* room categories: right under the calendar; a room tab shows only that room */}
-      {(isHotelProp || rooms.length > 0) && <div style={{ ...S.card, ...(calIdx >= 0 ? { borderColor: G } : {}) }}><RoomTypesEditor items={p.roomTypes ?? []} property={p.id} meta={{ name: p.title, code: p.code }} only={calIdx} onShowAll={() => setCal(-1)} onChange={v => set(syncRooms(p, v))} /></div>}
+      {(isHotelProp || rooms.length > 0) && <div style={{ ...S.card, ...(calIdx >= 0 ? { borderColor: G } : {}) }}><RoomTypesEditor items={p.roomTypes ?? []} property={p.id} meta={{ name: p.title, code: p.code }} only={calIdx} onShowAll={() => setCal(-1)} onChange={v => set(syncRooms(p, v))} onPhotos={(i, name, u) => change(x => addToRoom(x, i, name, u))} /></div>}
       {/* everything about the whole property: shown on the Whole hotel tab only */}
       {calIdx < 0 && <>
       <div style={S.card}>
@@ -937,16 +973,17 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps, co
         {!p.title.trim() && <p style={{ color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>A title is needed before this property can be saved.</p>}
         <Field label="Location" value={p.location} onChange={v => f('location', v)} />
         <Field label="Price (shown with /night)" value={p.price} onChange={v => f('price', v)} />
+        {!okPrice(p.price) && <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>⚠ {PRICE_WRONG[0].toUpperCase() + PRICE_WRONG.slice(1)}.</p>}
         <div style={{ display: 'flex', gap: 12 }}>
-          <div style={{ flex: 1 }}><Field label="Bedrooms" value={p.bedrooms} onChange={v => f('bedrooms', wholeNumber(v))} inputProps={{ inputMode: 'numeric' }} /></div>
-          <div style={{ flex: 1 }}><Field label="Bathrooms" value={p.bathrooms} onChange={v => f('bathrooms', wholeNumber(v))} inputProps={{ inputMode: 'numeric' }} /></div>
-          {!isHotelProp && <div style={{ flex: 1 }}><Field label="Beds (0 = not shown)" value={p.beds ?? 0} onChange={v => f('beds', wholeNumber(v, 200))} inputProps={{ inputMode: 'numeric' }} /></div>}
+          <div style={{ flex: 1 }}><Field label="Bedrooms" value={p.bedrooms} onChange={v => f('bedrooms', wholeNumber(v))} inputProps={{ inputMode: 'numeric' }} /><Wrong v={p.bedrooms} /></div>
+          <div style={{ flex: 1 }}><Field label="Bathrooms" value={p.bathrooms} onChange={v => f('bathrooms', wholeNumber(v))} inputProps={{ inputMode: 'numeric' }} /><Wrong v={p.bathrooms} /></div>
+          {!isHotelProp && <div style={{ flex: 1 }}><Field label="Beds (0 = not shown)" value={p.beds ?? 0} onChange={v => f('beds', wholeNumber(v, 200))} inputProps={{ inputMode: 'numeric' }} /><Wrong v={p.beds} /></div>}
         </div>
         <Field label="Description" area value={p.description} onChange={v => f('description', v)} />
       </div>
       <div style={S.card}>
         <h3 style={{ marginTop: 0 }}>Tags under the title</h3>
-        <p style={{ fontSize: 13, color: '#6b5e4b', margin: 0 }}>Shown as: {kindLabel(p, stayTypes)} · {p.bedrooms} Bedrooms · {p.bathrooms} Bathrooms{p.showPool ? ` · ${p.poolLabel || 'Swimming Pool'}` : ''} · {p.guests ?? ''} · {p.price}/night</p>
+        <p style={{ fontSize: 13, color: '#6b5e4b', margin: 0 }}>Shown as: {kindLabel(p, stayTypes)} · {plural(p.bedrooms, 'Bedroom')} · {plural(p.bathrooms, 'Bathroom')}{p.showPool ? ` · ${p.poolLabel || 'Swimming Pool'}` : ''} · {p.guests ?? ''} · {p.price}/night</p>
         <label style={S.label} htmlFor={uid + 'type'}>Property type (tag &amp; section on the website)</label>
         <select id={uid + 'type'} style={S.input} value={p.propertyType ?? ''} onChange={e => f('propertyType', e.target.value)}>
           {p.propertyType && !kindOptions(stayTypes).some(o => o.value === p.propertyType) && <option value={p.propertyType}>{p.propertyType.startsWith('tag:') ? 'Deleted tag' : p.propertyType} (counts as {kindOptions(stayTypes)[0].label})</option>}
@@ -978,7 +1015,7 @@ function PropertyEditor({ p, set, onCopyAll, stayTypes, codePrefix, allProps, co
       <div style={S.card}><CaretakerEditor p={p} set={set} /></div>
       <div style={S.card}><UpiEditor p={p} set={set} /></div>
       <div style={S.card}><PaidExtrasEditor farm={codeLetters(p) === 'FM'} items={p.paidExtras ?? []} onChange={v => f('paidExtras', v)} /></div>
-      <div style={S.card}><ImageList head label="Photos" images={p.images} property={p.id} meta={{ name: p.title, code: p.code }} onChange={v => set({ ...p, images: v, imageAlts: Object.fromEntries(Object.entries(p.imageAlts ?? {}).filter(([src]) => v.includes(src) || src === p.coverImage)) })} alts={p.imageAlts ?? {}} onAltsChange={v => f('imageAlts', v)} /></div>
+      <div style={S.card}><ImageList head id={`p${p.id}`} title={p.title} add={u => change(x => ({ ...x, images: plusPhotos(x.images, u) }))} label="Photos" images={p.images} property={p.id} meta={{ name: p.title, code: p.code }} onChange={v => set({ ...p, images: v, imageAlts: Object.fromEntries(Object.entries(p.imageAlts ?? {}).filter(([src]) => v.includes(src) || src === p.coverImage)) })} alts={p.imageAlts ?? {}} onAltsChange={v => f('imageAlts', v)} /></div>
       <div style={S.card}><StringList head label="Amenities" items={p.amenities} onChange={v => f('amenities', v)} /></div>
       <div style={S.card}>
         <CardHead title="FAQs" hint={p.faqs.length > 1 ? 'Drag ⠿ to reorder' : undefined} />
@@ -1073,11 +1110,13 @@ export default function AdminPage() {
   const [channelAlerts, setChannelAlerts] = useChannelAlerts(!!authed)
   const [sel, setSel] = useState<string | null>(null)
   const [jump, setJump] = useState<BookingJump | null>(null)
-  const toBookings = (j: BookingJump) => { setJump(j); setSel(null); setTab('bookings') }
+  const pickTab = (k: Tab) => { if (k === tab) return; void leaveTo(() => setTab(k)) }
+  const toBookings = (j: BookingJump) => { void leaveTo(() => { setJump(j); setSel(null); setTab('bookings') }) }
   const [bookingDates, setBookingDates] = useBookingDates(!!authed && tab === 'properties')
   const [kindFilter, setKindFilter] = useState<'all' | StayKind>('all')
   const guestFilter: string = '' // the admin list has no guests filter: every property is shown
   const [dirty, setDirty] = useState(false)
+  const dirtyNow = useRef(dirty); dirtyNow.current = dirty
   const [msg, setMsgText] = useState('')
   const [msgErr, setMsgErr] = useState(false)
   const msgTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -1138,12 +1177,13 @@ export default function AdminPage() {
     const status = fetch('/api/admin/login', { cache: 'no-store' }).then(r => r.json())
     status.then(d => setOpenLogin(!!d.openLogin)).catch(() => {})
     if (!tabFlag()) { setAuthed(false); return }
-    status.then(d => { if (d.loggedIn) role(d.role); setAuthed(!!d.loggedIn) }).catch(() => setAuthed(false))
+    // no real answer (server busy or restarting) does not mean logged out: loading the content then says what is wrong, with a Retry
+    status.then(d => { if (d.loggedIn) role(d.role); setAuthed(d.loggedIn !== false) }).catch(() => setAuthed(true))
   }, [])
   // When coming back to the tab, check the session is still valid (12h expiry / password changed)
   useEffect(() => {
     if (!authed) return
-    const check = () => fetch('/api/admin/login', { cache: 'no-store' }).then(r => r.json()).then(d => { if (!d.loggedIn) { setExpired(true); setAuthed(false) } else role(d.role) }).catch(() => {})
+    const check = () => fetch('/api/admin/login', { cache: 'no-store' }).then(r => r.json()).then(d => { if (d.loggedIn === false) { setExpired(true); setAuthed(false) } else if (d.loggedIn) role(d.role) }).catch(() => {}) // an error (busy, database down) is not a logout
     const onVis = () => { if (document.visibilityState === 'visible') check() }
     document.addEventListener('visibilitychange', onVis)
     const t = setInterval(check, 5 * 60_000)
@@ -1205,6 +1245,12 @@ export default function AdminPage() {
     setDirty(true)
     if (msgErr) say('') // a "save failed" message goes away as soon as the admin edits again
   }
+  // closing or refreshing the page loses what is not saved (an uploaded photo too): the browser asks first
+  useEffect(() => {
+    if (!dirty || !authed || isViewer()) return
+    const stay = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', stay); return () => window.removeEventListener('beforeunload', stay)
+  }, [dirty, authed])
   const undo = () => {
     const prev = history.current.pop(); if (!prev) return
     lastPush.current = 0
@@ -1231,7 +1277,8 @@ export default function AdminPage() {
         const d = await r.json().catch(() => null)
         if (!r.ok || !okContent(d)) { say(`Refresh failed — the server answered with an error${r.ok ? '' : ` (${r.status})`}. Nothing was changed.`, true); return }
         setC(d); saved.current = d; history.current = []; lastPush.current = 0
-        setDirty(false); setSel(null); if (!keepTab) setTab('properties'); setDeleted(null); force(x => x + 1)
+        setDirty(false); if (!keepTab || !d.properties.some((p: PropertyItem) => p.id === sel)) setSel(null); if (!keepTab) setTab('properties'); // “Undo all” keeps the open property open
+        setDeleted(null); force(x => x + 1)
         window.scrollTo({ top: 0, behavior: 'smooth' })
         say('Refreshed ✓', false, 2000)
       } catch { say('Refresh failed — is the server running?', true) }
@@ -1309,18 +1356,44 @@ export default function AdminPage() {
       setTab('properties'); setSel(p.id)
       return `Not saved — “${(p.cardTitle || p.title || `property #${g + 1}`).trim()}” needs the maximum number of guests (Guests field, e.g. “Up to 15 Guests”).`
     }
+    for (const p of x.properties.filter(edited)) {
+      const old = saved.current?.properties.find(o => o.id === p.id), name = (p.cardTitle || p.title).trim(), rooms = (p.roomTypes ?? []).map(r => r.name.trim().toLowerCase())
+      const wrong = p.caretakerPhone && p.caretakerPhone !== old?.caretakerPhone && !isPhoneText(p.caretakerPhone) ? `Caretaker number: ${CARETAKER_WRONG.toLowerCase()}`
+        : p.upiId && p.upiId !== old?.upiId && !isUpi(cleanUpi(p.upiId)) ? UPI_WRONG
+        : rooms.some(r => !r) ? 'every room category needs a name'
+        : new Set(rooms).size !== rooms.length ? 'two room categories have the same name'
+        : [p.bedrooms, p.bathrooms, p.beds].some(v => storedProblem(v)) ? 'Bedrooms, Bathrooms and Beds must be whole numbers'
+        // only what was changed: an older property with a gap can still be saved
+        : roomKey(p) !== roomKey(old) && roomNumbers(p.roomTypes ?? []) ? roomNumbers(p.roomTypes ?? []).replace(/\.$/, '')
+        : (p.price !== old?.price && !okPrice(p.price)) || (p.cardPrice !== old?.cardPrice && !okPrice(p.cardPrice)) ? PRICE_WRONG
+        : p.mapUrl?.trim() && p.mapUrl !== old?.mapUrl && !isMapLink(p.mapUrl) ? 'the Google Maps link must start with https://' : ''
+      if (wrong) { setTab('properties'); setSel(p.id); return `Not saved — “${name}”: ${wrong}.` }
+    }
+    const oldReviews = new Map((saved.current?.reviews.items ?? []).map(r => [r.id, r]))
+    const r0 = x.reviews.items.findIndex(r => { const o = oldReviews.get(r.id); return (!r.reviewer.trim() || !r.reviewText.trim()) && (!o || o.reviewer !== r.reviewer || o.reviewText !== r.reviewText) })
+    if (r0 >= 0) {
+      setSel(null); setTab('reviews')
+      return `Not saved — Review ${r0 + 1} needs ${x.reviews.items[r0].reviewer.trim() ? 'the review text' : 'the reviewer name'}. Fill it in, or remove the review.`
+    }
     if (!okButtonLink(x.hero.buttonLink)) {
       setSel(null); setTab('hero')
       return 'Not saved — Hero “Button link” must start with / (for example /farmhouses-in-gurgaon) or https://'
     }
     return ''
   }
-  const save = async (override?: SiteContent) => {
+  const save = async (override?: SiteContent): Promise<boolean> => { // true = saved
+    if (savingRef.current) return false
+    // photos still on their way belong to what is being saved: wait for them (the page stays usable)
+    if (!override && uploadsRunning() && !isViewer()) {
+      savingRef.current = true; setSaving(true); say('Saving when the photos are uploaded…')
+      await uploadsDone(); await new Promise(r => setTimeout(r, 100)) // …and until they are in the page
+      savingRef.current = false; setSaving(false); say('')
+    }
     const c2 = override ?? latest.current
-    if (!c2 || savingRef.current) return
+    if (!c2) return false
     const problem = checkBeforeSave(c2)
-    if (problem) { say(problem, true); return }
-    if (viewerStop()) return
+    if (problem) { say(problem, true); return false }
+    if (viewerStop()) return false
     savingRef.current = true; setSaving(true); say('')
     try {
       const put = (body: unknown) => fetch('/api/content', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -1347,6 +1420,7 @@ export default function AdminPage() {
         if (cur && !sameContent(cur, c2)) { setDirty(true); say('') }
         else { setDirty(false); history.current = []; say('Saved ✓') }
         force(x => x + 1)
+        return true
       }
       else if (r.status === 401) { setExpired(true); setAuthed(false) }
       else if (r.status === 409) { const d = await r.json().catch(() => ({})); say('Not saved — changed elsewhere', true); tell('Not saved: changed elsewhere', d.error || 'The content was changed in another tab. Refresh (click the Basera logo) and save again.') }
@@ -1358,6 +1432,20 @@ export default function AdminPage() {
       }
     } catch { say('Save failed — is the server running?', true) }
     finally { savingRef.current = false; setSaving(false) }
+    return false
+  }
+  /** Going to another section (or away from the open property): what is not saved is asked about first */
+  const leaveTo = async (move: () => void) => {
+    if (!(await mayLeave())) return
+    // "Save" was clicked a moment ago: see how it ends first (one that waits for photos goes on by itself)
+    while (savingRef.current && !uploadsRunning()) await new Promise(r => setTimeout(r, 100))
+    if (dirtyNow.current && !savingRef.current && !isViewer()) {
+      const a = await askOther({ title: 'Save your changes first?', yes: 'Save and continue', other: 'Continue without saving', no: 'Stay here',
+        text: <>You have changes that are not saved. {uploadsRunning() ? 'Photos are still uploading: they are saved with your changes as soon as they are ready.' : 'If you continue without saving, they are kept in this window, but the website does not show them until you save.'}</> })
+      if (!a) return
+      if (a === 'yes') { const ok = save(); if (!uploadsRunning() && !(await ok)) return } // not saved: stay, the reason is on the screen
+    }
+    move()
   }
   const login = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -1383,8 +1471,9 @@ export default function AdminPage() {
     finally { setLoggingIn(false) }
   }
   const logout = async () => {
-    if (dirty && !(await askUser({ title: 'Log out without saving?', text: 'Your unsaved changes will be lost.', yes: 'Log out', no: 'Stay', danger: true }))) return
-    setDirty(false); tabFlag(false); await fetch('/api/admin/login', { method: 'DELETE' }).catch(() => {}); role(); setAuthed(false); setC(null); setLoadErr(''); say(''); setUser(''); setPw('') }
+    if ((dirty || uploadsRunning()) && !(await askUser({ title: 'Log out without saving?', text: 'Your unsaved changes will be lost.', yes: 'Log out', no: 'Stay', danger: true }))) return
+    if (!(await mayLeave())) return
+    dropUploads(); setDirty(false); tabFlag(false); await fetch('/api/admin/login', { method: 'DELETE' }).catch(() => {}); role(); setAuthed(false); setC(null); setLoadErr(''); say(''); setUser(''); setPw('') }
 
   const page = { minHeight: '100vh', background: '#f5f1eb', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', color: '#2b2b2b' }
   const Logo = ({ light, onClick }: { light?: boolean; onClick?: () => void }) => (
@@ -1430,6 +1519,7 @@ export default function AdminPage() {
         <button type="submit" disabled={loggingIn || lockLeft > 0} style={{ ...S.primary, width: '100%', marginTop: 18, padding: '12px 20px', opacity: loggingIn || lockLeft > 0 ? 0.6 : 1, cursor: loggingIn || lockLeft > 0 ? 'default' : 'pointer' }}>
           {loggingIn ? 'Signing in…' : lockLeft > 0 ? 'Locked — please wait' : 'Log in'}
         </button>
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a full load: the website must not keep admin styles */}
         <a href="/" style={{ display: 'block', textAlign: 'center', marginTop: 8, padding: '12px 0', fontSize: 14, color: G, textDecoration: 'none', fontWeight: 500 }}>← Back to website</a>
       </form>
     </div>
@@ -1439,7 +1529,7 @@ export default function AdminPage() {
       <style>{ACTION_CSS + MENU_CSS}</style>
       <div role="alert" style={{ ...S.card, width: '100%', maxWidth: 440, textAlign: 'center', padding: 32, boxSizing: 'border-box' }}>
         <div style={{ fontSize: 30, marginBottom: 8 }} aria-hidden="true">⚠️</div>
-        <h1 style={{ margin: '0 0 8px', fontSize: 20, color: G }}>Couldn't load the website content</h1>
+        <h1 style={{ margin: '0 0 8px', fontSize: 20, color: G }}>Couldn&apos;t load the website content</h1>
         <p style={{ margin: '0 0 18px', fontSize: 14, color: '#6b5e4b', lineHeight: 1.5 }}>{loadErr} Nothing has been changed. Please try again in a moment.</p>
         <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
           <button className="ab ab-primary" autoFocus onClick={loadContent}>↻ Retry</button>
@@ -1455,8 +1545,10 @@ export default function AdminPage() {
 
   const prop = c.properties.find(p => p.id === sel)
   // a change of type (Farm ↔ Hotel ↔ Airbnb) gives the property the next free code of its new type (FM / HL / AB)
-  const setProp = (np: PropertyItem) => update(c => ({ ...c, properties: c.properties.map(p => {
-    if (p.id !== np.id) return p
+  // base = the property np was made from: only what differs is changed, so a photo that arrives late undoes nothing else
+  const setProp = (next: PropertyItem, base?: PropertyItem) => update(c => ({ ...c, properties: c.properties.map(p => {
+    if (p.id !== next.id) return p
+    const np: PropertyItem = base ? { ...p, ...Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== base[k as keyof PropertyItem])) } : next
     return codeLetters(p) !== codeLetters(np) ? { ...np, code: nextCode(np, [...c.properties, ...(c.trash ?? [])]) } : np
   }) }))
   const addProp = () => {
@@ -1533,10 +1625,11 @@ export default function AdminPage() {
   }
   const delProp = (id: string) => {
     const p = c.properties.find(x => x.id === id); if (!p) return
+    const today = new Date().toLocaleDateString('en-CA'), ahead = bookingDates.filter(b => b.propertyId === id && b.checkOut >= today).length
     setAsk({
       title: 'Are you sure you want to delete this property?',
       name: p.cardTitle || p.title, image: p.coverImage || p.images[0],
-      message: 'It will be removed from the website and moved to the Recovery section. You can restore it from there anytime.',
+      message: `${ahead ? `It has ${plural(ahead, 'current or upcoming booking')}. Deleting it does not cancel ${ahead === 1 ? 'it' : 'them'}: tell the guest${ahead === 1 ? '' : 's'} first. ` : ''}It will be removed from the website and moved to the Recovery section. You can restore it from there anytime.`,
       confirmText: '🗑 Yes, delete',
       onYes: () => {
         delIdx.current[id] = c.properties.findIndex(x => x.id === id)
@@ -1603,15 +1696,15 @@ export default function AdminPage() {
     <div style={page}>
       <header className="adm-header">
         <div className="adm-top">
-          <Logo light onClick={() => refreshAdmin()} />
+          <Logo light onClick={async () => { if (await mayLeave()) refreshAdmin() }} />
           {viewer && <span className="adm-viewer" title="You can open and try everything. Nothing is saved, sent or deleted.">Viewer</span>}
           <div style={{ flex: 1 }} />
-          {saving ? <span className="adm-status" role="status"><span className="adm-status-t">Saving…</span></span>
+          {saving ? <span className="adm-status" role="status"><span className="adm-status-t">{msg || 'Saving…'}</span></span>
             : msg ? <span className={'adm-status ' + (msgErr ? 'err' : 'ok')} role={msgErr ? 'alert' : 'status'} title={msg}><span className="adm-status-t">{msg}</span></span>
             : dirty ? (
               // click = undo all unsaved changes (back to what is saved), same as ↻ Refresh
               <button type="button" className="adm-status adm-status-btn" onClick={() => refreshAdmin(true)} title="Click to undo all unsaved changes" aria-label="Unsaved changes — click to undo all">
-                <span className="adm-dot" /><span className="hide-sm">Unsaved changes</span><span className="adm-undo">↺ Undo all</span>
+                <span className="adm-dot" /><span className="hide-sm">Unsaved changes</span><span className="adm-undo">↺<span className="hide-xs"> Undo all</span></span>
               </button>
             ) : null}
           <div className="adm-actions">
@@ -1622,15 +1715,16 @@ export default function AdminPage() {
         </div>
         {msg && msgErr && !saving && <div className="adm-errbar" role="alert">{msg}</div>}
         {/* Hidden while editing a single property: the page has its own "← All properties" button */}
+        <UploadStatus />
         {!(tab === 'properties' && prop) && (
         <nav className="adm-tabs" aria-label="Admin sections">
-          <AdminMenu current={tab} onPick={k => setTab(k as Tab)} groups={([['Every day', ['overview', 'enquiries', 'bookings', 'revenue', 'finance', 'channels', 'properties']], ['Website', ['hero', 'reviews', 'trusted', 'contact', 'texts']], ['Admin', ['users', 'recovery']]] as [string, Tab[]][])
+          <AdminMenu current={tab} onPick={k => pickTab(k as Tab)} groups={([['Every day', ['overview', 'enquiries', 'bookings', 'revenue', 'finance', 'channels', 'properties']], ['Website', ['hero', 'reviews', 'trusted', 'contact', 'texts']], ['Admin', ['users', 'recovery']]] as [string, Tab[]][])
             .map(([t, keys]) => [t, keys.map(k => { const x = tabs.find(y => y[0] === k)!; return { key: k, label: x[2], icon: <Icon d={x[3]} /> } })])} />
           <div className="adm-tabs-in">
             {tabs.map(([k, l, short, icon]) => (
               <button key={k} className={'tab' + (tab === k ? ' on' : '')} aria-current={tab === k ? 'page' : undefined}
                 ref={tab === k ? center : undefined}
-                onClick={() => setTab(k)}>
+                onClick={() => pickTab(k)}>
                 <Icon d={icon} /><span className="tab-full">{l}</span><span className="tab-short">{short}</span>
               </button>
             ))}
@@ -1667,7 +1761,7 @@ export default function AdminPage() {
         <div key={deleted.at} onMouseEnter={() => setToastHover(true)} onMouseLeave={() => setToastHover(false)} role="status" style={{ position: 'fixed', bottom: 24, left: 16, right: 16, margin: '0 auto', width: 'fit-content', maxWidth: 'calc(100vw - 32px)', boxSizing: 'border-box', zIndex: 100, background: '#1f1f1f', color: 'white', borderRadius: 14, padding: '14px 18px', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', boxShadow: '0 10px 30px rgba(0,0,0,0.3)' }}>
           <span>🗑 <b>{deleted.title}</b> moved to <b>Recovery</b></span>
           <button style={{ ...S.btn, background: '#e8c77a', border: 'none', fontWeight: 600 }} onClick={() => { restoreProp(deleted.id); setDeleted(null) }}>↩ Undo</button>
-          <button style={{ ...S.btn, background: 'transparent', color: 'white', border: '1px solid rgba(255,255,255,0.4)' }} onClick={() => { setTab('recovery'); setDeleted(null) }}>Open Recovery</button>
+          <button style={{ ...S.btn, background: 'transparent', color: 'white', border: '1px solid rgba(255,255,255,0.4)' }} onClick={() => leaveTo(() => { setTab('recovery'); setDeleted(null) })}>Open Recovery</button>
           <button aria-label="Dismiss" title="Dismiss" style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.75)', cursor: 'pointer', fontSize: 18, minWidth: 40, minHeight: 40, marginLeft: 'auto' }} onClick={() => setDeleted(null)}>✕</button>
         </div>
       )}
@@ -1695,7 +1789,7 @@ export default function AdminPage() {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 20 }}>
               <div>
                 <h1 style={{ margin: 0, fontSize: 26, color: G }}>All Properties</h1>
-                <p style={{ margin: '4px 0 0', color: '#6b5e4b', fontSize: 14 }}>{c.properties.length} properties{c.properties.some(p => p.hidden) ? ` (${c.properties.filter(p => p.hidden).length} hidden from website)` : ''}<span className="pc-hint"> · Drag cards to change the order on the website · Click a property to edit it</span></p>
+                <p style={{ margin: '4px 0 0', color: '#6b5e4b', fontSize: 14 }}>{c.properties.length} {c.properties.length === 1 ? 'property' : 'properties'}{c.properties.some(p => p.hidden) ? ` (${c.properties.filter(p => p.hidden).length} hidden from website)` : ''}<span className="pc-hint"> · Drag cards to change the order on the website · Click a property to edit it</span></p>
               </div>
               <button className="pc-add" style={{ ...S.primary, padding: '12px 22px', fontSize: 15 }} onClick={() => setWizard(nextId())}>+ Add New Property</button>
             </div>
@@ -1717,7 +1811,7 @@ export default function AdminPage() {
               )
             })()}
             {kindFilter !== 'all' && !c.properties.some(p => kindOfP(p) === kindFilter) && (
-              <EmptyState icon="🏡" title={`No ${SK.get(kindFilter).label.toLowerCase()} yet.`}>Open a property and change its type, or use "Move to…" on a card.</EmptyState>
+              <EmptyState icon="🏡" title={`No ${SK.get(kindFilter).label.toLowerCase()} yet.`}>Open a property and change its type, or use “Move to…” on a card.</EmptyState>
             )}
             <StayTypesEditor value={stayTypesOf(c.stayTypes, true)} counts={kindCounts} onRemoveTag={removeTag} onChange={v => { update(x => ({ ...x, stayTypes: v })); if (kindFilter !== 'all' && !stayTypesOf(v).list.some(k => k.key === kindFilter)) setKindFilter('all') }} />
             {(() => {
@@ -1726,7 +1820,7 @@ export default function AdminPage() {
               const fitsGuests = (p: PropertyItem) => { const cap = maxGuestsOf(p.guests); return !g || cap === null || g <= cap }
               const card = (p: PropertyItem, idx: number) => {
                 const img = p.coverImage || p.images[0]
-                  const upcomingBooked = Array.from(new Set([...p.bookedDates, ...(isHotelStay(p) ? [] : bookingDates.filter(b => b.propertyId === p.id).flatMap(b => nightsOf(b.checkIn, b.checkOut).filter(d => !b.openDates.includes(d))))])).filter(d => d >= new Date().toISOString().slice(0, 10)).length
+                  const upcomingBooked = Array.from(new Set([...p.bookedDates, ...(isHotelStay(p) ? [] : bookingDates.filter(b => b.propertyId === p.id).flatMap(b => nightsOf(b.checkIn, b.checkOut).filter(d => !b.openDates.includes(d))))])).filter(d => d >= new Date().toLocaleDateString('en-CA')).length
                   return (
                     <div key={p.id} className="adm-card" {...cardDnd(idx)} style={{ ...cardDnd(idx).style, background: 'white', borderRadius: 16, overflow: 'hidden', border: '1px solid #ece4d6', boxShadow: '0 4px 14px rgba(60,45,20,0.07)', display: 'flex', flexDirection: 'column' }}>
                       <div className="pc-img" onClick={() => setSel(p.id)} style={{ position: 'relative', height: 190, background: '#eee6d8', cursor: 'pointer' }}>
@@ -1740,11 +1834,11 @@ export default function AdminPage() {
                         {p.cardTitle && p.cardTitle !== p.title && <div style={{ color: '#8a7a62', fontSize: 13, marginTop: 4 }}>Gallery card: {p.cardTitle}</div>}
                         <div style={{ color: '#6b5e4b', fontSize: 14, marginTop: 6 }}>📍 {p.cardLocation || p.location || 'No location'}</div>
                         <div className="pc-meta" style={{ display: 'flex', gap: 14, fontSize: 14, color: '#444', marginTop: 10 }}>
-                          <span>🛏️ {p.bedrooms} Bedrooms</span><span>🛁 {p.bathrooms} Baths</span>
+                          <span>🛏️ {plural(p.bedrooms, 'Bedroom')}</span><span>🛁 {plural(p.bathrooms, 'Bath')}</span>
                         </div>
                         <div style={{ fontSize: 14, marginTop: 8, color: maxGuestsOf(p.guests) ? '#444' : '#b91c1c' }}>👥 {maxGuestsOf(p.guests) ? `Up to ${maxGuestsOf(p.guests)} guests` : 'Max guests not set'}</div>
                         <PlatformBadges property={p} title={p.cardTitle || p.title} style={{ marginTop: 10 }} />
-                        <div className="pc-dates" style={{ fontSize: 13, marginTop: 10, color: upcomingBooked ? '#a3352a' : '#1f5f35' }}>📅 {upcomingBooked ? `${upcomingBooked} upcoming dates booked` : 'All upcoming dates available'}</div>
+                        <div className="pc-dates" style={{ fontSize: 13, marginTop: 10, color: upcomingBooked ? '#a3352a' : '#1f5f35' }}>📅 {upcomingBooked ? `${plural(upcomingBooked, 'upcoming date')} booked` : 'All upcoming dates available'}</div>
                         <div style={{ flex: 1 }} />
                         <div className="pc-row" style={{ display: 'flex', gap: 8, marginTop: 16 }}>
                           <button className="ab ab-primary" style={{ flex: 1 }} onClick={() => setSel(p.id)}><Icon d={IC.edit} />Edit property</button>
@@ -1801,7 +1895,7 @@ export default function AdminPage() {
         {tab === 'properties' && prop && (
           <div className="ed-sq">
             <div className="ed-head">
-              <button className="ab ab-back" onClick={() => setSel(null)}><Icon d={IC.back} />All properties</button>
+              <button className="ab ab-back" onClick={() => leaveTo(() => setSel(null))}><Icon d={IC.back} />All properties</button>
               <div className="ed-title">
                 <h1>{prop.cardTitle || prop.title}</h1>
                 {prop.hidden && <span className="ed-badge">Hidden from website</span>}
@@ -1818,8 +1912,8 @@ export default function AdminPage() {
             </div>
             {copiedFrom.current[prop.id] && (
               <div role="note" style={{ background: '#eef4ff', border: '1px solid #b9cdf5', borderRadius: 12, padding: '12px 16px', margin: '0 0 16px', fontSize: 14, color: '#1e3a6b', lineHeight: 1.5 }}>
-                ⧉ <b>Copy of “{copiedFrom.current[prop.id]}”.</b> Change what is different, add this property's photos{prop.images.length ? ' ✓' : ''}
-                {' '}and booking links, then <b>Save</b>. It stays hidden from the website until you press <b>Unhide</b>.
+                ⧉ <b>Copy of “{copiedFrom.current[prop.id]}”.</b> Change what is different, add this property’s photos{prop.images.length ? ' ✓' : ''}
+                {' '}and booking links, then <b>Save</b>. It stays hidden from the website until you turn its <b>Hidden</b> switch to <b>Live</b>.
               </div>
             )}
             {dirty && (
@@ -1830,7 +1924,7 @@ export default function AdminPage() {
                 <button className="ab ab-primary" disabled={saving} onClick={() => save()}><Icon d={IC.save} />{saving ? 'Saving…' : 'Save changes'}</button>
               </div>
             )}
-            <PropertyEditor key={prop.id} p={prop} set={setProp} bookings={bookingDates.filter(b => b.propertyId === prop.id && b.checkOut >= new Date().toLocaleDateString('en-CA'))} onBookings={setBookingDates} liveProps={c.properties} savedVersion={c.version} commonRules={commonStrictRules(c.strictRules)[codeLetters(prop)]}
+            <PropertyEditor key={prop.id} p={prop} set={np => setProp(np, prop)} change={fn => update(c => ({ ...c, properties: c.properties.map(x => (x.id === prop.id ? fn(x) : x)) }))} bookings={bookingDates.filter(b => b.propertyId === prop.id && b.checkOut >= new Date().toLocaleDateString('en-CA'))} onBookings={setBookingDates} liveProps={c.properties} savedVersion={c.version} commonRules={commonStrictRules(c.strictRules)[codeLetters(prop)]}
               onCommonRules={v => { const k = codeLetters(prop); update(c => ({ ...c, strictRules: { ...commonStrictRules(c.strictRules), [k]: v } })) }} stayTypes={c.stayTypes} codePrefix={c.contact.codePrefix} allProps={[...c.properties, ...(c.trash ?? [])]} onCopyAll={v => update(c => ({ ...c, properties: c.properties.map(x => ({ ...x, listings: v.map(l => ({ ...l })) })) }))} />
             {dirty && <div style={{ height: 90 }} aria-hidden="true" />}{/* room so the floating bar never covers the last fields */}
           </div>
@@ -1877,7 +1971,7 @@ export default function AdminPage() {
               )
             }}
             </SortableRows>
-            <UploadButton label="+ Add slides (upload images)" multiple onUrls={u => update(c => ({ ...c, hero: { ...c.hero, slides: [...c.hero.slides, ...u.map(image => ({ image, alt: '' }))] } }))} />
+            <AddPhotos grid label="+ Add slides (upload images)" to={{ id: 'hero', title: 'Hero slides', have: c.hero.slides.map(s => s.image), add: u => update(c => ({ ...c, hero: { ...c.hero, slides: [...c.hero.slides, ...u.map(image => ({ image, alt: '' }))] } })) }} />
           </div>
         )}
 
@@ -1898,7 +1992,7 @@ export default function AdminPage() {
                   <RatingField value={r.rating} onChange={v => setR({ ...r, rating: v })} />
                   <Field label="Review text" area value={r.reviewText} onChange={v => setR({ ...r, reviewText: v })} />
                   <SingleMedia label="Source logo" value={r.image} onChange={v => setR({ ...r, image: v })} />
-                  <ImageList label="Guest photos" images={r.photos} onChange={v => setR({ ...r, photos: v, photoAlts: Object.fromEntries(Object.entries(r.photoAlts ?? {}).filter(([src]) => v.includes(src))) })} alts={r.photoAlts ?? {}} onAltsChange={v => setR({ ...r, photoAlts: v })} />
+                  <ImageList id={`review${r.id}`} title="Guest review" add={u => update(c => ({ ...c, reviews: { ...c.reviews, items: c.reviews.items.map(x => (x.id === r.id ? { ...x, photos: plusPhotos(x.photos, u) } : x)) } }))} label="Guest photos" images={r.photos} onChange={v => setR({ ...r, photos: v, photoAlts: Object.fromEntries(Object.entries(r.photoAlts ?? {}).filter(([src]) => v.includes(src))) })} alts={r.photoAlts ?? {}} onAltsChange={v => setR({ ...r, photoAlts: v })} />
                   <button style={{ ...S.danger, marginTop: 10 }} onClick={() => update(c => ({ ...c, reviews: { ...c.reviews, items: c.reviews.items.filter((_, k) => k !== i) } }))}>Remove review</button>
                 </div>
               )
@@ -1908,7 +2002,7 @@ export default function AdminPage() {
           </div>
         )}
 
-        {tab === 'overview' && <DashboardPanel report={(ids, label, reload) => <OverviewBookings content={c} ids={ids} label={label} onChanged={reload} onJump={toBookings} />} onGo={t => { setSel(null); setTab(t) }} onOpenProperty={id => { setTab('properties'); setSel(id); window.scrollTo({ top: 0 }) }} unsaved={dirty} stayTypes={c.stayTypes} onDiscard={() => refreshAdmin(true)} />}
+        {tab === 'overview' && <DashboardPanel report={(ids, label, reload) => <OverviewBookings content={c} ids={ids} label={label} onChanged={reload} onJump={toBookings} />} onGo={t => { void leaveTo(() => { setSel(null); setTab(t) }) }} onOpenProperty={id => { void leaveTo(() => { setTab('properties'); setSel(id); window.scrollTo({ top: 0 }) }) }} unsaved={dirty} stayTypes={c.stayTypes} onDiscard={() => refreshAdmin(true)} />}
         {tab === 'texts' && <TextsEditor value={c.texts ?? {}} onChange={v => update(c => ({ ...c, texts: v }))} propertyUrl={(() => { const v = c.properties.find(x => !x.hidden); return v ? propertyPath(v, c.properties) : undefined })()} />}
         {tab === 'enquiries' && <EnquiriesPanel properties={c.properties} />}
         {tab === 'bookings' && <BookingsPanel content={c} onProperty={fromBooking} jump={jump} onJumped={() => setJump(null)} />}
@@ -2007,7 +2101,7 @@ export default function AdminPage() {
                 {(ph, i, handle) => (
                   <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                     {handle}
-                    <input style={{ ...S.input, flex: 1, minWidth: 160 }} aria-label={`Phone ${i + 1}: number shown to guests`} maxLength={30} placeholder="Shown number e.g. +91 92112 55393" value={ph.number} onChange={e => setCt({ phones: ct.phones.map((x, k) => k === i ? { ...x, number: e.target.value } : x) })} />
+                    <input style={{ ...S.input, flex: 1, minWidth: 160 }} aria-label={`Phone ${i + 1}: number shown to guests`} maxLength={30} placeholder="Shown number e.g. +91 92112 55393" value={ph.number} onChange={e => setCt({ phones: ct.phones.map((x, k) => k === i ? { ...x, number: e.target.value.replace(/[^\d\s+().-]/g, '') } : x) })} />
                     <input style={{ ...S.input, flex: 1, minWidth: 160 }} aria-label={`Phone ${i + 1}: WhatsApp number, digits with country code`} inputMode="numeric" placeholder="WhatsApp e.g. 919211255393" value={ph.whatsapp} onChange={e => setCt({ phones: ct.phones.map((x, k) => k === i ? { ...x, whatsapp: e.target.value.replace(/\D/g, '').slice(0, 15) } : x) })} />
                     <button style={S.danger} aria-label={`Remove phone ${i + 1}`} onClick={() => setCt({ phones: ct.phones.filter((_, k) => k !== i) })}>✕</button>
                     {!ph.whatsapp && <p style={{ flexBasis: '100%', color: '#92400e', fontSize: 13, margin: 0 }}>No WhatsApp number — the WhatsApp button will be hidden for this number. Add it with the country code (e.g. 919211255393) to show the button.</p>}
@@ -2045,8 +2139,8 @@ export default function AdminPage() {
             }}
             </SortableRows>
             <div className="tb-add">
-              <UploadButton label="+ Add photos" accept="image/*" multiple onUrls={u => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: [...c.trustedBy.reels, ...u.map((image, k) => ({ id: Date.now() + k, title: 'Guest photo', subtitle: 'Guest moment', videoUrl: '', image }))] } }))} />
-              <UploadButton label="+ Add videos" accept="video/*" multiple onUrls={u => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: [...c.trustedBy.reels, ...u.map((videoUrl, k) => ({ id: Date.now() + k, title: 'Guest reel', subtitle: 'Guest moment', videoUrl }))] } }))} />
+              <AddPhotos grid label="+ Add photos" accept="image/*" to={{ id: 'reel-photos', title: 'Trusted by: photos', have: c.trustedBy.reels.map(r => r.image ?? ''), add: u => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: [...c.trustedBy.reels, ...u.map((image, k) => ({ id: Date.now() + k, title: 'Guest photo', subtitle: 'Guest moment', videoUrl: '', image }))] } })) }} />
+              <AddPhotos grid label="+ Add videos" accept="video/*" to={{ id: 'reel-videos', title: 'Trusted by: videos', have: c.trustedBy.reels.map(r => r.videoUrl), add: u => update(c => ({ ...c, trustedBy: { ...c.trustedBy, reels: [...c.trustedBy.reels, ...u.map((videoUrl, k) => ({ id: Date.now() + k, title: 'Guest reel', subtitle: 'Guest moment', videoUrl }))] } })) }} />
             </div>
           </div>
         )}

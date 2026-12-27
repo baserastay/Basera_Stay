@@ -60,12 +60,13 @@ Five parties need 5 connections, not 20: each site talks only to Basera.
 
 ## Tables
 
-`channel_links` (one per property or room and site), `channel_accounts` (encrypted keys), `channel_sites` (own platforms), `sync_logs` (every update, 180 days), `platform_bookings` (bookings from the sites, with `extProvider`, `extId`), `channel_hidden` (platforms taken off the list of one property). New in this phase: `channel_links."triedAt"`. Created by themselves at start (`server/src/config/db.js`); nothing is deleted.
+`channel_links` (one per property or room, site and account), `channel_accounts` (encrypted keys), `channel_sites` (own platforms), `sync_logs` (every update, 180 days), `platform_bookings` (bookings from the sites, with `extProvider`, `extId`), `channel_hidden` (platforms taken off the list of one property). New in this phase: `channel_links."triedAt"`. Created by themselves at start (`server/src/config/db.js`); nothing is deleted.
 
 ## Rules worth knowing
 
 - The panel shows a picture of what is connected. A click on a platform shows both links: ours for the site, and the one from the site. Only an admin can see the site's link.
 - Removing a platform removes its links on that property. Bookings stay.
+- One property can have several accounts at the same site (for example two MakeMyTrip logins), each with its own two calendar links (`channel_links.account`, `"accountName"`; the first one has an empty account). A booking of one account closes the dates in the other. The same night sold in both is a double booking. The same link cannot be used for two accounts. Not for MyTravaly and Channex.
 - New closed dates are taken over at the next read (5 minutes). Dates that open again are believed after two full looks, 15 minutes apart, so a hiccup of a site cannot free a sold night.
 - A closed stretch of more than 30 nights is not taken as a booking. The panel shows it.
 - A run on Airbnb that includes today and is up to 8 nights long is taken as its advance notice setting. Close such dates in Basera instead.

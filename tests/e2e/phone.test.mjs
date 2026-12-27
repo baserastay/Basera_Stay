@@ -66,10 +66,12 @@ test('every admin page and dialog on a small phone', async () => {
     await group.evaluate(e => scrollBy(0, e.getBoundingClientRect().top - 250)); await page.waitForTimeout(200)
     const at = async i => { const b = await group.locator('.drag-h').nth(i).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }, a = await at(0), z = await at(1), cdp = await page.context().newCDPSession(page), send = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
     await send('touchStart', a); for (let k = 1; k <= 6; k++) await send('touchMove', { x: a.x, y: a.y + (z.y - a.y) * k / 6 }); await send('touchEnd')
-    assert.deepEqual(await words(), [was[1], was[0], ...was.slice(2)])
+    const want = [was[1], was[0], ...was.slice(2)]; for (let k = 0; k < 30 && String(await words()) !== String(want); k++) await page.waitForTimeout(100) // drawn a moment after the finger is lifted
+    assert.deepEqual(await words(), want)
   })
   await step('platform', () => btn('+ Add platform booking').click()); await esc()
-  await step('edit-back', () => btn(/All properties/).click())
+  await step('edit-leave', () => btn(/All properties/).click()) // the moved row is not saved: asked first
+  await step('edit-back', () => btn('Continue without saving').click())
   await step('copy', () => btn(/^Duplicate|^Copy/).click()); await esc()
   await step('wizard', () => btn(/add (new )?property/i).click())
   for (let i = 1; i < 6; i++) await step(`wizard-${i}`, () => page.locator('.wz-steps button').nth(i).click())

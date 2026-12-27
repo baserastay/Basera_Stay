@@ -94,10 +94,10 @@ export default function AvailabilityPanel({ p, calName, room, dates, setDates, b
   const blockRange = async (block: boolean) => {
     const last = to || from, days: string[] = []
     for (let d = from; d && d <= last && days.length <= 400; d = addDay(d)) days.push(d)
-    const bad = !from ? 'Choose the From date first.' : !days.length ? 'The To date cannot be before the From date.' : days.length > 400 ? 'Choose at most 400 days at once.' : ''
+    const bad = !from ? 'Choose the From date first.' : !days.length ? 'The To date cannot be before the From date.' : days.length > 400 ? 'Choose at most 400 days at once.' : last < today ? 'These dates are in the past. Choose today or a later date.' : ''
     setRangeErr(bad)
     if (bad) return document.getElementById(uid + (from ? 'to' : 'from'))?.focus()
-    if (block) blockDays(days); else if (!(await freeDays(days))) return
+    if (block) blockDays(days.filter(d => d >= today)); else if (!(await freeDays(days))) return
     setFrom(''); setTo('')
   }
 

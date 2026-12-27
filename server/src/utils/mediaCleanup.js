@@ -14,6 +14,7 @@ export async function runMediaCleanup() {
     const [content, backups] = await Promise.all([legacyService.getContent({ isAdmin: true }), snapshotRepository.allContentText()])
     await cleanupPropertyMedia(`${JSON.stringify(content)}\n${backups}`)
   } catch (e) { console.error('S3 cleanup failed:', e?.message ?? e) }
+  try { const { refreshLooks } = await import('./mediaLibrary.js'); await refreshLooks() } catch (e) { console.error('Looking at the photos in S3 failed:', e?.message ?? e) }
 }
 
 export function scheduleMediaCleanup() {

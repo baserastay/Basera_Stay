@@ -7,7 +7,7 @@ import { extrasTotal } from '../../utils/extras.js'
 import { seal, open } from '../../utils/secretBox.js'
 
 const COLUMNS = ['status', 'propertyId', 'propertyCode', 'propertyTitle', 'guestName', 'phone', 'email', 'checkIn', 'checkOut', 'finalAmount', 'tokenAmount']
-const DETAILS = ['bookingDate', 'checkInTime', 'checkOutTime', 'visitors', 'staying', 'extras', 'wifiName', 'wifiPassword', 'caretakerName', 'caretakerPhone', 'upiId', 'upiName', 'moreEmails', 'morePhones', 'rules', 'propertyRules', 'notes', 'room', 'rooms']
+const DETAILS = ['bookingDate', 'checkInTime', 'checkOutTime', 'visitors', 'staying', 'idType', 'extras', 'wifiName', 'wifiPassword', 'caretakerName', 'caretakerPhone', 'upiId', 'upiName', 'moreEmails', 'morePhones', 'rules', 'propertyRules', 'notes', 'room', 'rooms']
 const newToken = () => crypto.randomBytes(24).toString('base64url') // 32 characters, cannot be guessed
 const escapeLike = s => s.replace(/[\\%_]/g, '\\$&')
 
@@ -48,6 +48,8 @@ export const bookingRepository = {
   /** false when it is more than what is left (checked and stored in one statement) */
   addPayment: async (id, p) => (await query(`UPDATE bookings SET payments = payments || $2::jsonb, "updatedAt" = now() WHERE id = $1 AND ${RECEIVED} + $3 <= ${TOTAL}`, [id, JSON.stringify([p]), p.amount])).rowCount > 0,
   removePayment: async (id, pid) => (await query(`UPDATE bookings SET payments = (SELECT coalesce(jsonb_agg(x), '[]') FROM jsonb_array_elements(payments) x WHERE x->>'id' <> $2), "updatedAt" = now() WHERE id = $1 AND payments @> jsonb_build_array(jsonb_build_object('id', $2::text))`, [id, pid])).rowCount > 0,
+  /** Inside a transaction: nobody else can change this booking until it ends. Gives the time of its last change. */
+  lock: async id => (await query('SELECT "updatedAt" FROM bookings WHERE id = $1 FOR UPDATE', [id])).rows[0]?.updatedAt,
   findById: id => (isId(id) ? one('b.id = $1', [id]) : Promise.resolve(null)),
   findByPdfToken: t => one('b."pdfToken" = $1', [t]),
   findByIdToken: t => one('b."idToken" = $1', [t]),

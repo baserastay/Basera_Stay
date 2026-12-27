@@ -1,12 +1,13 @@
 'use client'
 // Admin → Revenue: the money of one month, looks like the Overview: tabs per type and property, tiles, a card per type and per property. A chosen property shows its own numbers and stays.
-// Token and remaining balance come from the bookings; only the diesel is typed here.
+// Token and remaining balance (still to collect) come from the bookings; only the diesel is typed here.
 // A stay counts in the month of its check-in. Other sites: after their commission. No-show: the money kept. Cancelled: not counted.
 // Diesel is written down beside a stay and never added to the revenue.
 import { useCallback, useEffect, useId, useState } from 'react'
 import { EmptyState, Skeleton } from '../components/Placeholder'
 import type { SiteContent } from '@/lib/types'
 import { stayKind, stayTypesOf } from '@/lib/propertyTypes'
+import { amountProblem, typedNumber } from '@/lib/amounts'
 import { center, Badge, Meter, Tile, api, type ApiResult } from './BackendPanels'
 import { thisMonth } from './BookingCalendar'
 import type { BookingJump } from './OverviewBookings'
@@ -25,14 +26,15 @@ export const left = (r: Row) => (r.kind === 'platform' || r.noShowKept !== null 
 const token = (r: Row) => Math.min(r.token ?? 0, total(r)) // a no-show may keep less than the token
 const sums = (l: Row[]): Sums => l.reduce((t, r) => ({ count: t.count + 1, total: t.total + total(r), token: t.token + token(r), left: t.left + left(r), diesel: t.diesel + r.diesel }), { count: 0, total: 0, token: 0, left: 0, diesel: 0 })
 
-/** Every booking has two amounts: the token and the later one (all the rest). How much of the later one has come in, how much is pending? */
-const LaterState = ({ later, left }: { later: number; left: number }) => later > 0 ? <span className="rv-l">{later > left && <Badge text={`${rs(later - left)} received`} tone="green" />}{left > 0 && <Badge text={`${rs(left)} pending`} tone="amber" />}</span> : null
+/** "Remaining balance" is only what guests still have to pay (same as "Balance to collect" in the Overview). later = all after the token: this tells how much of it has come in */
+const LaterState = ({ later, left }: { later: number; left: number }) => later > left ? <span className="rv-l"><Badge text={`${rs(later - left)} received after token`} tone="green" /></span> : null
 
 function Diesel({ r, onSaved }: { r: Row; onSaved: () => Promise<unknown> }) {
   const [form, setForm] = useState<{ amount: string; mode: string } | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false), uid = useId()
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
     if (busy || !form) return
+    if (amountProblem(form.amount)) return
     setBusy(true); const x = await api(`${URLS[r.kind]}/${r.id}/diesel`, { method: 'PATCH', body: JSON.stringify({ amount: Number(form.amount || 0), mode: form.mode }) })
     if (x.ok) { await onSaved(); setForm(null) } else setErr(x.error)
     setBusy(false)
@@ -40,20 +42,20 @@ function Diesel({ r, onSaved }: { r: Row; onSaved: () => Promise<unknown> }) {
   if (!form) return <button type="button" className={'rv-d' + (r.diesel ? ' on' : '')} aria-label={`Diesel of ${r.guestName}, ${day(r.checkIn)}: ${r.diesel ? `${rs(r.diesel)} ${r.dieselMode}, change` : 'add'}`} onClick={() => { setErr(''); setForm({ amount: r.diesel ? String(r.diesel) : '', mode: r.dieselMode || 'Cash' }) }}>{r.diesel ? <>Diesel <b>{rs(r.diesel)}</b> {r.dieselMode}</> : '+ Diesel'}</button>
   return (
     <form className="rv-df" onSubmit={save} onKeyDown={e => { if (e.key === 'Escape') setForm(null) }}>
-      <input id={uid} aria-label="Diesel amount (₹)" placeholder="Diesel ₹" inputMode="numeric" autoFocus value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value.replace(/\D/g, '').slice(0, 7) })} />
+      <input id={uid} aria-label="Diesel amount (₹)" placeholder="Diesel ₹" inputMode="numeric" autoFocus value={form.amount} aria-invalid={!!amountProblem(form.amount)} onChange={e => { setErr(''); setForm({ ...form, amount: typedNumber(e.target.value, 7) }) }} />
       <select aria-label="Diesel paid by" value={form.mode} onChange={e => setForm({ ...form, mode: e.target.value })}><option>Cash</option><option>Online</option></select>
       <button className="ab ab-primary" disabled={busy}>Save</button><button type="button" className="ab" onClick={() => setForm(null)}>Cancel</button>
-      {err && <span role="alert">{err}</span>}
+      {(err || amountProblem(form.amount)) && <span role="alert">{err || amountProblem(form.amount)}</span>}
     </form>
   )
 }
 
-/** same card as in the Overview: coloured top, tag, numbers, bar (how much of the money is in) */
+/** same card as in the Overview: coloured top, tag, numbers, bar (how much of the money after the token is in) */
 function MoneyCard({ look, tag, title, s, onClick }: { look: { color: string }; tag: string; title: string; s: Sums; onClick: () => void }) {
   const later = s.total - s.token, pct = later > 0 ? Math.round(((later - s.left) / later) * 100) : s.total ? 100 : 0
   const inside = <>
     <span className="rv-head"><span className="rv-tag" style={{ background: look.color }}>{tag}</span><b>{title}</b><span className="rv-go">Details →</span></span>
-    <span className="rv-nums"><span><b>{rs(s.total)}</b>revenue</span><span><b>{s.count}</b>booking{s.count === 1 ? '' : 's'}</span><span><b>{rs(later)}</b>remaining balance</span></span>
+    <span className="rv-nums"><span><b>{rs(s.total)}</b>revenue</span><span><b>{s.count}</b>booking{s.count === 1 ? '' : 's'}</span><span><b>{rs(s.left)}</b>remaining balance</span></span>
     <Meter pct={pct} label={`${title}: remaining balance received`} />
     <LaterState later={later} left={s.left} />
   </>
@@ -113,7 +115,7 @@ export default function RevenuePanel({ content, onJump }: { content: SiteContent
         <section aria-label="Total" className="rv-tiles">
           <Tile label="Total revenue" value={rs(all.total)} sub={stays(all.count)} />
           <Tile label="Token amount" value={rs(all.token)} sub="Taken at booking" />
-          <Tile label="Remaining balance" value={rs(later)} sub={<LaterState later={later} left={all.left} />} />
+          <Tile label="Remaining balance" value={rs(all.left)} sub={<>{all.left ? 'Guests still have to pay this' : 'Nothing left to collect'}<LaterState later={later} left={all.left} /></>} />
           <Tile label="Diesel" value={rs(all.diesel)} sub={all.diesel ? 'Not in the total' : 'Add it beside a booking'} />
         </section>
 
@@ -135,14 +137,14 @@ export default function RevenuePanel({ content, onJump }: { content: SiteContent
               <li key={r.id}>
                 <span className="rv-stay"><b>{day(r.checkIn)} → {day(r.checkOut)}</b>{r.kind === 'direct' ? <button type="button" className="rv-guest" onClick={() => onJump({ id: r.id })}>{r.guestName}</button> : <span>{r.guestName}, {r.source}</span>}</span>
                 <span className="rv-c"><small>Token</small>{r.token === null ? '—' : rs(token(r))}</span>
-                <span className="rv-c"><small>Remaining balance</small>{rs(total(r) - token(r))}<LaterState later={total(r) - token(r)} left={left(r)} />{r.noShowKept !== null && <em>No-show</em>}{r.commission > 0 && r.noShowKept === null && <em>after {rs(r.commission)} commission</em>}</span>
+                <span className="rv-c"><small>Remaining balance</small>{rs(left(r))}<LaterState later={total(r) - token(r)} left={left(r)} />{r.noShowKept !== null && <em>No-show</em>}{r.commission > 0 && r.noShowKept === null && <em>after {rs(r.commission)} commission</em>}</span>
                 <Diesel r={r} onSaved={load} />
                 <span className="rv-c amt"><small>Total</small><b>{rs(total(r))}</b>{r.extras > 0 && r.noShowKept === null && <em>with {rs(r.extras)} extras</em>}</span>
               </li>
             ))}
 <li className="rv-sum">
               <span className="rv-stay"><b>All {stays(prop.s.count)}</b></span>
-              <span className="rv-c"><small>Token</small>{rs(prop.s.token)}</span><span className="rv-c"><small>Remaining balance</small>{rs(later)}<LaterState later={later} left={all.left} /></span><span className="rv-c"><small>Diesel</small>{rs(prop.s.diesel)}</span><span className="rv-c amt"><small>Total</small><b>{rs(prop.s.total)}</b></span>
+              <span className="rv-c"><small>Token</small>{rs(prop.s.token)}</span><span className="rv-c"><small>Remaining balance</small>{rs(all.left)}<LaterState later={later} left={all.left} /></span><span className="rv-c"><small>Diesel</small>{rs(prop.s.diesel)}</span><span className="rv-c amt"><small>Total</small><b>{rs(prop.s.total)}</b></span>
             </li>
           </ul>)}
         </section>}

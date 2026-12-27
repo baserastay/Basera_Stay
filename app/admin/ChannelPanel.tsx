@@ -19,9 +19,9 @@ import { Hub, LinkPair, LogoPick, PARTS_CSS, type Node } from './ChannelParts'
 const BASE = '/api/v1/admin/channels'
 type Method = 'channex' | 'mytravaly' | 'ical'
 type Channel = { key: string; name: string; methods: Method[]; note: string; api: string /* may an owner connect directly? */; own: boolean /* added by the admin */; logo: string }
-export type Link = { id: string; provider: Method; channel: string; propertyId: string; room: string; remoteProperty: string; remoteName: string; sentAt: string | null; readAt: string | null; triedAt: string | null; error: string; readError: string; hasImport: boolean; notCopied: { from: string; to: string }[] /* closed there for long: not a booking; to = the day it is open again */; waiting: number; exportUrl?: string }
+export type Link = { id: string; provider: Method; channel: string; account: string /* '' = the first one at this site */; accountName: string; propertyId: string; room: string; remoteProperty: string; remoteName: string; sentAt: string | null; readAt: string | null; triedAt: string | null; error: string; readError: string; hasImport: boolean; notCopied: { from: string; to: string }[] /* closed there for long: not a booking; to = the day it is open again */; waiting: number; exportUrl?: string }
 type Side = { id: string; kind: 'direct' | 'platform'; ref: string; source: string; guestName: string; checkIn: string; checkOut: string }
-type Prop = { id: string; code: string; title: string; rooms: { name: string; count: number | null }[] | null }
+type Prop = { id: string; code: string; title: string; rooms: { name: string; count: number | null }[] | null; listedOn: string[] /* sites in its "Also on" links on the website */ }
 type Overview = {
   online: boolean; readMinutes: number
   accounts: {
@@ -32,6 +32,7 @@ type Overview = {
   hidden: { propertyId: string; channel: string }[] // platforms taken off the list of a property
   conflicts: { propertyId: string; code: string; title: string; day: string; a: Side; b: Side }[]
   withoutRoom: (Side & { propertyId: string; code: string; title: string })[]
+  closedThere: { linkId: string; propertyId: string; room: string; site: string; from: string; to: string }[] // closed for long on the site, still open here
   failed: number
 }
 type Log = { id: string; linkId: string | null; direction: 'in' | 'out'; propertyCode: string; propertyTitle: string; bookingRef: string; source: string; target: string; action: string; status: 'pending' | 'synced' | 'retrying' | 'failed'; attempts: number; error: string; createdAt: string; updatedAt: string }
@@ -63,25 +64,30 @@ const stateOfLink = (l: Link, o: Overview): State => {
 }
 /** links of a property that really reach this site */
 const linksOf = (c: Channel, o: Overview, propertyId: string) => o.links.filter(l => l.propertyId === propertyId && (l.provider === 'channex' ? o.accounts.channex?.channels.some(x => x.key === c.key && x.active && x.properties.includes(l.remoteProperty)) : l.channel === c.key))
+/** On the website this property says it is on that site too, but nothing is connected: a booking there closes nothing here */
+const unlinked = (c: Channel, o: Overview, propertyId: string) => !linksOf(c, o, propertyId).length && !!o.properties.find(p => p.id === propertyId)?.listedOn.includes(c.name)
+/** The calendar accounts of one site: one property can have several logins there */
+const accountsOf = (links: Link[]) => { const ical = links.filter(l => l.provider === 'ical'); return Array.from(new Set(ical.map(l => l.account))).map((account, i) => ({ account, links: ical.filter(l => l.account === account), name: ical.find(l => l.account === account)?.accountName || `Account ${i + 1}` })) }
 /** one booking site for one property */
 const siteOf = (c: Channel, o: Overview, propertyId: string): { links: Link[]; state: State; error: string } => {
   const links = linksOf(c, o, propertyId), bad = links.find(l => l.error || l.readError), rooms = o.properties.find(p => p.id === propertyId)?.rooms, error = bad?.error || bad?.readError || ''
   const account = links.some(l => l.provider === 'channex') ? o.accounts.channex?.error : links.some(l => l.provider === 'mytravaly') ? o.accounts.mytravaly?.error : ''
   const state: State = !links.length ? { text: 'Not connected', tone: 'gray' } : account || error ? { text: 'Error', tone: 'red' } : links.map(l => stateOfLink(l, o)).find(x => x.tone !== 'green')
-    ?? (rooms && rooms.length > links.length ? { text: `${links.length} of ${rooms.length} rooms`, tone: 'amber' } : { text: 'Connected', tone: 'green' })
+    ?? (links.some(l => o.closedThere.some(x => x.linkId === l.id)) ? { text: 'Closed dates not copied', tone: 'amber' } : null)
+    ?? (rooms && rooms.length > new Set(links.map(l => l.room)).size ? { text: `${new Set(links.map(l => l.room)).size} of ${rooms.length} rooms`, tone: 'amber' } : { text: 'Connected', tone: 'green' })
   return { links, state, error: account || error }
 }
 
 export default function ChannelPanel({ content, onJump, onAlerts }: { content: SiteContent; onJump: (j: BookingJump) => void; onAlerts: (n: number) => void }) {
   const [res, setRes] = useState<ApiResult<Overview> | null>(null)
-  const [form, setForm] = useState<{ kind: 'channex' | 'mytravaly' } | { kind: 'link'; method?: Method; channel?: string; propertyId?: string } | { kind: 'site' } | null>(null)
+  const [form, setForm] = useState<{ kind: 'channex' | 'mytravaly' } | { kind: 'link'; method?: Method; channel?: string; propertyId?: string } | { kind: 'site' } | { kind: 'account'; channel: Channel; propertyId: string; account?: { account: string; name: string }; name?: string /* typed already */ } | null>(null)
   const [chosen, setChosen] = useState('') // the platform shown inside a property
   const [scope, setScope] = useState('all'), [type, setType] = useState('') // scope: a property id
   const [edit, setEdit] = useState<Partial<PlatformBooking> | null>(null), [view, setView] = useState<CalendarView>(thisMonth)
   const [busy, setBusy] = useState(''), [said, setSaid] = useState(''), [version, setVersion] = useState(0)
   const load = useCallback(async () => {
     const r = await api<Overview>(BASE); setRes(r); setVersion(v => v + 1)
-    if (r.ok) onAlerts(r.data.conflicts.length + r.data.withoutRoom.length + r.data.failed)
+    if (r.ok) onAlerts(r.data.conflicts.length + r.data.withoutRoom.length + r.data.closedThere.length + r.data.failed)
   }, [onAlerts])
   useEffect(() => { load(); const t = setInterval(() => { if (!document.hidden) load() }, 30_000); return () => clearInterval(t) }, [load])
   if (!res) return <Skeleton />
@@ -117,8 +123,12 @@ export default function ChannelPanel({ content, onJump, onAlerts }: { content: S
   const sitesOf = (id: string) => o.channels.filter(c => linksOf(c, o, id).length || !o.hidden.some(h => h.propertyId === id && h.channel === c.key))
   const takeOff = async (c: Channel, propertyId: string, links: Link[]) => {
     if (links.some(l => l.provider === 'channex')) return tell(`${c.name} comes through Channex`, `Switch ${c.name} off in your Channex account to remove it.`)
-    if (await ask({ title: `Remove ${c.name}?`, rows: [['Property', `${place?.code} ${place?.title}`]], text: links.length ? `Both calendar links stop working. Also delete our link on ${c.name}. Bookings already saved stay. You can add ${c.name} again at any time.` : `You can add ${c.name} again at any time.`, yes: 'Remove', no: 'Keep', danger: true }))
+    if (await ask({ title: `Remove ${c.name}?`, rows: [['Property', `${place?.code} ${place?.title}`]], text: links.length ? `${accountsOf(links).length > 1 ? `All ${accountsOf(links).length} accounts are disconnected and their` : 'Both'} calendar links stop working. Also delete our link on ${c.name}. Bookings already saved stay. You can add ${c.name} again at any time.` : `You can add ${c.name} again at any time.`, yes: 'Remove', no: 'Keep', danger: true }))
       if (await act(c.key, `${BASE}/platforms/remove`, { method: 'POST', body: JSON.stringify({ propertyId, channel: c.key }) }, `${c.name} is removed from this property.`)) setChosen('')
+  }
+  const dropAccount = async (c: Channel, propertyId: string, a: { account: string; name: string }) => {
+    if (await ask({ title: `Remove ${a.name}?`, rows: [['Property', `${place?.code} ${place?.title}`], ['Platform', c.name]], text: `Only this account is disconnected. The other ${c.name} accounts go on. Also delete our link in this account. Bookings already saved stay.`, yes: 'Remove account', no: 'Keep', danger: true }))
+      act(`a${a.account}`, `${BASE}/platforms/account/remove`, { method: 'POST', body: JSON.stringify({ propertyId, channel: c.key, account: a.account }) }, `${a.name} is removed.`)
   }
   const removeSite = async (c: Channel) => {
     if (await ask({ title: `Delete ${c.name} from every property?`, text: 'Bookings already saved stay.', yes: 'Delete', no: 'Keep', danger: true })) act(c.key, `${BASE}/sites/${encodeURIComponent(c.name)}`, { method: 'DELETE' }, `${c.name} is deleted.`)
@@ -138,7 +148,6 @@ export default function ChannelPanel({ content, onJump, onAlerts }: { content: S
   const choose = (id: string, k = '') => { setScope(id); setType(k); setSaid(''); setChosen(''); window.scrollTo({ top: 0 }) }
   const icon = (on: boolean, soft: string, v: string) => <i aria-hidden="true" style={{ background: on ? undefined : soft }}>{v || '•'}</i>
   const pill = (key: string, on: boolean, ic: React.ReactNode, label: string, go: () => void) => <button type="button" key={key} ref={on ? center : undefined} aria-pressed={on} onClick={go}>{ic}{label}</button>
-  const logo = (c: Channel) => (c.logo || sourceLogo(c.name)) && /* eslint-disable-next-line @next/next/no-img-element */ <img src={c.logo || sourceLogo(c.name)} alt="" />
   const conflicts = o.conflicts.filter(x => !place || x.propertyId === place.id), noRoom = o.withoutRoom.filter(x => !place || x.propertyId === place.id)
   const mapped = place ? o.links.filter(l => l.provider === 'channex' && l.propertyId === place.id) : [], roomsHere = o.properties.find(p => p.id === place?.id)?.rooms
   const more = (provider: Method, channel?: string) => !roomsHere || roomsHere.some(r => !o.links.some(l => l.propertyId === place?.id && l.provider === provider && l.room === r.name && (provider !== 'ical' || l.channel === channel)))
@@ -150,26 +159,33 @@ export default function ChannelPanel({ content, onJump, onAlerts }: { content: S
       : there.some(x => !x.active && x.properties.some(p => mapped.some(l => l.remoteProperty === p))) ? `Added in Channex but switched off there. Turn ${c.name} on in Channex.` : `Add ${c.name} to this property in your Channex account. It then shows here by itself.`
     const link = (method: Method) => setForm({ kind: 'link', method, channel: c.key, propertyId }), live = ical.filter(l => l.hasImport), deleted = place?.code === 'Deleted'
     const slots = !c.methods.includes('ical') || other.length || deleted ? [] : roomsHere ? roomsHere.map(r => ({ room: r.name, count: r.count })) : [{ room: '', count: 1 }]
+    const accounts = accountsOf(links), several = accounts.length > 1, slotted = slots.length ? (accounts.length ? accounts : [{ account: '', name: '', links: [] as Link[] }]) : []
     const buttons = (l: Link) => <><button type="button" className="ab" disabled={!!busy} onClick={() => sync(l)}>{busy === l.id ? 'Starting…' : 'Sync now'}</button><button type="button" className="ab" disabled={!!busy} onClick={() => test(l, c.name)}>{busy === `t${l.id}` ? 'Testing…' : 'Test'}</button></>
     return (
       <article key={c.key} id="cm-site" className="rv-card cm-site" aria-label={c.name}>
         <div className="rv-head">{logo(c)}<b>{c.name}</b><Badge {...state} />
-          <div className="cm-act">{live.length === 1 && !roomsHere && buttons(live[0])}
+          <div className="cm-act">{live.length === 1 && !several && !roomsHere && buttons(live[0])}
             {!deleted && <button type="button" className="ab" onClick={() => setEdit({ propertyId, platform: c.name })}>+ Add booking</button>}
             {!deleted && <button type="button" className="ab" disabled={!!busy} onClick={() => takeOff(c, propertyId, links)}>Remove {c.name}</button>}</div></div>
         {c.own && <LogoPick value={c.logo} disabled={!!busy} onError={t => tell('This logo cannot be used', t)} onChange={v => act(c.key, `${BASE}/sites/${encodeURIComponent(c.name)}/logo`, { method: 'PUT', body: JSON.stringify({ logo: v }) }, v ? `The logo of ${c.name} is saved.` : `The logo of ${c.name} is removed.`)} />}
-        {slots.map(({ room, count }) => { const l = ical.find(x => x.room === room); return <div key={room} className="cm-slot">
+        {several && <p>{accounts.length} accounts. A booking in one of them closes the dates on the website, in the other {accounts.length > 2 ? 'accounts' : 'account'} and on all other platforms.</p>}
+        {slotted.map(a => { const site = several ? `${c.name} (${a.name})` : c.name, first = a.links[0]; return <div key={a.account} className={several ? 'cm-account' : 'cm-one'} {...(several && { role: 'group', 'aria-label': a.name })}>
+        {a.links.length > 0 && (several || first.accountName) && <div className="cm-room"><h3>{several && logo(c)}{a.name}{several && <small><Badge {...(a.links.map(l => stateOfLink(l, o)).find(x => x.tone === 'red') ?? a.links.map(l => stateOfLink(l, o)).find(x => x.tone !== 'green') ?? { text: 'Connected', tone: 'green' })} /></small>}</h3>
+          <div className="cm-act">{several && !roomsHere && first.hasImport && buttons(first)}<button type="button" className="ab" disabled={!!busy} onClick={() => setForm({ kind: 'account', channel: c, propertyId, account: a })}>Rename</button>{several && <button type="button" className="ab" disabled={!!busy} onClick={() => dropAccount(c, propertyId, a)}>Remove account</button>}</div></div>}
+        {slots.map(({ room, count }) => { const l = a.links.find(x => x.room === room); return <div key={room} className="cm-slot">
           {room && <div className="cm-room"><h3>{room}<small>{count ?? 0} {count === 1 ? 'room' : 'rooms'}</small></h3>{l?.hasImport && <div className="cm-act">{buttons(l)}</div>}</div>}
           {!(count! > 0) ? <p className="lk-no">Enter the number of rooms of this category in the property first.</p>
-            : <LinkPair key={`${c.key}${room}${propertyId}`} link={l} site={c.name} channel={c.key} propertyId={propertyId} room={room} count={count} online={o.online} minutes={o.readMinutes} onChanged={t => { setSaid(t); load(); setTimeout(load, 4000) }} />}
+            : <LinkPair key={`${c.key}${a.account}${room}${propertyId}`} link={l} account={a.account} site={site} channel={c.key} propertyId={propertyId} room={room} count={count} online={o.online} minutes={o.readMinutes} onChanged={t => { setSaid(t); load(); setTimeout(load, 4000) }} />}
           {count! > 1 && c.key === 'airbnb' && <p>One Airbnb listing counts as one of these {count} rooms. It closes on Airbnb when all rooms are taken.</p>}
-          {l?.notCopied.map(r => <p key={r.from} className="cm-warn">Closed on {c.name} from {fmtDay(r.from)}, open again on {fmtDay(r.to)}. Not copied: too long for a booking. If it is one, add it by hand.</p>)}
-          {!!l?.waiting && <p>{l.waiting} {l.waiting === 1 ? 'update is' : 'updates are'} waiting until {c.name} reads our link again.</p>}
-        </div> })}
+          {l?.notCopied.map(r => <p key={r.from} className="cm-warn">Closed on {site} from {fmtDay(r.from)}, open again on {fmtDay(r.to)}. Not copied: too long for a booking. {o.closedThere.some(x => x.linkId === l.id && x.from <= r.to && x.to >= r.from) ? 'These dates are still open on the website. To close them, block them in the property under Availability.' : 'If it is one, add it by hand.'}</p>)}
+          {!!l?.waiting && <p>{l.waiting} {l.waiting === 1 ? 'update is' : 'updates are'} waiting until {site} reads our link again.</p>}
+        </div> })}</div> })}
+        {ical.length > 0 && !other.length && !deleted && <div className="cm-act"><button type="button" className="ab" disabled={!!busy} onClick={() => setForm({ kind: 'account', channel: c, propertyId })}>+ Add another {c.name} account</button></div>}
         {(deleted ? links : other).map(l => <div key={l.id} className="cm-link">{l.room && <b>{l.room}</b>}<span>{METHOD[l.provider]}{l.remoteName && `: ${l.remoteName}`}</span><span>Last sync: {l.sentAt ? fmt(l.sentAt) : 'not yet'}</span>
           {l.waiting > 0 && <span>{l.waiting} {l.waiting === 1 ? 'update is' : 'updates are'} waiting</span>}
           <div className="cm-act">{!deleted && buttons(l)}<button type="button" className="ab" onClick={() => remove(l, `${place?.code} ${place?.title}`)}>Remove connection</button></div></div>)}
         {error && !ical.length && <p className="cm-err">{error}</p>}
+        {unlinked(c, o, propertyId) && <p className="cm-warn">The website shows this property as listed on {c.name}, but its calendar is not connected. A booking there does not close the dates here, and the other way round. Connect it, or take the link off under “Also listed on” in the property.</p>}
         {!links.length && next && <p>{next}</p>}
         {!deleted && (c.key === 'mytravaly' ? !links.length || more('mytravaly') : viaChannex && !ical.length && (mapped.length ? !!other.length && more('channex') : true)) && <div className="cm-act">
           {c.key === 'mytravaly' ? <button type="button" className="ab ab-primary" onClick={() => (mt ? link('mytravaly') : setForm({ kind: 'mytravaly' }))}>{links.length ? 'Connect another room' : `Connect ${c.name}`}</button> : <button type="button" className="ab" onClick={() => link('channex')}>{links.length ? 'Connect another room' : 'Choose in Channex'}</button>}</div>}
@@ -181,12 +197,12 @@ export default function ChannelPanel({ content, onJump, onAlerts }: { content: S
   }
   const icons = (list: Channel[]) => list.map(c => logo(c) ? <span key={c.key} title={c.name}>{logo(c)}</span> : <span key={c.key}>{c.name}</span>)
   const mine = place ? sitesOf(place.id).map(c => ({ c, ...siteOf(c, o, place.id) })) : [], shown = mine.find(x => x.c.key === chosen) ?? mine.find(x => x.state.tone === 'red') ?? mine.find(x => x.links.length) ?? mine[0]
-  const siteNodes: Node[] = mine.map(({ c, state }) => ({ key: c.key, title: c.name, icon: logo(c) || undefined, sub: state.text, label: `${c.name}: ${state.text}`, tone: state.tone, on: shown?.c.key === c.key,
+  const siteNodes: Node[] = mine.map(({ c, state, links }) => ({ key: c.key, title: c.name, icon: logo(c) || undefined, sub: unlinked(c, o, place!.id) ? 'Listed, not connected' : accountsOf(links).length > 1 ? `${accountsOf(links).length} accounts: ${state.text}` : state.text, label: `${c.name}: ${state.text}`, tone: state.tone, on: shown?.c.key === c.key,
     onClick: () => { setChosen(c.key); setSaid(''); if (innerWidth < 761) requestAnimationFrame(() => document.getElementById('cm-site')?.scrollIntoView({ block: 'start', behavior: 'smooth' })) } }))
   const homeNodes: Node[] = cards.map(p => {
-    const sites = sitesOf(p.id).map(c => ({ c, ...siteOf(c, o, p.id) })), on = sites.filter(x => x.links.length), clash = o.conflicts.some(x => x.propertyId === p.id)
+    const sites = sitesOf(p.id).map(c => ({ c, ...siteOf(c, o, p.id) })), on = sites.filter(x => x.links.length), done = on.filter(x => x.links.every(l => stateOfLink(l, o).tone === 'green')) /* waiting for the site is not connected yet */, miss = sites.filter(x => unlinked(x.c, o, p.id)), clash = o.conflicts.some(x => x.propertyId === p.id)
     return { key: p.id, title: `${p.code} ${p.title}`.trim(), label: `Open ${p.code} ${p.title}: ${on.length ? on.map(x => x.c.name).join(', ') : 'nothing connected'}`, onClick: () => choose(p.id),
-      sub: <>{clash && <Badge text="Double booking" tone="red" />}{on.length ? icons(on.map(x => x.c)) : 'Nothing connected'}<span>{on.length} of {sites.length}</span></>, tone: clash || on.some(x => x.state.tone === 'red') ? 'red' : !on.length ? 'gray' : on.every(x => x.state.tone === 'green') ? 'green' : 'amber' }
+      sub: <>{clash && <Badge text="Double booking" tone="red" />}{on.length ? icons(on.map(x => x.c)) : 'Nothing connected'}<span>{done.length} of {sites.length}</span>{miss.length > 0 && <span>{miss.map(x => x.c.name).join(', ')}: listed, not connected</span>}</>, tone: clash || on.some(x => x.state.tone === 'red') ? 'red' : miss.length ? 'amber' : !on.length ? 'gray' : on.every(x => x.state.tone === 'green') ? 'green' : 'amber' }
   })
 
   return (
@@ -214,6 +230,9 @@ export default function ChannelPanel({ content, onJump, onAlerts }: { content: S
           <p>{x.title} is booked twice. Call one of the guests and cancel one booking where it was made.</p>
           <ul>{[x.a, x.b].filter((b, i, l) => l.findIndex(y => y.id === b.id) === i).map(b => <li key={b.id}><button type="button" className="rv-guest" onClick={() => open(b, x.propertyId)}>{stay(b)}</button></li>)}</ul></section>
       ))}
+      {(place ? o.closedThere.filter(x => x.propertyId === place.id) : o.closedThere).map(x => { const p = o.properties.find(y => y.id === x.propertyId); return (
+        <section key={x.linkId + x.from} role="alert" className="cm-alert"><h2>Closed on {x.site}, open on the website: {p?.code}{x.room && ` ${x.room}`}</h2>
+          <p>{p?.title} is closed on {x.site} from {fmtDay(x.from)} and opens again on {fmtDay(x.to)}. This was not copied, because it is too long for one booking. If the property is really closed then, block these dates under Properties → {p?.code} → Availability. If not, open them on {x.site}.</p></section>) })}
       {noRoom.length > 0 && <section className="cm-alert"><h2>Choose the room category</h2><p>These bookings close nothing yet, because they do not say which rooms they take.</p>
         <ul>{noRoom.map(b => <li key={b.id}><button type="button" className="rv-guest" onClick={() => open(b, b.propertyId)}>{b.code}: {stay(b)}</button></li>)}</ul></section>}
 
@@ -246,7 +265,9 @@ export default function ChannelPanel({ content, onJump, onAlerts }: { content: S
       {form?.kind === 'channex' && <ChannexForm old={cx?.environment} onClose={() => setForm(null)} onSaved={() => { setForm(null); setSaid('Channex is connected. Now open a property and choose which one it is there.'); load() }} />}
       {form?.kind === 'mytravaly' && <MyTravalyForm old={mt} onClose={() => setForm(null)} onSaved={() => { setForm(null); setSaid('Saved. The key is checked when you connect a property.'); load() }} />}
       {form?.kind === 'link' && <LinkForm o={o} start={form} onClose={() => setForm(null)} onSaved={() => { setForm(null); setSaid('Property connected.'); load(); setTimeout(load, 4000) }} />}
-      {form?.kind === 'site' && place && <SiteForm propertyId={place.id} back={o.channels.filter(c => !mine.some(x => x.c.key === c.key))} onClose={() => setForm(null)} onSaved={key => { setForm(null); setSaid('Platform added.'); if (key) setChosen(key); load() }} />}
+      {form?.kind === 'site' && place && <SiteForm propertyId={place.id} here={mine.map(x => ({ c: x.c, more: x.links.some(l => l.provider === 'ical') && x.links.every(l => l.provider === 'ical') }))}
+        onHere={({ c, more }, name) => { setChosen(c.key); setSaid(more ? '' : `${c.name} is already in the list. Connect it below.`); setForm(more ? { kind: 'account', channel: c, propertyId: place.id, name } : null) }} back={o.channels.filter(c => !mine.some(x => x.c.key === c.key))} onClose={() => setForm(null)} onSaved={key => { setForm(null); setSaid('Platform added.'); if (key) setChosen(key); load() }} />}
+      {form?.kind === 'account' && <AccountForm start={form.name} c={form.channel} propertyId={form.propertyId} account={form.account} rooms={roomsHere} onClose={() => setForm(null)} onSaved={() => { setForm(null); setSaid(form.account ? 'The name is saved.' : `Account added. Now copy its “Basera to ${form.channel.name}” link and add it in that account.`); load(); setTimeout(load, 4000) }} />}
       {edit && <PlatformDialog start={edit} properties={content.properties} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load() }} />}
     </div>
   )
@@ -299,15 +320,42 @@ function MyTravalyForm({ old, onSaved, onClose }: FormProps & { old: Overview['a
     <div className="wide"><label htmlFor={id + 'u'}>API address *</label><input id={id + 'u'} type="url" required maxLength={300} autoComplete="off" placeholder="https://….mytravaly.com/v1/" value={f.apiUrl} onChange={e => set({ apiUrl: e.target.value.trim() })} /></div>
   </FormDialog>
 }
+/** The platform of the list that a typed name means ("MMT", "makemytrip 2"…) */
+const meant = (name: string, list: Channel[]) => {
+  const plain = (v: string) => v.toLowerCase().replace(/[\s.&'-]/g, ''), k = plain(name).replace(/^(mmt|goibibo)/, 'makemytrip')
+  return list.find(c => plain(c.name) === k) ?? list.find(c => !c.own && k.startsWith(plain(c.name).replace(/com$/, '')))
+}
+/** Logo of a platform: the admin's own, else ours of a known one */
+const logo = (c: Channel) => (c.logo || sourceLogo(c.name)) && /* eslint-disable-next-line @next/next/no-img-element */ <img src={c.logo || sourceLogo(c.name)} alt="" />
+type Here = { c: Channel; more: boolean /* another account can be added */ }
 /** Puts a platform back that was taken off this property, or adds one that is not in the list */
-function SiteForm({ propertyId, back, onSaved, onClose }: { propertyId: string; back: Channel[]; onSaved: (key: string) => void; onClose: () => void }) {
-  const id = useId(), [name, setName] = useState(''), [logo, setLogo] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('')
+function SiteForm({ propertyId, back, here, onHere, onSaved, onClose }: { propertyId: string; back: Channel[]; here: Here[]; onHere: (h: Here, name: string) => void; onSaved: (key: string) => void; onClose: () => void }) {
+  const id = useId(), [name, setName] = useState(''), [own, setLogo] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('')
   const send = async (url: string, body: object, key = '') => { setBusy(true); setErr(''); const r = await api<{ key?: string }>(url, { method: 'POST', body: JSON.stringify(body) }); setBusy(false); if (r.ok) onSaved(key || (r.data.key ?? '')); else setErr(r.error) }
-  return <FormDialog title="Add platform" changed={!!(name || logo)} busy={busy} err={err} yes="Add platform" onClose={onClose} onSave={() => send(`${BASE}/sites`, { name, propertyId, logo })}>
-    {back.length > 0 && <div className="wide"><span className="pfd-note">Removed earlier. Click to add again:</span><div className="cm-act cm-back">{back.map(c => <button type="button" key={c.key} className="ab" disabled={busy} onClick={() => send(`${BASE}/platforms/add`, { propertyId, channel: c.key }, c.key)}>+ {c.name}</button>)}</div></div>}
-    <div className="wide"><label htmlFor={id}>{back.length ? 'Or another platform *' : 'Name of the platform *'}</label><input id={id} required minLength={2} maxLength={40} autoComplete="off" placeholder="For example Vrbo" value={name} onChange={e => { setName(e.target.value); setErr('') }} /></div>
-    <div className="wide"><span className="pfd-note">Logo (optional)</span><LogoPick value={logo} disabled={busy} onChange={v => { setLogo(v); setErr('') }} onError={setErr} /></div>
+  const known = meant(name, [...here.map(h => h.c), ...back]), auto = known && !own ? known : undefined
+  return <FormDialog title="Add platform" changed={!!(name || own)} busy={busy} err={err} yes="Add platform" onClose={onClose} onSave={() => {
+    // in the list already: one more account of it is meant
+    const c = meant(name, here.map(h => h.c)), h = here.find(x => x.c === c)
+    if (h) onHere(h, name.trim().toLowerCase() === h.c.name.toLowerCase() || /^mmt$/i.test(name.trim()) ? '' : name.trim()); else send(`${BASE}/sites`, { name, propertyId, logo: own })
+  }}>
+    {here.some(h => h.more) && <div className="wide"><span className="pfd-note">Another account of a platform that is connected:</span><div className="cm-act cm-back">{here.filter(h => h.more).map(h => <button type="button" key={h.c.key} className="ab" disabled={busy} onClick={() => onHere(h, '')}>{logo(h.c)}+ {h.c.name} account</button>)}</div></div>}
+    {back.length > 0 && <div className="wide"><span className="pfd-note">Removed earlier. Click to add again:</span><div className="cm-act cm-back">{back.map(c => <button type="button" key={c.key} className="ab" disabled={busy} onClick={() => send(`${BASE}/platforms/add`, { propertyId, channel: c.key }, c.key)}>{logo(c)}+ {c.name}</button>)}</div></div>}
+    <div className="wide"><label htmlFor={id}>{back.length || here.some(h => h.more) ? 'Or another platform *' : 'Name of the platform *'}</label><input id={id} required minLength={2} maxLength={40} autoComplete="off" placeholder="For example Vrbo" value={name} onChange={e => { setName(e.target.value); setErr('') }} /></div>
+    {auto ? <p className="wide cm-known" role="status">{logo(auto)}{auto.name} is a known platform{logo(auto) ? ': its logo is added by itself' : ''}.</p> : <div className="wide"><span className="pfd-note">Logo (optional)</span><LogoPick value={own} disabled={busy} onChange={v => { setLogo(v); setErr('') }} onError={setErr} /></div>}
     <p className="wide pfd-note">A new platform shows in every property. Connect it with its calendar link. If it has none, add its bookings by hand: the dates then close on the website and all connected platforms, but not on this one.</p>
+  </FormDialog>
+}
+/** One more account of the same site for this property, or another name for one that is there */
+function AccountForm({ start = '', c, propertyId, account, rooms, onSaved, onClose }: FormProps & { start?: string; c: Channel; propertyId: string; account?: { account: string; name: string }; rooms?: Prop['rooms'] }) {
+  const id = useId(), s = useSave(onSaved), [name, setName] = useState(account?.name ?? start), [importUrl, setUrl] = useState(''), fit = rooms?.filter(r => r.count === 1 || (c.key === 'airbnb' && r.count! > 0)), [room, setRoom] = useState(fit?.length === 1 ? fit[0].name : '')
+  const save = () => (account ? s.send(`${BASE}/platforms/account/name`, 'POST', { propertyId, channel: c.key, account: account.account, name }) : s.send(`${BASE}/links`, 'POST', { provider: 'ical', channel: c.key, propertyId, room, importUrl, newAccount: true, accountName: name }))
+  return <FormDialog title={account ? 'Rename this account' : `Add another ${c.name} account`} changed={name !== (account?.name ?? '') || !!importUrl} busy={s.busy} err={s.err} yes={account ? 'Save name' : 'Add account'} onClose={onClose} onSave={save}>
+    <div className="wide"><label htmlFor={id + 'n'}>Name of this account *</label><input id={id + 'n'} required maxLength={40} autoComplete="off" placeholder="For example the login or listing name" value={name} onChange={e => { setName(e.target.value); s.setErr('') }} /></div>
+    {logo(c) && <p className="wide cm-known">{logo(c)}The {c.name} logo is shown by itself.</p>}
+    {!account && <>
+      {rooms && <div className="wide"><label htmlFor={id + 'r'}>Room category *</label><select id={id + 'r'} required value={room} onChange={e => setRoom(e.target.value)}><option value="" disabled>{fit?.length ? 'Choose…' : 'No category with one room'}</option>{fit?.map(r => <option key={r.name} value={r.name}>{r.name}</option>)}</select></div>}
+      <div className="wide"><label htmlFor={id + 'u'}>Link from this account, under “Export calendar”</label><input id={id + 'u'} type="url" maxLength={2000} autoComplete="off" placeholder="https://" value={importUrl} onChange={e => { setUrl(e.target.value.trim()); s.setErr('') }} /></div>
+      <p className="wide pfd-note">Copy it while you are logged in to this second account: each account has its own link. You can also add it later. After saving you get a separate link of ours for this account.</p></>}
   </FormDialog>
 }
 /** One property (or room category) here = one there */
@@ -353,7 +401,7 @@ const CSS = `
 .rv .cm-alert li{display:block;padding:4px 0;border:0}.cm-alert .rv-guest{color:inherit;overflow-wrap:anywhere}
 .cm-site img{width:44px;height:22px;object-fit:contain}.cm-site .rv-head>b{font-size:16px}
 .cm-site p{margin:0;color:#5f5546}.cm .cm-site{margin-top:20px;font-size:14px;padding:22px;gap:16px;border-top:4px solid #1f3d2b}.cm-site .rv-head{flex-wrap:wrap}.cm-site .rv-head .cm-act{margin-left:auto}
-.cm-slot{display:grid;gap:12px}.cm-slot+.cm-slot{padding-top:16px;border-top:1px solid #ebe3d4}.cm-room{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}.rv .cm-room h3{margin:0!important;font-size:16px}.cm-room small{margin-left:8px;font-size:14px;font-weight:400;color:#5f5546}.cm-back{margin-top:8px}
+.cm-one{display:grid;gap:12px}.cm-account{display:grid;gap:12px;padding:16px;border:1px solid #d9cdb8;border-radius:12px}.cm-account h3 small{display:inline-block}.cm-slot{display:grid;gap:12px}.cm-slot+.cm-slot{padding-top:16px;border-top:1px solid #ebe3d4}.cm-room{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}.rv .cm-room h3{margin:0!important;font-size:16px}.cm-room small{margin-left:8px;font-size:14px;font-weight:400;color:#5f5546}.cm-back{margin-top:8px}.cm-back .ab{display:inline-flex;align-items:center;gap:8px}.cm-back img,.cm-known img{width:32px;height:20px;object-fit:contain}.pfd .cm-known{display:flex;align-items:center;gap:10px;margin:0;font-size:14px;color:#3f3526}.rv .cm-room h3 img{margin-right:10px;vertical-align:middle}
 .cm-link{display:grid;gap:3px;padding-top:10px;border-top:1px solid #ebe3d4;overflow-wrap:anywhere}.cm-link>span{color:#5f5546}.cm-site .cm-link .cm-act{margin-top:6px}
 .cm .cm-err{color:#a3352a;overflow-wrap:anywhere}
 .cm-warn,.pfd .cm-warn{margin:0;padding:10px 14px;background:#fbe7c6;color:#6d4610;font-size:14px}

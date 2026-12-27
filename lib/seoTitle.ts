@@ -2,16 +2,24 @@
 // e.g. "Aravali Farm – 3 BHK Pool Farmhouse in Gurgaon Manesar | Basera"
 import type { PropertyItem, SiteContent } from './types'
 import { textOf } from './texts/groups'
+import { kindLabel, stayKind } from './propertyTypes'
 
 const MAX = 60 // Google cuts longer titles
+
+type Content = Pick<SiteContent, 'texts'> & Partial<Pick<SiteContent, 'stayTypes'>> | null | undefined
+/** The type as guests know it: "Hotel" is stored for Airbnb and "tag:hotel" for a tag of the admin; neither may reach Google */
+const typeName = (p: PropertyItem, content: Content) => {
+  const t = (p.propertyType || 'Farmhouse').trim()
+  return stayKind(p, content?.stayTypes ?? null) === 'farm' && !t.startsWith('tag:') ? t : kindLabel(p, content?.stayTypes).trim()
+}
 
 /** "Aravali Farm – A Unit of Basera Stay's" → "Aravali Farm" (the brand is already at the end of the title) */
 export const shortName = (title: string) =>
   title.replace(/\s*[–—-]\s*a unit of .*$/i, '').replace(/\s*\|\s*basera.*$/i, '').replace(/\s+/g, ' ').trim()
 
-export function propertySeoTitle(p: PropertyItem, content: Pick<SiteContent, 'texts'> | null | undefined): string {
+export function propertySeoTitle(p: PropertyItem, content: Content): string {
   const name = shortName(p.title || p.cardTitle || '') || 'Farmhouse'
-  const type = (p.propertyType || 'Farmhouse').trim()
+  const type = typeName(p, content)
   // words already in the name are not repeated ("Hotel ShivAura" + Hotel; "Aravali Farm Noida" + "Noida · Sector 135" → "Sector 135")
   const nameWords = new Set(name.toLowerCase().split(/\W+/))
   const kind = nameWords.has(type.toLowerCase()) ? '' : p.showPool && /farm|villa/i.test(type) ? `Pool ${type}` : type
@@ -30,8 +38,8 @@ const MAX_DESC = 160 // Google cuts longer descriptions
 
 /** Google description for a property page, from its own data, e.g.
  *  "3 BHK farmhouse with private pool in Gurgaon Manesar for 20-30 guests. From ₹10,000/night. Check open dates and book on call or WhatsApp." */
-export function propertySeoDescription(p: PropertyItem, content: Pick<SiteContent, 'texts'> | null | undefined): string {
-  const type = (p.propertyType || 'Farmhouse').trim().toLowerCase()
+export function propertySeoDescription(p: PropertyItem, content: Content): string {
+  const type = typeName(p, content).toLowerCase().replace(/\bairbnb\b/g, 'Airbnb')
   const what = [p.bedrooms > 0 ? `${p.bedrooms} BHK` : '', type, p.showPool ? 'with private pool' : ''].filter(Boolean).join(' ')
   const place = (p.location || '').replace(/\s*[·|/]\s*/g, ', ').trim()
   const g = (p.guests || '').trim()

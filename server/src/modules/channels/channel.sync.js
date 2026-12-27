@@ -10,7 +10,7 @@ import { open } from '../../utils/secretBox.js'
 import { sendOwnerText } from '../../utils/whatsapp.js'
 import { propertyRepository } from '../properties/property.repository.js'
 import { activeBookings, nightsOf, roomsBooked, takenNights, wholePlace } from '../bookings/booking.dates.js'
-import { channelByCode, channelOf, platformName } from './channel.catalog.js'
+import { cameFrom, channelByCode, channelOf, extIdOf, platformName, siteLabel } from './channel.catalog.js'
 import * as channex from './channel.channex.js'
 import * as mytravaly from './channel.mytravaly.js'
 import { airbnbCode, fetchCalendar, isReservation, nextDay, runsOf, writeCalendar } from './channel.ical.js'
@@ -340,11 +340,10 @@ export async function refreshChannex() {
 
 // ---- in and out: calendar links ----
 const HOUR = 3_600_000, ECHO_MS = 6 * HOUR
-const extIdOf = (l, uid) => `${l.channel}:${l.propertyId}:${l.room}:${uid}`
-/** Closed nights this site has to know about. Its own bookings are left out: it has them already */
+/** Closed nights this account has to know about. Its own bookings are left out: it has them already. Those of another account of the same site are in */
 export async function closedNights(l) {
-  const site = channelOf(l.channel).name, p = await propertyRepository.findByPublicId(l.propertyId)
-  const free = freeRooms(l, p, (await activeBookings()).filter(b => !(b.extProvider === 'ical' && b.platform.platform === site)), indiaToday(), 730)
+  const p = await propertyRepository.findByPublicId(l.propertyId)
+  const free = freeRooms(l, p, (await activeBookings()).filter(b => !cameFrom(l, b)), indiaToday(), 730)
   return Object.keys(free).filter(d => !free[d])
 }
 /** The site (or someone with the secret link) reads our calendar. counts = false: a person looking at it in a browser */
@@ -372,6 +371,29 @@ const calendarRow = (l, p, site, e, guestName, notes) => ({ id: newId(), propert
 const readOk = (id, more = '', v = []) => query(`UPDATE channel_links SET "readAt" = now(), "readError" = '', "alertedAt" = CASE WHEN error = '' THEN NULL ELSE "alertedAt" END${more} WHERE id = $1`, [id, ...v])
 /** Longer closed stretches are not one stay: the site's calendar is simply not open there */
 export const LONGEST = 30
+const SOON = 180 // days
+/**
+ * Long closed stretches of a site that are still open here: somebody has to decide, so they are shown as something to look at.
+ * Only those that start within half a year: further away the site has just not opened its calendar yet. Closed here as well (by hand or booked) = settled.
+ */
+export async function longClosed() {
+  const today = indiaToday(), last = nextDay(today, SOON), out = []
+  const links = (await query(`SELECT id, channel, account, "accountName", "propertyId", room, ignored FROM channel_links WHERE provider = 'ical' AND ignored <> '[]'`)).rows
+  if (!links.length) return out
+  const [props, bookings] = await Promise.all([propertyRepository.listLive(), activeBookings()])
+  for (const l of links) {
+    const p = props.find(x => x.publicId === l.propertyId), site = channelOf(l.channel)
+    if (!p || p.hidden || !site) continue
+    for (const r of runsOf(l.ignored.filter(d => d >= today))) {
+      const n = nightsOf(r.from, r.to)
+      if (n.length <= LONGEST || r.from > last) continue
+      let free
+      try { free = freeRooms(l, p, bookings, r.from, n.length) } catch { continue } // e.g. the room category is gone: the connection itself shows that
+      if (n.some(d => free[d] > 0)) out.push({ linkId: l.id, propertyId: l.propertyId, room: l.room, site: siteLabel(l), from: r.from, to: r.to })
+    }
+  }
+  return out
+}
 const HAND = 'x:' // in extId: closed by hand on Airbnb
 /**
  * Airbnb's calendar also closes nights because of the listing's settings, which must not close the other sites: advance notice (from today on),
@@ -423,7 +445,7 @@ async function closedThere(l, p, site, events, rows, echo, today, { quick, reser
     for (const y of runsOf(n.filter(d => !taken.has(d) && !stored.has(d)))) {
       nightsOf(y.from, y.to).forEach(d => stored.add(d))
       let uid = tag + y.from; if (rows.some(r => r.extId === extIdOf(l, uid))) uid += `#${newId().slice(0, 8)}` // the same nights sold again after a cancellation
-      const v = calendarRow(l, p, site, { ...y, uid }, `${site} (dates closed there)`, reserved ? `Closed by hand on ${site}, not a reservation. If this is wrong, open the dates on ${site} or remove this entry.` : `From the ${site} calendar, which does not say whether this is a booking or only closed dates. Fill in the guest and amount from ${site}.`)
+      const v = calendarRow(l, p, site, { ...y, uid }, `${site}${l.accountName ? `, ${l.accountName}` : ''} (dates closed there)`, reserved ? `Closed by hand on ${site}, not a reservation. If this is wrong, open the dates on ${site} or remove this entry.` : `From the ${siteLabel(l)} calendar, which does not say whether this is a booking or only closed dates. Fill in the guest and amount from ${site}.`)
       await insertRow(v); await noteBooking('New booking', null, stay({ ...v, rooms: 1 })); out.push({ ...v, word: 'New booking' })
     }
   }
@@ -434,15 +456,15 @@ async function closedThere(l, p, site, events, rows, echo, today, { quick, reser
 export async function pullCalendar({ linkId, quick = false }, { last = true } = {}) {
   const l0 = await linkById(linkId)
   if (l0?.provider !== 'ical' || !l0.secret) return { nothing: true }
-  const site = channelOf(l0.channel).name
+  const site = channelOf(l0.channel).name, label = siteLabel(l0)
   await query('UPDATE channel_links SET "triedAt" = now() WHERE id = $1', [linkId])
   let events
   try { events = await fetchCalendar(l0.channel, open(l0.secret).toString('utf8')) }
   catch (e) {
     await query('UPDATE channel_links SET "readError" = $2, "errorAt" = now() WHERE id = $1', [linkId, err(e).slice(0, 500)])
     const p = await propertyRepository.findByPublicId(l0.propertyId)
-    await noteIncoming(`ical:${linkId}:${indiaToday()}`, { linkId, property: { id: l0.propertyId, code: p?.code, title: p?.title }, source: site, action: 'Reading the calendar', status: last || e.final ? 'failed' : 'retrying', error: err(e) })
-    if (last || e.final) await alertOwner([linkId], `The calendar of ${site} for ${p?.title ?? 'a property'} cannot be read: ${err(e)}\nBookings from there are not seen until this works.`)
+    await noteIncoming(`ical:${linkId}:${indiaToday()}`, { linkId, property: { id: l0.propertyId, code: p?.code, title: p?.title }, source: label, action: 'Reading the calendar', status: last || e.final ? 'failed' : 'retrying', error: err(e) })
+    if (last || e.final) await alertOwner([linkId], `The calendar of ${label} for ${p?.title ?? 'a property'} cannot be read: ${err(e)}\nBookings from there are not seen until this works.`)
     throw e
   }
   const today = indiaToday()
@@ -453,7 +475,9 @@ export async function pullCalendar({ linkId, quick = false }, { last = true } = 
     const p = await propertyRepository.findByPublicId(l.propertyId)
     if (!p) throw new ChannelError('This property was deleted here', { final: true })
     const prefix = extIdOf(l, ''), echo = echoes(l), out = []
-    const rows = (await query(`SELECT * FROM platform_bookings WHERE "propertyId" = $1 AND room = $2 AND platform = $3 FOR UPDATE`, [l.propertyId, l.room, site])).rows
+    // bookings of another account of this site are not known to this one: the same night sold in both is a double booking, not the same booking
+    const here = r => r.extProvider !== 'ical' || cameFrom(l, r)
+    const rows = (await query(`SELECT * FROM platform_bookings WHERE "propertyId" = $1 AND room = $2 AND platform = $3 FOR UPDATE`, [l.propertyId, l.room, site])).rows.filter(here)
     if (l.channel !== 'airbnb') return closedThere(l, p, site, events, rows, echo, today, { quick })
     const seen = new Set(), found = [], mine = r => r.extProvider === 'ical' && r.extId.startsWith(prefix) && !r.extId.startsWith(prefix + HAND)
     // by its name, else by its dates: some sites give an event a new name every time
@@ -469,7 +493,7 @@ export async function pullCalendar({ linkId, quick = false }, { last = true } = 
       const { row } = e
       if (row && seen.has(row.id)) continue
       if (!row) {
-        const v = calendarRow(l, p, site, e, `${site} guest`, `From the ${site} calendar, which gives only the dates. Fill in the guest and amount from ${site}.`)
+        const v = calendarRow(l, p, site, e, `${site} guest`, `From the ${siteLabel(l)} calendar, which gives only the dates. Fill in the guest and amount from ${site}.`)
         v.reference = e.code
         await insertRow(v); await noteBooking('New booking', null, stay({ ...v, rooms: 1 })); out.push({ ...v, word: 'New booking' }); seen.add(v.id); continue
       }
@@ -499,7 +523,7 @@ export async function pullCalendar({ linkId, quick = false }, { last = true } = 
       await noteBooking('Booking cancelled', stay(r), stay(now)); out.push({ ...now, word: 'Booking cancelled' })
     }
     // "Not available": closed by hand on Airbnb
-    const now = (await query(`SELECT * FROM platform_bookings WHERE "propertyId" = $1 AND room = $2 AND platform = $3`, [l.propertyId, l.room, site])).rows
+    const now = (await query(`SELECT * FROM platform_bookings WHERE "propertyId" = $1 AND room = $2 AND platform = $3`, [l.propertyId, l.room, site])).rows.filter(here)
     const reserved = new Set(events.filter(isReservation).flatMap(e => nightsOf(e.from, e.to)))
     out.push(...await closedThere(l, p, site, events.filter(e => !isReservation(e)), now, echo, today, { quick, reserved }))
     return out
@@ -507,7 +531,7 @@ export async function pullCalendar({ linkId, quick = false }, { last = true } = 
   await query(`UPDATE sync_logs SET status = 'synced', error = '', "updatedAt" = now() WHERE "linkId" = $1 AND key LIKE 'ical:%' AND status <> 'synced'`, [linkId])
   for (const r of done) {
     const clash = r.status === 'confirmed' ? await warnOfClash([r.id]) : ''
-    await noteIncoming(`in:${r.extId}:${r.word}:${r.checkIn}:${r.checkOut}:${Date.now()}`, { linkId, property: { id: r.propertyId, code: r.propertyCode, title: r.propertyTitle }, bookingId: r.id, ref: r.reference, source: site, target: 'Bookings, website dates', action: `${r.word} received`, status: 'synced', error: clash })
+    await noteIncoming(`in:${r.extId}:${r.word}:${r.checkIn}:${r.checkOut}:${Date.now()}`, { linkId, property: { id: r.propertyId, code: r.propertyCode, title: r.propertyTitle }, bookingId: r.id, ref: r.reference, source: label, target: 'Bookings, website dates', action: `${r.word} received`, status: 'synced', error: clash })
   }
   if (done.length) { await dropCache(); tellSites() }
   return { events: events.length, changed: done.length }
@@ -526,9 +550,9 @@ export async function check() {
   await query(`UPDATE channel_links SET pushed = '{}' WHERE provider = 'channex' AND "fullAt" < now() - interval '24 hours' AND error = ''`)
   for (const g of (await query(`SELECT DISTINCT l.provider, l."remoteProperty" FROM channel_links l JOIN channel_accounts a ON a.provider = l.provider WHERE l.provider = 'mytravaly' OR l.pushed = '{}' OR l.error <> '' OR ${pending} OR l."sentAt" < now() - interval '6 hours'`)).rows) await pushOne(g)
   // a site that does not read our calendar any more
-  const lost = (await query(`UPDATE sync_logs s SET status = 'failed', error = l.channel, "updatedAt" = now() FROM channel_links l WHERE l.id = s."linkId" AND l.provider = 'ical' AND s.direction = 'out' AND s.status = 'pending' AND s."createdAt" < now() - interval '24 hours' RETURNING s.id, l.id AS "linkId", l.channel, s."propertyTitle"`)).rows
+  const lost = (await query(`UPDATE sync_logs s SET status = 'failed', error = l.channel, "updatedAt" = now() FROM channel_links l WHERE l.id = s."linkId" AND l.provider = 'ical' AND s.direction = 'out' AND s.status = 'pending' AND s."createdAt" < now() - interval '24 hours' RETURNING s.id, l.id AS "linkId", l.channel, l."accountName", s."propertyTitle"`)).rows
   for (const s of lost) {
-    const site = channelOf(s.channel).name, text = `${site} has not read our calendar for more than a day. Check that our link is still added there, and close the dates there by hand.`
+    const site = siteLabel(s), text = `${site} has not read our calendar for more than a day. Check that our link is still added there, and close the dates there by hand.`
     await query('UPDATE sync_logs SET error = $2 WHERE id = $1', [s.id, text])
     await query('UPDATE channel_links SET error = $2, "errorAt" = now() WHERE id = $1', [s.linkId, text])
     await alertOwner([s.linkId], `${s.propertyTitle}: ${text}`)

@@ -76,6 +76,20 @@ export function ensureLocation(pid) {
   return ready.get(Bucket)
 }
 
+/** The buckets photos may come from. `only` = asking about this one bucket: is it one of ours? */
+export async function bucketsInUse(owner, only) {
+  if (env.s3.mode === 'shared') return [env.s3.bucket]
+  const start = `${env.s3.bucketPrefix}-property-`
+  if (only) return only.startsWith(start) && isPropertyId(only.slice(start.length)) ? [only] : []
+  const own = isPropertyId(owner) ? [location(owner).Bucket] : []
+  // not allowed to list buckets: this property's own is enough
+  const all = await listLocations().catch(e => { if (e?.$metadata?.httpStatusCode !== 403) throw e; return [] })
+  return [...new Set([...own, ...all.map(pid => location(pid).Bucket)])]
+}
+
+/** Keeps a photo from the cleanup for as long as a new upload: it was chosen again, but the page is perhaps not saved yet */
+export const holdMedia = url => query(`INSERT INTO media_holds (url, until) VALUES ($1, $2) ON CONFLICT (url) DO UPDATE SET until = EXCLUDED.until`, [url, new Date(Date.now() + GRACE_MS)])
+
 // ---- Property folders (shared mode) ------------------------------------------------------------------------
 
 /**
@@ -122,7 +136,7 @@ export async function syncPropertyFolders() {
  * A property deleted permanently (not in the site, not in Recovery) loses its whole folder in the bucket:
  * every photo, the folder itself and their database rows. A property moved to Recovery keeps everything,
  * so a restore brings its photos back. A folder made by the Add-property wizard for a property that was
- * never saved is removed after 24 hours.
+ * never saved is removed after 24 hours, except files somebody put into it by hand.
  */
 async function removeDeletedPropertyFolders() {
   await query(`UPDATE property_folders f SET saved = true FROM properties p WHERE p."publicId" = f."propertyId" AND NOT f.saved`)
@@ -138,13 +152,16 @@ async function removeDeletedPropertyFolders() {
       let token, n = 0
       do {
         const r = await c.send(new sdk.ListObjectsV2Command({ Bucket, Prefix: `${folder}/`, ContinuationToken: token }))
-        const objs = (r.Contents ?? []).map(o => ({ Key: o.Key }))
+        const all = r.Contents ?? []
+        const byHand = saved ? [] : all.filter(o => !o.Key.endsWith('/') && !isMediaFile(o.Key.split('/').pop()))
+        const objs = all.filter(o => !byHand.includes(o) && !(byHand.length && o.Key.endsWith('/'))).map(o => ({ Key: o.Key }))
         if (objs.length) await c.send(new sdk.DeleteObjectsCommand({ Bucket, Delete: { Objects: objs, Quiet: true } }))
         n += objs.length
         token = r.NextContinuationToken
       } while (token)
       await tx(async () => {
         await query('DELETE FROM property_photos WHERE "propertyId" = $1', [pid])
+        await query('DELETE FROM photo_hashes WHERE "propertyId" = $1', [pid])
         await query('DELETE FROM property_folders WHERE "propertyId" = $1', [pid])
       })
       folders.delete(pid)
@@ -351,7 +368,8 @@ async function listObjects(pid) {
 
 /**
  * Deletes S3 files that are no longer used: not in the live site, not in Recovery, not in any backup,
- * and older than GRACE_MS (so a photo uploaded but not saved yet survives). A property bucket that ends
+ * and older than GRACE_MS (so a photo uploaded but not saved yet survives). Files somebody put into the bucket
+ * by hand (any other name than the website gives) are never deleted here. A property bucket that ends
  * up empty and is not used anywhere (property deleted permanently) is removed as well.
  * `referenced` = text that contains every URL in use (JSON of the site content + backups).
  */
@@ -359,16 +377,20 @@ export async function cleanupPropertyMedia(referenced) {
   if (!s3Enabled()) return
   const { c, sdk } = await s3()
   const now = Date.now()
+  await query('DELETE FROM media_holds WHERE until < now()')
+  const held = new Set((await query('SELECT url FROM media_holds')).rows.map(r => r.url))
+  const inUse = url => held.has(url) || referenced.includes(url)
+  const forget = (pid, files) => query('DELETE FROM photo_hashes WHERE "propertyId" = $1 AND file = ANY($2)', [pid, files])
   if (env.s3.mode === 'shared') { // files in property folders (property_photos)
     const { rows } = await query(`SELECT id, "propertyId", file, "storageKey", "uploadedAt" FROM property_photos WHERE "uploadedAt" < $1`, [new Date(now - GRACE_MS)])
-    const unused = rows.filter(p => !referenced.includes(mediaUrl(p.propertyId, p.file)))
+    const unused = rows.filter(p => !inUse(mediaUrl(p.propertyId, p.file)))
     for (let i = 0; i < unused.length; i += 1000) {
       const part = unused.slice(i, i + 1000)
       const r = await c.send(new sdk.DeleteObjectsCommand({ Bucket: env.s3.bucket, Delete: { Objects: part.map(p => ({ Key: p.storageKey })), Quiet: true } }))
       const failed = new Set((r.Errors ?? []).map(e => e.Key))
       const done = part.filter(p => !failed.has(p.storageKey))
       if (done.length) await query('DELETE FROM property_photos WHERE id = ANY($1)', [done.map(p => p.id)])
-      for (const p of done) keys.delete(`${p.propertyId}/${p.file}`)
+      for (const p of done) { keys.delete(`${p.propertyId}/${p.file}`); await forget(p.propertyId, [p.file]) }
       if (done.length) console.log(`🧹 Removed ${done.length} unused photo(s) from property folders in S3`)
       if (failed.size) console.error(`S3 cleanup: ${failed.size} photo(s) could not be deleted, will retry`)
     }
@@ -377,10 +399,11 @@ export async function cleanupPropertyMedia(referenced) {
     try {
       const { Bucket, prefix } = location(pid)
       const objects = await listObjects(pid)
-      // _originals/ = untouched copies kept by `npm run compress-photos`: never cleaned up
-      const unused = objects.filter(o => !o.Key.startsWith('_originals/') && !referenced.includes(mediaUrl(pid, o.Key.slice(prefix.length))) && now - new Date(o.LastModified).getTime() > GRACE_MS)
+      // only names the website gives: _originals/ (untouched copies kept by `npm run compress-photos`) and files put there by hand stay
+      const unused = objects.filter(o => isMediaFile(o.Key.slice(prefix.length)) && !inUse(mediaUrl(pid, o.Key.slice(prefix.length))) && now - new Date(o.LastModified).getTime() > GRACE_MS)
       for (let i = 0; i < unused.length; i += 1000)
         await c.send(new sdk.DeleteObjectsCommand({ Bucket, Delete: { Objects: unused.slice(i, i + 1000).map(o => ({ Key: o.Key })), Quiet: true } }))
+      if (unused.length) await forget(pid, unused.map(o => o.Key.slice(prefix.length)))
       if (unused.length) console.log(`🧹 Removed ${unused.length} unused file(s) of property ${pid} from S3`)
       if (env.s3.mode !== 'shared' && unused.length === objects.length && !referenced.includes(`/media/${pid}/`)) {
         await c.send(new sdk.DeleteBucketCommand({ Bucket }))

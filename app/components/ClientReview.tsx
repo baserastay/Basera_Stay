@@ -6,6 +6,15 @@ import { useContent } from '@/lib/useContent'
 import { useT } from '@/lib/texts'
 import { sourceLogo } from '@/lib/platforms'
 
+// Top of a card without guest photos: the big logo of the site the review came from. The site is named below, so it is not read out twice
+const LogoBanner = ({ src, isCenter }: { src: string; isCenter: boolean }) => (
+  <div className="review-card-slideshow" style={{ width: '100%', borderRadius: '16px', overflow: 'hidden', marginBottom: '1rem', background: '#fff' }}>
+    <div style={{ height: isCenter ? '130px' : '110px' }}>
+      <img src={src} alt="" loading="lazy" decoding="async" style={{ display: 'block', width: '100%', height: '100%', boxSizing: 'border-box', padding: '1.5rem 2rem', objectFit: 'contain' }} />
+    </div>
+  </div>
+)
+
 // Guest photo slideshow for a single review card
 const CardPhotoSlideshow = ({
   photos,
@@ -331,7 +340,7 @@ const ClientReview = () => {
               transform: 'translateY(-50%)',
               background: 'white',
               color: '#1a1a1a',
-              border: '2px solid #e2e8f0',
+              border: '2px solid #e8e4dc',
               borderRadius: '50%',
               width: '56px',
               height: '56px',
@@ -363,7 +372,7 @@ const ClientReview = () => {
               transform: 'translateY(-50%)',
               background: 'white',
               color: '#1a1a1a',
-              border: '2px solid #e2e8f0',
+              border: '2px solid #e8e4dc',
               borderRadius: '50%',
               width: '56px',
               height: '56px',
@@ -449,6 +458,7 @@ const ClientReview = () => {
                     }}
                   >
                     {/* Guest photos slideshow */}
+                    {!review.photos?.length && sourceLogo(review.source, true) && <LogoBanner src={sourceLogo(review.source, true)} isCenter={isCenter} />}
                     <CardPhotoSlideshow
                       photos={review.photos ?? []}
                       photoAlts={review.photoAlts}
@@ -467,7 +477,7 @@ const ClientReview = () => {
                       overflow: 'hidden',
                       margin: '0 auto',
                       background: 'white',
-                      border: isCenter ? '3px solid #f1f5f9' : '2px solid #f1f5f9',
+                      border: isCenter ? '3px solid #f5f2ed' : '2px solid #f5f2ed',
                       transition: 'all 0.5s ease',
                       boxShadow: '0 4px 12px rgba(0, 0, 0, 0.08)',
                       display: 'flex',
@@ -480,8 +490,8 @@ const ClientReview = () => {
                         src={review.image ? img(review.image, 828) : sourceLogo(review.source)} 
                         alt={t('reviews.sourceLogoAlt', { source: review.source })}
                         style={{
-                          width: '80%',
-                          height: '80%',
+                          width: review.image ? '80%' : '100%', // our own logo files have an edge already
+                          height: review.image ? '80%' : '100%',
                           objectFit: 'contain',
                           padding: '4px'
                         }} 
@@ -512,7 +522,7 @@ const ClientReview = () => {
                       className="review-text"
                       style={{
                         fontSize: isCenter ? '1.05rem' : '0.9rem',
-                        color: '#475569',
+                        color: '#5c574f',
                         lineHeight: '1.75',
                         marginBottom: '1.75rem',
                         fontFamily: '"Poppins", "Helvetica Neue", Arial, sans-serif',
@@ -528,12 +538,12 @@ const ClientReview = () => {
                         fontWeight: '400'
                       }}
                     >
-                      "{review.reviewText}"
+                      &quot;{review.reviewText}&quot;
                     </blockquote>
 
                     {/* Reviewer Name */} 
                     <footer className="review-footer" style={{
-                      borderTop: '1px solid #f1f5f9',
+                      borderTop: '1px solid #f0ece4',
                       paddingTop: '1.25rem',
                       marginTop: 'auto'
                     }}>
@@ -541,7 +551,7 @@ const ClientReview = () => {
                         className="review-author"
                         style={{
                           fontSize: isCenter ? '1.1rem' : '0.95rem',
-                          color: '#1e293b',
+                          color: '#2d2a26',
                           fontWeight: '600',
                           margin: 0,
                           fontFamily: '"Poppins", "Helvetica Neue", Arial, sans-serif',
@@ -554,10 +564,10 @@ const ClientReview = () => {
                       <p 
                         className="review-source"
                         style={{
-                          fontSize: '0.75rem',
-                          color: '#64748b',
+                          fontSize: isCenter ? '0.8rem' : '0.75rem',
+                          color: '#6b6560',
                           margin: '0.5rem 0 0',
-                          fontWeight: '200',
+                          fontWeight: '400',
                           transition: 'all 0.5s ease',
                           fontFamily: '"Poppins", "Helvetica Neue", Arial, sans-serif',
                         }}
@@ -580,7 +590,7 @@ const ClientReview = () => {
             style={{
               display: 'flex',
               justifyContent: 'center',
-              gap: '0.75rem',
+              gap: 0,
               marginTop: '3rem',
               alignItems: 'center'
             }}
@@ -595,26 +605,23 @@ const ClientReview = () => {
                 style={{
                   width: currentIndex === index ? '32px' : '10px',
                   height: '10px',
-                  borderRadius: '5px',
+                  borderRadius: '15px', // round: the dot sits inside 10px of tap area (mobile.css)
                   border: 'none',
                   background: currentIndex === index 
-                    ? '#64748b' 
-                    : '#cbd5e1',
+                    ? '#5c574f' 
+                    : '#ddd6c9',
                   cursor: 'pointer',
-                  transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-                  boxShadow: currentIndex === index 
-                    ? '0 2px 8px rgba(100, 116, 139, 0.25)' 
-                    : 'none'
+                  transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
                 }}
                 onMouseOver={(e) => {
                   if (currentIndex !== index) {
-                    e.currentTarget.style.background = '#1a5bb6'
+                    e.currentTarget.style.background = '#5c6b5a'
                     e.currentTarget.style.width = '16px'
                   }
                 }}
                 onMouseOut={(e) => {
                   if (currentIndex !== index) {
-                    e.currentTarget.style.background = '#cbd5e1'
+                    e.currentTarget.style.background = '#ddd6c9'
                     e.currentTarget.style.width = '10px'
                   }
                 }}

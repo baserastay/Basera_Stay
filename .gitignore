@@ -181,3 +181,5 @@ data/*.tmp
 # test output
 test-results/
 .env*
+# Playwright CLI output (may contain credentials)
+.playwright-cli/

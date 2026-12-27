@@ -39,7 +39,7 @@ legacyRouter.put('/content', authenticate, authorize('admin'), validate({ body: 
 // optional form field "property": the property the photos belong to (stored in its own S3 bucket)
 legacyRouter.post('/upload', authenticate, authorize('admin'), upload.array('files', 30), h(async (req, res) => {
   if (!req.files?.length) throw ApiError.badRequest('No files received')
-  res.json({ urls: await storeUploads(req) })
+  res.json(await storeUploads(req))
 }))
 
 // Admin login used by /admin. "Admin ID" can be the admin's username or email.

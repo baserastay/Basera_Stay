@@ -16,12 +16,12 @@ import { indiaToday, isValidDate } from '../../utils/dates.js'
 import { open, seal } from '../../utils/secretBox.js'
 import { propertyRepository } from '../properties/property.repository.js'
 import { activeBookings, nightsOf, takenNights, wholePlace } from '../bookings/booking.dates.js'
-import { CHANNELS, OWN, PROVIDERS, channelOf, ownSite, platformName, sameSite, siteKeyOf } from './channel.catalog.js'
+import { CHANNELS, OWN, PROVIDERS, channelOf, listedOn, ownSite, platformName, sameSite, siteKeyOf, siteLabel } from './channel.catalog.js'
 import { ChannelError, tellSites } from './channel.log.js'
 import * as channex from './channel.channex.js'
 import * as mytravaly from './channel.mytravaly.js'
 import { calendarUrlProblem, fetchCalendar, nextDay, runsOf } from './channel.ical.js'
-import { LONGEST, READ_MINUTES, account, askCalendar, askPull, conflicts, freeRooms, linkById, pullChannex, refreshChannex, serveCalendar, syncNow, withoutRoom } from './channel.sync.js'
+import { LONGEST, READ_MINUTES, account, askCalendar, askPull, conflicts, freeRooms, linkById, longClosed, pullChannex, refreshChannex, serveCalendar, syncNow, withoutRoom } from './channel.sync.js'
 
 // a problem at the other side is told as it is
 const said = fn => async (req, res) => { try { return await fn(req, res) } catch (e) { throw e instanceof ChannelError ? new ApiError(422, e.message) : e } }
@@ -31,11 +31,11 @@ const online = () => env.siteUrl.startsWith('https://') && !/^https:\/\/(localho
 
 const service = {
   async overview() {
-    const [accs, links, props, clashes, noRoom, failed, own, hidden, logos] = await Promise.all([
+    const [accs, links, props, clashes, noRoom, failed, own, hidden, logos, closed] = await Promise.all([
       query('SELECT provider, config, state, error, "checkedAt", "pulledAt" FROM channel_accounts'),
-      query(`SELECT id, provider, channel, "propertyId", room, "remoteProperty", "remoteRoom", "remoteName", token, "sentAt", "readAt", "triedAt", error, "readError", "errorAt", secret IS NOT NULL AS "hasImport", ignored, "createdBy",
+      query(`SELECT id, provider, channel, account, "accountName", "propertyId", room, "remoteProperty", "remoteRoom", "remoteName", token, "sentAt", "readAt", "triedAt", error, "readError", "errorAt", secret IS NOT NULL AS "hasImport", ignored, "createdBy",
         (SELECT count(*)::int FROM sync_logs s WHERE s."linkId" = channel_links.id AND s.direction = 'out' AND s.status <> 'synced') AS waiting FROM channel_links ORDER BY "createdAt"`),
-      propertyRepository.listLive(), conflicts(), withoutRoom(), openProblems(), ownNames(), query('SELECT "propertyId", channel FROM channel_hidden'), query(`SELECT name, logo FROM channel_sites WHERE logo <> ''`),
+      propertyRepository.listLive(), conflicts(), withoutRoom(), openProblems(), ownNames(), query('SELECT "propertyId", channel FROM channel_hidden'), query(`SELECT name, logo FROM channel_sites WHERE logo <> ''`), longClosed(),
     ])
     const by = Object.fromEntries(accs.rows.map(a => [a.provider, a])), cx = by.channex, mt = by.mytravaly
     return {
@@ -46,8 +46,8 @@ const service = {
       },
       channels: [...CHANNELS, ...own.map(ownSite)].map(({ key, name, methods, note, api, own: mine }) => ({ key, name, methods, note, api, own: !!mine, logo: (mine && logos.rows.find(l => l.name === name)?.logo) || '' })),
       links: links.rows.map(({ token, ignored, ...l }) => ({ ...l, notCopied: runsOf(ignored).filter(r => nightsOf(r.from, r.to).length > LONGEST), ...(token && { exportUrl: `${env.siteUrl}/api/v1/channels/ical/${token}.ics` }) })),
-      properties: props.map(p => ({ id: p.publicId, code: p.code, title: p.title, rooms: wholePlace(p) ? null : (p.roomTypes ?? []).map(r => ({ name: r.name, count: r.count })) })),
-      hidden: hidden.rows, conflicts: clashes, withoutRoom: noRoom, failed,
+      properties: props.map(p => ({ id: p.publicId, code: p.code, title: p.title, rooms: wholePlace(p) ? null : (p.roomTypes ?? []).map(r => ({ name: r.name, count: r.count })), listedOn: p.hidden ? [] : listedOn(p) })),
+      hidden: hidden.rows, conflicts: clashes, withoutRoom: noRoom, failed, closedThere: closed,
     }
   },
 
@@ -71,6 +71,17 @@ const service = {
     await known(propertyId, channel)
     for (const l of (await query(`SELECT id FROM channel_links WHERE "propertyId" = $1 AND channel = $2 AND provider <> 'channex'`, [propertyId, channel])).rows) await service.removeLink(l.id)
     await query('INSERT INTO channel_hidden ("propertyId", channel, "createdBy") VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [propertyId, channel, by])
+  },
+  /** Another name for one account of a site */
+  async nameAccount({ propertyId, channel, account, name }) {
+    freeName(await accountsOf(propertyId, channel), name, account)
+    if (!(await query(`UPDATE channel_links SET "accountName" = $4 WHERE provider = 'ical' AND "propertyId" = $1 AND channel = $2 AND account = $3`, [propertyId, channel, account, name])).rowCount) throw ApiError.notFound('This account is not connected any more')
+  },
+  /** Disconnects one account; the other accounts of the site go on. Bookings stay */
+  async removeAccount({ propertyId, channel, account }) {
+    const rows = (await query(`SELECT id FROM channel_links WHERE provider = 'ical' AND "propertyId" = $1 AND channel = $2 AND account = $3`, [propertyId, channel, account])).rows
+    if (!rows.length) throw ApiError.notFound('This account is not connected any more')
+    for (const l of rows) await service.removeLink(l.id)
   },
   async show({ propertyId, channel }) { await query('DELETE FROM channel_hidden WHERE "propertyId" = $1 AND channel = $2', [propertyId, channel]) },
 
@@ -121,7 +132,7 @@ const service = {
       if (!c?.methods.includes('ical')) throw ApiError.badRequest(`${c?.name ?? 'This site'} has no calendar link`)
       if (room?.count > 1 && c.key !== 'airbnb') throw ApiError.badRequest(c.own ? `A calendar link cannot say how many of the ${room.count} rooms are free.` : `${c.name} offers calendar links only for room types with one room, and “${room.name}” has ${room.count}. Close sold out dates there by hand.`)
       await oneWay(c, p.publicId)
-      Object.assign(v, { channel: c.key, token: crypto.randomBytes(24).toString('base64url'), ...(b.importUrl && { secret: await calendar(c.key, b.importUrl) }) })
+      Object.assign(v, await accountFor(c, p.publicId, b), { channel: c.key, token: crypto.randomBytes(24).toString('base64url'), ...(b.importUrl && { secret: await calendar(c.key, b.importUrl, p.publicId) }) })
     } else {
       const acc = await need(b.provider)
       if (!b.remoteProperty || !b.remoteRoom) throw ApiError.badRequest('Choose the property and the room')
@@ -150,7 +161,7 @@ const service = {
   async changeLink(id, { importUrl }) {
     const l = await link(id)
     if (l.provider !== 'ical') throw ApiError.badRequest('Remove this connection and add it again to change it')
-    await query('UPDATE channel_links SET secret = $2, "readAt" = NULL, "triedAt" = NULL, "readError" = \'\', "alertedAt" = NULL WHERE id = $1', [id, importUrl ? await calendar(l.channel, importUrl) : null])
+    await query('UPDATE channel_links SET secret = $2, "readAt" = NULL, "triedAt" = NULL, "readError" = \'\', "alertedAt" = NULL WHERE id = $1', [id, importUrl ? await calendar(l.channel, importUrl, l.propertyId, id) : null])
     if (importUrl && queueOn()) await askCalendar(id)
   },
   /** The site's own link, as the admin pasted it */
@@ -216,6 +227,20 @@ const ownNames = async () => (await query('SELECT name FROM channel_sites ORDER 
 const need = async provider => { const a = await account(provider); if (!a) throw ApiError.badRequest(`Connect the ${PROVIDERS[provider]} account first`); return a }
 const known = async (propertyId, channel) => { if (!(await propertyRepository.findByPublicId(propertyId))) throw ApiError.badRequest('This property does not exist any more'); const c = channelOf(channel); if (!c || (c.own && !(await ownNames()).includes(c.name))) throw ApiError.badRequest('This site is not in the list any more') }
 const link = async id => { const l = await linkById(id); if (!l) throw ApiError.notFound('This connection does not exist any more'); return l }
+const accountsOf = async (propertyId, channel) => (await query(`SELECT DISTINCT account, "accountName" FROM channel_links WHERE provider = 'ical' AND "propertyId" = $1 AND channel = $2`, [propertyId, channel])).rows
+const freeName = (list, name, own) => { if (list.some(x => x.account !== own && x.accountName.toLowerCase() === name.toLowerCase())) throw ApiError.conflict(`There is already an account called “${name}”. Choose another name.`) }
+/** Which account of the site a new link belongs to: one more, or one that is there (another room of it) */
+async function accountFor(c, propertyId, { account, accountName, newAccount }) {
+  const list = await accountsOf(propertyId, c.key)
+  if (newAccount) {
+    if (!accountName) throw ApiError.badRequest('Enter a name for this account')
+    freeName(list, accountName)
+    return { account: list.length ? newId().slice(-10) : '', accountName }
+  }
+  const mine = list.find(x => x.account === account)
+  if (account && !mine) throw ApiError.badRequest('This account is not connected any more. Reload the page.')
+  return { account, accountName: mine?.accountName ?? '' }
+}
 /** Not two ways for the same site at once: each would see the other's closed dates as bookings */
 async function oneWay(c, propertyId) {
   const acc = await account('channex').catch(() => null)
@@ -223,9 +248,15 @@ async function oneWay(c, propertyId) {
   const own = await ownNames()
   if ((acc?.state.channels ?? []).some(x => x.active && siteKeyOf(x, own) === c.key && x.properties.some(p => mine.includes(p)))) throw ApiError.conflict(`${c.name} is already connected to this property through Channex. A calendar link beside it would close dates wrongly.`)
 }
-async function calendar(channel, url) {
+async function calendar(channel, url, propertyId, linkId = '') {
   const bad = calendarUrlProblem(channel, url)
   if (bad) throw ApiError.badRequest(bad)
+  // the same link twice would store every booking twice and report a double booking each time
+  for (const l of (await query(`SELECT * FROM channel_links WHERE provider = 'ical' AND "propertyId" = $1 AND channel = $2 AND id <> $3 AND secret IS NOT NULL`, [propertyId, channel, linkId])).rows) {
+    let same = false
+    try { same = new URL(open(l.secret).toString('utf8')).href === new URL(url).href } catch { /* a link that can no longer be read */ }
+    if (same) throw ApiError.conflict(`This link is already used here for ${siteLabel(l)}${l.room ? `, ${l.room}` : ''}. Copy the link of the other account${l.room ? ' or room' : ''}: each has its own.`)
+  }
   await fetchCalendar(channel, url) // a link that does not work is not saved
   return seal(url)
 }
@@ -236,7 +267,7 @@ const idParam = z.object({ id: z.string().refine(isId, 'Invalid id') })
 export const adminChannelRouter = Router()
 adminChannelRouter.use(authenticate, authorize('admin'), NO_STORE, idempotent)
 adminChannelRouter.get('/', h(async (_req, res) => ok(res, await service.overview())))
-adminChannelRouter.get('/alerts', h(async (_req, res) => ok(res, { count: (await conflicts()).length + (await withoutRoom()).length + (await openProblems()) })))
+adminChannelRouter.get('/alerts', h(async (_req, res) => ok(res, { count: (await conflicts()).length + (await withoutRoom()).length + (await longClosed()).length + (await openProblems()) })))
 adminChannelRouter.put('/accounts/channex', validate({ body: z.object({ apiKey: str(300, 'API key'), environment: z.enum(['production', 'staging']).default('production') }).strict() }), h(said(async (req, res) => ok(res, await service.connectChannex(req.body, req.user.name)))))
 adminChannelRouter.post('/accounts/channex/instant', h(said(async (_req, res) => ok(res, await service.instant()))))
 adminChannelRouter.put('/accounts/mytravaly', validate({ body: z.object({ managerId: str(100, 'channel manager ID'), key: z.string().trim().max(300).default(''), apiUrl: str(300, 'API address') }).strict() }), h(said(async (req, res) => ok(res, (await service.connectMyTravaly(req.body, req.user.name)) ?? {}))))
@@ -248,7 +279,8 @@ adminChannelRouter.post('/sites', validate({ body: z.object({ name: z.string().t
 adminChannelRouter.delete('/sites/:name', validate({ params: z.object({ name: z.string().max(40) }) }), h(async (req, res) => { await service.removeSite(req.params.name); res.status(204).end() }))
 adminChannelRouter.get('/remote/channex', h(said(async (_req, res) => ok(res, await channex.remoteProperties(await need('channex'))))))
 adminChannelRouter.post('/remote/mytravaly', validate({ body: z.object({ hotelCode: str(20, 'hotel code'), accessToken: str(300, 'access token') }).strict() }), h(said(async (req, res) => ok(res, await service.mytravalyRooms(req.body)))))
-adminChannelRouter.post('/links', validate({ body: z.object({ provider: z.enum(['channex', 'mytravaly', 'ical']), channel: z.string().max(60).default(''), propertyId: str(20, 'property'), room: z.string().trim().max(200).default(''), remoteProperty: z.string().trim().max(100).default(''), remoteRoom: z.string().trim().max(100).default(''), importUrl: z.string().trim().max(2000).default(''), accessToken: z.string().trim().max(300).default('') }).strict() }),
+const accountName = z.string().trim().max(40, 'Use at most 40 letters for the name')
+adminChannelRouter.post('/links', validate({ body: z.object({ provider: z.enum(['channex', 'mytravaly', 'ical']), channel: z.string().max(60).default(''), propertyId: str(20, 'property'), room: z.string().trim().max(200).default(''), remoteProperty: z.string().trim().max(100).default(''), remoteRoom: z.string().trim().max(100).default(''), importUrl: z.string().trim().max(2000).default(''), accessToken: z.string().trim().max(300).default(''), account: z.string().max(20).default(''), accountName: accountName.default(''), newAccount: z.boolean().default(false) }).strict() }),
   h(said(async (req, res) => ok(res, await service.addLink(req.body, req.user.name), 201))))
 adminChannelRouter.patch('/links/:id', validate({ params: idParam, body: z.object({ importUrl: z.string().trim().max(2000) }).strict() }), h(said(async (req, res) => ok(res, (await service.changeLink(req.params.id, req.body)) ?? {}))))
 // admin only: a viewer sees that there is a link, not the link
@@ -257,6 +289,9 @@ adminChannelRouter.post('/links/:id/new-link', validate({ params: idParam }), h(
 const listed = validate({ body: z.object({ propertyId: str(20, 'property'), channel: str(60, 'platform') }).strict() })
 adminChannelRouter.post('/platforms/remove', listed, h(async (req, res) => { await service.hide(req.body, req.user.name); ok(res, {}) }))
 adminChannelRouter.post('/platforms/add', listed, h(async (req, res) => { await service.show(req.body); ok(res, {}) }))
+const oneAccount = { propertyId: str(20, 'property'), channel: str(60, 'platform'), account: z.string().max(20) }
+adminChannelRouter.post('/platforms/account/name', validate({ body: z.object({ ...oneAccount, name: accountName.min(1, 'Enter a name for this account') }).strict() }), h(async (req, res) => { await service.nameAccount(req.body); ok(res, {}) }))
+adminChannelRouter.post('/platforms/account/remove', validate({ body: z.object(oneAccount).strict() }), h(async (req, res) => { await service.removeAccount(req.body); ok(res, {}) }))
 adminChannelRouter.delete('/links/:id', validate({ params: idParam }), h(async (req, res) => { await service.removeLink(req.params.id); res.status(204).end() }))
 adminChannelRouter.post('/links/:id/sync', validate({ params: idParam }), h(said(async (req, res) => ok(res, await service.sync(req.params.id)))))
 adminChannelRouter.post('/links/:id/test', validate({ params: idParam }), h(said(async (req, res) => ok(res, await service.test(req.params.id)))))

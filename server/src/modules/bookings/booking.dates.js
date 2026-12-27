@@ -8,6 +8,7 @@ import { ApiError } from '../../utils/ApiError.js'
 import { propertyRepository } from '../properties/property.repository.js'
 import { REF } from './booking.ref.js'
 import { codeLetters } from '../../utils/propertyCode.js'
+import { maxGuestsOf } from '../../utils/people.js'
 
 /** Nights of a stay (the check-out day stays free, like everywhere on the site); a day visit takes its one day */
 export function nightsOf(checkIn, checkOut) {
@@ -26,14 +27,14 @@ export const TOTAL = '("finalAmount" + "extrasAmount")'
 export const RECEIVED = `"tokenAmount" + (SELECT coalesce(sum((x->>'amount')::int), 0)::int FROM jsonb_array_elements(payments) x)`
 /** Money guests still have to pay, per property: [{ propertyId, amount, bookings }] (other sites collect their own; cancelled and no-show owe nothing) */
 export const moneyToCollect = async () => (await query(
-  `SELECT "propertyId", sum(due)::int AS amount, count(*)::int AS bookings FROM (SELECT "propertyId", ${TOTAL} - (${RECEIVED}) AS due FROM bookings WHERE status = 'confirmed' AND "noShowKept" IS NULL) b WHERE due > 0 GROUP BY 1`)).rows
+  `SELECT "propertyId", sum(due)::float8 AS amount, count(*)::int AS bookings FROM (SELECT "propertyId", ${TOTAL} - (${RECEIVED}) AS due FROM bookings WHERE status = 'confirmed' AND "noShowKept" IS NULL) b WHERE due > 0 GROUP BY 1`)).rows
 /** Confirmed bookings, own ("direct") and from other sites ("platform"), that are not long over, earliest first (admin calendar) */
 const RECENT = `"checkOut" >= to_char(now() - interval '60 days', 'YYYY-MM-DD')`
 export const activeBookings = async () => (await query(
-  `SELECT 'direct' AS kind, id, ${REF} AS ref, "propertyId", "guestName", "checkIn", "checkOut", "openDates", "createdBy", "createdAt", ${TOTAL} AS total, ${RECEIVED} AS received, coalesce(details->>'room', '') AS room, coalesce((details->>'rooms')::int, 1) AS rooms, NULL AS "extProvider", NULL::jsonb AS platform
+  `SELECT 'direct' AS kind, id, ${REF} AS ref, "propertyId", "guestName", "checkIn", "checkOut", "openDates", "createdBy", "createdAt", ${TOTAL} AS total, ${RECEIVED} AS received, coalesce(details->>'room', '') AS room, coalesce((details->>'rooms')::int, 1) AS rooms, NULL AS "extProvider", NULL AS "extId", NULL::jsonb AS platform
      FROM bookings WHERE status = 'confirmed' AND "noShowKept" IS NULL AND ${RECENT}
    UNION ALL
-   SELECT 'platform', id, platform, "propertyId", "guestName", "checkIn", "checkOut", "openDates", "createdBy", "createdAt", amount, amount - commission, room, rooms, "extProvider",
+   SELECT 'platform', id, platform, "propertyId", "guestName", "checkIn", "checkOut", "openDates", "createdBy", "createdAt", amount, amount - commission, room, rooms, "extProvider", "extId",
           jsonb_build_object('platform', platform, 'reference', reference, 'phone', phone, 'email', email, 'guests', guests, 'amount', amount, 'commission', commission, 'notes', notes, 'room', room, 'rooms', rooms, 'paymentStatus', "paymentStatus", 'bookedAt', "bookedAt", 'synced', "extProvider")
      FROM platform_bookings WHERE status = 'confirmed' AND "noShowKept" IS NULL AND ${RECENT}
    ORDER BY "checkIn", "createdAt"`)).rows
@@ -84,6 +85,29 @@ export async function setDiesel(table, id, { amount, mode }) {
   if (!r.rowCount) throw ApiError.notFound('Booking not found')
   return { diesel: amount, dieselMode: amount ? mode : '' }
 }
+
+/** More rooms or guests than the property has → message, or ''. A number the property does not say is not checked. Same in lib/bookingLimits.ts */
+export function limitProblem(p, { room = '', rooms = 1, people = 0 }) {
+  const n = (x, one) => `${x} ${one}${x === 1 ? '' : 's'}`
+  if (wholePlace(p)) {
+    const most = maxGuestsOf(p.guests)
+    return most && people > most ? `${p.code || p.title} takes at most ${n(most, 'guest')}. Correct the number, or change “Guests” in the property.` : ''
+  }
+  const types = (p.roomTypes ?? []).filter(r => !room || r.name === room), known = k => types.length > 0 && types.every(r => r[k] > 0)
+  const count = known('count') ? types.reduce((t, r) => t + r.count, 0) : 0, each = known('guests') ? Math.max(...types.map(r => r.guests)) : 0
+  if (count && rooms > count) return `${room || p.code || p.title} has only ${n(count, 'room')}.`
+  return each && people > each * rooms ? `${n(rooms, 'room')}${room ? ` of ${room}` : ''} ${rooms === 1 ? 'takes' : 'take'} at most ${n(each * rooms, 'guest')} (${each} in each room). Add rooms or correct the number of guests.` : ''
+}
+/** A new booking (or one moved to another property / room) needs a property that is not in Recovery and a room category it has */
+export function bookable(p, data, old) {
+  const moved = !old || old.propertyId !== data.propertyId
+  if (p?.deletedAt && moved) throw ApiError.badRequest('This property is in Recovery. Restore it first, or choose another property.')
+  if (p?.roomTypes?.length && data.room && (moved || old.room !== data.room) && !p.roomTypes.some(r => r.name === data.room)) throw ApiError.badRequest(`This hotel has no room category “${data.room}” any more. Reload the page and choose again.`)
+  // a saved booking stays as it is until its own numbers are changed
+  const now = stayNumbers(data), was = old && stayNumbers(old)
+  if (p && data.status !== 'cancelled' && (moved || Object.keys(now).some(k => now[k] !== was[k]))) { const m = limitProblem(p, now); if (m) throw ApiError.badRequest(m) }
+}
+const stayNumbers = b => ({ room: b.room || '', rooms: b.rooms || 1, people: Math.max(b.visitors ?? 0, b.staying ?? 0, b.guests ?? 0) })
 
 /** What already takes one of these nights: another confirmed booking, or dates blocked by hand → message, or '' */
 export async function takenMessage(p, { checkIn, checkOut, room = '', rooms = 1 }, ownId, { ignoreHand = false } = {}) {
