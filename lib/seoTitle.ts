@@ -45,7 +45,7 @@ export function propertySeoDescription(p: PropertyItem, content: Content): strin
   const g = (p.guests || '').trim()
   const guests = /\d/.test(g) ? ` for ${g.replace(/guest'?s?/i, '').trim().toLowerCase().replace(/^(\d)/, '$1')} guests` : ''
   const amount = (p.price || p.cardPrice || '').match(/₹\s?[\d,]+/)?.[0]?.replace(/\s/g, '')
-  const price = amount ? `From ${amount}/night` : ''
+  const price = amount ? `From ${amount}${p.pricing?.mode === 'person' ? ' per person' : ''}/night` : ''
   const build = (withTail: boolean) => {
     let t = textOf(content, 'seo.propertyDescription', { what: what.charAt(0).toUpperCase() + what.slice(1), place, guests, price })
     if (!place) t = t.replace(/\s+in\s+(?=[.\s]|for\b)/, ' ')

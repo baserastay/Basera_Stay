@@ -19,6 +19,10 @@ for (const [name, opts] of [['computer', undefined], ['phone', MOBILE]]) test(`u
   await go('Contact'); await answer('Save and continue'); await hero.waitFor({ state: 'detached' }); assert.equal(await title(), `Stay ${name}`)
   await go('Hero'); await hero.waitFor(); assert.equal(await q.count(), 0, 'saved: nothing asked')
 
+  // undo all: back to the last save, the section opens, nothing is asked any more
+  await hero.fill('Typed by mistake'); await go('Contact'); await answer('Undo all changes'); await hero.waitFor({ state: 'detached' }); await page.getByText('All changes undone').first().waitFor()
+  await go('Hero'); await hero.waitFor(); assert.equal(await q.count(), 0, 'undone: nothing asked'); assert.equal(await hero.inputValue(), `Stay ${name}`); assert.equal(await title(), `Stay ${name}`)
+
   // a save that fails: stay where the mistake is
   await page.route('**/api/content', r => (r.request().method() === 'PUT' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"The server is busy"}' }) : r.continue()))
   await hero.fill('Not saved'); await go('Contact'); await answer('Save and continue'); await page.locator(':visible', { hasText: 'The server is busy' }).last().waitFor(); assert.equal(await hero.inputValue(), 'Not saved'); await page.unroute('**/api/content')
@@ -26,6 +30,7 @@ for (const [name, opts] of [['computer', undefined], ['phone', MOBILE]]) test(`u
 
   // the open property → all properties
   await go('Properties'); await page.locator('.adm-card').first().getByRole('button', { name: 'Edit property' }).click()
-  await page.getByLabel(/^Property name/).fill(`New name ${name}`); await page.getByRole('button', { name: 'All properties' }).click(); await answer('Save and continue')
+  await page.getByLabel(/^Property name/).fill(`New name ${name}`); await page.getByRole('button', { name: 'All properties' }).click(); await answer('Undo all changes'); await page.locator('.adm-card').first().waitFor(); assert.notEqual((await api.content()).properties[0].title, `New name ${name}`)
+  await page.locator('.adm-card').first().getByRole('button', { name: 'Edit property' }).click(); assert.notEqual(await page.getByLabel(/^Property name/).inputValue(), `New name ${name}`); await page.getByLabel(/^Property name/).fill(`New name ${name}`); await page.getByRole('button', { name: 'All properties' }).click(); await answer('Save and continue')
   await page.locator('.adm-card').first().waitFor(); assert.equal((await api.content()).properties[0].title, `New name ${name}`); assert.deepEqual(page.errors, [])
 })

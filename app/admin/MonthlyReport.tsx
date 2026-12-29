@@ -2,13 +2,10 @@
 // Overview → Monthly report: own bookings and bookings from other sites. A stay counts in the month of its check-in.
 import { useCallback, useEffect, useState } from 'react'
 import { Skeleton } from '../components/Placeholder'
-import type { PropertyItem } from '@/lib/types'
 import { ACCENT, TRACK, Badge, Tile, api, card, fmtDay, type ApiResult } from './BackendPanels'
-import { sourceLogo } from '@/lib/platforms'
+import SourceIcon from './SourceIcon'
 import { nightsOf } from './BookingsPanel'
-import { tell } from './askDialog'
-import { undoNoShow } from './noShow'
-import PlatformDialog, { removePlatformBooking, rupees, type PlatformBooking } from './PlatformDialog'
+import { rupees } from './PlatformDialog'
 
 type Row = {
   kind: 'direct' | 'platform'; id: string; ref: string; source: string; propertyId: string; propertyCode: string; propertyTitle: string; room: string; guestName: string; checkIn: string; checkOut: string
@@ -70,13 +67,11 @@ function download(name: string, rows: Row[]) {
   const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export default function MonthlyReport({ ids, label, properties, at, setAt, version, onChanged }: { at: { y: number; m: number }; setAt: (y: number, m: number) => void; version: number /* a new number loads again */; ids: string[] | null; label: string; properties: PropertyItem[]; onChanged: () => void }) {
+export default function MonthlyReport({ ids, label, at, setAt }: { at: { y: number; m: number }; setAt: (y: number, m: number) => void; ids: string[] | null; label: string }) {
   const [res, setRes] = useState<{ year: number; r: ApiResult<Row[]> } | null>(null)
-  const [form, setForm] = useState<Partial<PlatformBooking> | null>(null)
   const load = useCallback(() => api<Row[]>(`/api/v1/admin/platform-bookings/report?year=${at.y}`).then(r => setRes({ year: at.y, r })), [at.y])
-  useEffect(() => { let on = true; api<Row[]>(`/api/v1/admin/platform-bookings/report?year=${at.y}`).then(r => { if (on) setRes({ year: at.y, r }) }); return () => { on = false } }, [at.y, version])
+  useEffect(() => { let on = true; api<Row[]>(`/api/v1/admin/platform-bookings/report?year=${at.y}`).then(r => { if (on) setRes({ year: at.y, r }) }); return () => { on = false } }, [at.y])
   const step = (n: number) => { const d = new Date(at.y, at.m + n, 1); setAt(d.getFullYear(), d.getMonth()) }
-  const changed = onChanged // loads this report again too (version)
 
   const ready = res?.year === at.y && res.r.ok ? res.r.data : null
   const mine = (ready ?? []).filter(r => !ids || ids.includes(r.propertyId))
@@ -113,7 +108,7 @@ export default function MonthlyReport({ ids, label, properties, at, setAt, versi
           <div><h4 style={h}>Where the bookings came from</h4>
             {!sources.length ? <p style={{ margin: 0, color: INK, fontSize: 14 }}>No bookings with check-in in {monthName}.</p> : <ul aria-label="Where the bookings came from" style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 14 }}>
               {sources.map(g => <li key={g.rows[0].source} style={{ fontSize: 14 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 6 }}><span><b>{g.rows[0].source}</b> <span style={{ color: INK }}>{plural(g.rows.length, 'booking')}, {plural(g.nights, 'night')}</span></span><b style={num}>{rupees(g.amount)}</b></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 6 }}><span><SourceIcon kind={g.rows[0].kind} source={g.rows[0].source} size={22} /><b>{g.rows[0].source}</b> <span style={{ color: INK }}>{plural(g.rows.length, 'booking')}, {plural(g.nights, 'night')}</span></span><b style={num}>{rupees(g.amount)}</b></div>
                 <div style={{ height: 10, borderRadius: '0 4px 4px 0', background: TRACK }}><div style={{ height: '100%', width: `${sources[0].amount ? (g.amount / sources[0].amount) * 100 : 0}%`, minWidth: g.amount ? 4 : 0, background: ACCENT, borderRadius: '0 4px 4px 0' }} /></div>
               </li>)}
             </ul>}
@@ -126,24 +121,18 @@ export default function MonthlyReport({ ids, label, properties, at, setAt, versi
           </table></div></div>}
         {all.length > 0 && <div><h4 style={h}>All bookings in {monthName}</h4>
           <div style={{ position: 'relative' /* keeps the hidden header inside */, overflowX: 'auto' }} tabIndex={0} role="region" aria-label="All bookings of the month"><table className="t-cards" style={{ width: '100%', minWidth: 1060, borderCollapse: 'collapse', fontSize: 14 }}>
-            <thead><tr><th style={th}>Stay</th><th style={th}>Guest</th><th style={th}>Source</th><th style={th}>Property</th><th style={{ ...th, ...num }}>Amount</th><th style={{ ...th, ...num }}>You keep</th><th style={{ ...th, ...num }}>Token amount</th><th style={{ ...th, ...num }}>Remaining balance</th><th style={th}><span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>Actions</span></th></tr></thead>
+            <thead><tr><th style={th}>Stay</th><th style={th}>Guest</th><th style={th}>Source</th><th style={th}>Property</th><th style={{ ...th, ...num }}>Amount</th><th style={{ ...th, ...num }}>You keep</th><th style={{ ...th, ...num }}>Token amount</th><th style={{ ...th, ...num }}>Remaining balance</th></tr></thead>
             <tbody>{all.map(r => <tr key={r.id} style={{ borderTop: '1px solid #f1ebe1' }}>
               <td data-l="Stay" style={{ ...td, whiteSpace: 'nowrap' }}>{fmtDay(r.checkIn)}<div style={{ color: INK, fontSize: 13 }}>to {fmtDay(r.checkOut)}{!gone(r) && `, ${plural(nights(r), 'night')}`}</div></td>
               <td data-l="Guest" style={{ ...td, overflowWrap: 'anywhere' }}>{r.guestName}{r.status === 'cancelled' && <div style={{ marginTop: 4 }}><Badge text="Cancelled" tone="red" /></div>}{gone(r) && <div style={{ marginTop: 4 }}><Badge text="No-show" tone="amber" /></div>}</td>
-              <td data-l="Source" style={td}>{sourceLogo(r.source) && <img src={sourceLogo(r.source)} alt="" loading="lazy" style={{ height: 16, maxWidth: 44, objectFit: 'contain', verticalAlign: -3, marginRight: 6 }} />}{r.source}{r.ref && <div style={{ color: INK, fontSize: 13 }}>{r.ref}</div>}</td>
+              <td data-l="Source" style={td}><SourceIcon kind={r.kind} source={r.source} />{r.source}{r.ref && <div style={{ color: INK, fontSize: 13 }}>{r.ref}</div>}</td>
               <td data-l="Property" style={td}>{r.propertyCode || r.propertyTitle}{r.room && <div style={{ color: INK, fontSize: 13 }}>{r.room}</div>}</td>
               <td data-l="Amount" style={{ ...td, ...num }}>{rupees(paid(r))}{gone(r) && <div style={{ color: INK, fontSize: 13 }}>of {rupees(r.amount)}</div>}</td><td data-l="You keep" style={{ ...td, ...num, fontWeight: 600 }}>{rupees(keeps(r))}</td>
               <td data-l="Token amount" style={{ ...td, ...num }}>{r.token == null ? <span style={{ color: INK }}>—</span> : rupees(r.token)}{r.token != null && r.received > r.token && <div style={{ color: INK, fontSize: 13 }}>+ {rupees(r.received - r.token)} later</div>}</td>
               <td data-l="Remaining balance" style={{ ...td, ...num }}>{left(r) === null ? <span style={{ color: INK }}>—</span> : left(r)! > 0 ? <Badge text={`${rupees(left(r)!)} left`} tone="amber" /> : <Badge text="Paid in full" tone="green" />}</td>
-              <td className="all act" style={{ ...td, whiteSpace: 'nowrap', textAlign: 'right' }}>
-                {r.status === 'confirmed' && gone(r) && <button type="button" className="ab" aria-label={`Undo no-show: ${r.guestName}`} onClick={async () => { if (await undoNoShow(r)) changed() }}>Undo no-show</button>}{' '}
-                {r.kind === 'platform' && <>
-                <button type="button" className="ab" aria-label={`Edit booking of ${r.guestName}`} onClick={() => setForm({ ...r.details, status: r.status, id: r.id, propertyId: r.propertyId, room: r.room, platform: r.source, reference: r.ref, guestName: r.guestName, checkIn: r.checkIn, checkOut: r.checkOut, amount: r.amount, commission: r.commission })}>Edit</button>{' '}
-                <button type="button" className="ab ab-del" aria-label={`Remove booking of ${r.guestName}`} onClick={async () => { if (await removePlatformBooking({ id: r.id, platform: r.source, guestName: r.guestName, synced: r.details?.synced }, m => tell('The booking was not removed', m))) changed() }}>Remove</button></>}</td>
             </tr>)}</tbody>
           </table></div></div>}
       </>}
-      {form && <PlatformDialog start={form} properties={properties} onClose={() => setForm(null)} onSaved={b => { setForm(null); const [y, m] = b.checkIn.split('-').map(Number); setAt(y, m - 1); onChanged() }} />}
     </section>
   )
 }

@@ -29,7 +29,7 @@ before(async () => {
   })
   await new Promise(r => smtp.listen(0, '127.0.0.1', r))
   Object.assign(process.env, {
-    NODE_ENV: 'test', DATABASE_URL: await freshTestDb(), JWT_SECRET: 'b'.repeat(48), UPLOAD_DIR: uploadDir, CORS_ORIGINS: 'http://site.test',
+    NODE_ENV: 'test', API_LIMIT: '5000', DATABASE_URL: await freshTestDb(), JWT_SECRET: 'b'.repeat(48), UPLOAD_DIR: uploadDir, CORS_ORIGINS: 'http://site.test',
     SMTP_HOST: '127.0.0.1', SMTP_PORT: String(smtp.address().port), MAIL_FROM: 'stay@site.test',
   })
   ;({ default: request } = await import('supertest'))
@@ -303,6 +303,22 @@ test('bookings from other sites block dates, warn about clashes both ways and co
   assert.deepEqual([(await cal('2031-04')).length, await cal('2031-05'), await cal('2031-06')], [2, ['2031-04-30'], []], 'a stay over two months is in both'); await a.delete(`${P}/${over}`)
   assert.equal((await a.get(`${P}/calendar?month=2031-13`)).status, 400); assert.equal((await request(app).get(`${P}/calendar?month=2031-03`)).status, 401)
   assert.equal((await a.delete(`${P}/${id}`)).status, 204); assert.equal((await a.delete(`${P}/${id}`)).status, 404); assert.ok(!(await nights()).includes('2031-03-11'))
+})
+
+test('an offline booking takes over the dates blocked by hand for it', async () => {
+  const p = (await a.post('/api/v1/admin/properties').send({ title: 'Hold Farm', location: 'Gurgaon', price: '₹1' })).body.data.id
+  await a.patch(`/api/v1/admin/properties/${p}`).send({ bookedDates: ['2032-04-01', '2032-04-02', '2032-04-05'] })
+  const hand = async () => (await sql('SELECT "bookedDates" FROM properties WHERE "publicId" = $1', [p])).rows[0].bookedDates
+  const b = body({ propertyId: p, checkIn: '2032-04-01', checkOut: '2032-04-03' })
+  assert.equal((await a.post('/api/v1/admin/bookings').send(b)).status, 409, 'without replacesBlock: a warning')
+  assert.equal((await hand()).length, 3)
+  const r = await a.post('/api/v1/admin/bookings').send({ ...b, replacesBlock: true })
+  assert.equal(r.status, 201, JSON.stringify(r.body))
+  assert.deepEqual(r.body.data.propertyUpdate.unblocked, ['2032-04-01', '2032-04-02']); assert.ok(!('bookedDates' in r.body.data.propertyUpdate.fields))
+  assert.deepEqual(await hand(), ['2032-04-05'], 'other blocked dates stay')
+  assert.deepEqual((await a.get(`/api/v1/admin/platform-bookings/blocked-by/${p}`)).body.data.map(x => x.day), ['2032-04-05'])
+  // another booking on these nights still gets the warning
+  assert.equal((await a.post('/api/v1/admin/bookings').send({ ...b, replacesBlock: true })).status, 409)
 })
 
 test('who blocked a date by hand is noted; other edits do not change it', async () => {

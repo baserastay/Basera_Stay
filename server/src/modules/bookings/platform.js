@@ -100,15 +100,19 @@ export const platformService = {
   }).then(tellSites),
 }
 
-const bookingRows = async (where, params) => (await query(
-  `SELECT 'direct' AS kind, id, ${REF} AS ref, 'Offline' AS source, "propertyId", "propertyCode", "propertyTitle", '' AS room, "guestName", "checkIn", "checkOut",
-          ${TOTAL} AS amount, 0 AS commission, status, "noShowKept", ${RECEIVED} AS received, "tokenAmount" AS token, "extrasAmount" AS extras, diesel, "dieselMode", details->>'checkOutTime' AS "checkOutTime", "createdBy", "createdAt", NULL::jsonb AS details FROM bookings WHERE ${where}
+const DAY = v => `to_char(${v} AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')`
+// bookedOn: the day the booking was made; when the site did not say, the day it came in here
+const bookingRows = async (where, params, day = '%') => (await query(
+  `SELECT * FROM (SELECT 'direct' AS kind, id, ${REF} AS ref, 'Offline' AS source, "propertyId", "propertyCode", "propertyTitle", '' AS room, "guestName", "checkIn", "checkOut",
+          ${TOTAL} AS amount, 0 AS commission, status, "noShowKept", ${RECEIVED} AS received, "tokenAmount" AS token, "extrasAmount" AS extras, diesel, "dieselMode", details->>'checkOutTime' AS "checkOutTime", "createdBy", "createdAt", coalesce(nullif(details->>'bookingDate', ''), ${DAY('"createdAt"')}) AS "bookedOn", NULL::jsonb AS details FROM bookings WHERE ${where}
    UNION ALL
-   SELECT 'platform', id, reference, platform, "propertyId", "propertyCode", "propertyTitle", room, "guestName", "checkIn", "checkOut", amount, commission, status, "noShowKept", amount - commission, NULL, 0, diesel, "dieselMode", NULL, "createdBy", "createdAt",
-          jsonb_build_object('phone', phone, 'email', email, 'guests', guests, 'notes', notes, 'rooms', rooms, 'paymentStatus', "paymentStatus", 'bookedAt', "bookedAt", 'synced', "extProvider") FROM platform_bookings WHERE ${where}
-   ORDER BY "checkIn", "createdAt"`, params)).rows
+   SELECT 'platform', id, reference, platform, "propertyId", "propertyCode", "propertyTitle", room, "guestName", "checkIn", "checkOut", amount, commission, status, "noShowKept", amount - commission, NULL, 0, diesel, "dieselMode", NULL, "createdBy", "createdAt", ${DAY('coalesce("bookedAt", "createdAt")')},
+          jsonb_build_object('phone', phone, 'email', email, 'guests', guests, 'notes', notes, 'rooms', rooms, 'paymentStatus', "paymentStatus", 'bookedAt', "bookedAt", 'synced', "extProvider") FROM platform_bookings WHERE ${where}) b
+   WHERE "bookedOn" LIKE $${params.length + 1} ORDER BY "checkIn", "createdAt"`, [...params, day])).rows
 /** Every booking with check-in in this year, own and from other sites (monthly report in the Overview) */
 export const reportOfYear = year => bookingRows('"checkIn" LIKE $1', [`${year}-%`])
+/** Bookings made in this month, whenever the stay is; cancelled ones and no-shows too. Latest booking first */
+export const bookedInMonth = async month => (await bookingRows('true', [], `${month}-%`)).sort((a, b) => b.bookedOn.localeCompare(a.bookedOn) || b.createdAt - a.createdAt)
 /** Bookings with at least one night in this month, without cancelled ones (booking calendar). A day visit counts too */
 export const bookingsOfMonth = async month => (await bookingRows('"checkIn" <= $2 AND ("checkOut" > $1 OR "checkIn" >= $1)', [`${month}-01`, `${month}-31`])).filter(b => b.status !== 'cancelled')
 
@@ -116,6 +120,23 @@ export const bookingsOfMonth = async month => (await bookingRows('"checkIn" <= $
 const real = rows => rows.filter(b => b.status !== 'cancelled' && b.noShowKept == null)
 export const upcomingBookings = async from => real(await bookingRows('"checkOut" >= $1', [from]))
 export const completedBookings = async to => real(await bookingRows('"checkOut" <= $1', [to])).reverse() // latest first
+/** Bookings of other sites with check-in on this day or later, with everything about the guest */
+export const platformArrivals = async from => (await query(`SELECT * FROM platform_bookings WHERE status = 'confirmed' AND "noShowKept" IS NULL AND "checkIn" >= $1 ORDER BY "checkIn", "createdAt"`, [from])).rows
+/** The guest's chat was opened with the check-in details. "updatedAt" stays: that is no change of the booking */
+export async function markDetailsSent(table, id) {
+  if (!(await query(`UPDATE ${table} SET "detailsSentAt" = now(), "detailsDoneAt" = NULL, "detailsFor" = "propertyId" || ' ' || "checkIn" WHERE id = $1`, [id])).rowCount) throw ApiError.notFound('Booking not found')
+  return { noted: true }
+}
+export const sentBody = z.object({ what: z.enum(['details', 'reminder']), sent: z.boolean() })
+/** "Mark as sent" (sent: false = undo): only for a message that was opened in WhatsApp for this stay */
+export async function markSent(table, id, { what, sent }) {
+  if (what === 'reminder' && table !== 'bookings') throw ApiError.badRequest('Bookings of other sites have no payment reminder')
+  const [col, opened] = what === 'details' ? ['detailsDoneAt', `"detailsSentAt" IS NOT NULL AND "detailsFor" = "propertyId" || ' ' || "checkIn"`] : ['remindedDoneAt', `"remindedAt" IS NOT NULL AND "remindedVia" = 'whatsapp'`]
+  const { rows: [b] } = await query(`UPDATE ${table} SET "${col}" = CASE WHEN $2::boolean THEN now() END WHERE id = $1 AND ${opened} RETURNING "${col}" AS at`, [id, sent])
+  if (b) return { sentAt: b.at }
+  if (!(await query(`SELECT 1 FROM ${table} WHERE id = $1`, [id])).rowCount) throw ApiError.notFound('Booking not found')
+  throw ApiError.badRequest('Open the message in WhatsApp first, then mark it as sent')
+}
 /** every booking of one property */
 export const bookingsOf = property => bookingRows('"propertyId" = $1', [property])
 
@@ -143,9 +164,12 @@ platformRouter.post('/', validate({ body: platformBody }), h(async (req, res) =>
 platformRouter.put('/:id', validate({ params: idParam, body: platformBody }), h(async (req, res) => ok(res, await platformService.update(req.params.id, req.body))))
 platformRouter.patch('/:id/no-show', validate({ params: idParam, body: noShowBody }), h(async (req, res) => ok(res, await platformService.noShow(req.params.id, req.body))))
 platformRouter.patch('/:id/diesel', validate({ params: idParam, body: dieselBody }), h(async (req, res) => ok(res, await setDiesel('platform_bookings', req.params.id, req.body))))
+platformRouter.post('/:id/details-sent', validate({ params: idParam }), h(async (req, res) => ok(res, await markDetailsSent('platform_bookings', req.params.id))))
+platformRouter.patch('/:id/sent', validate({ params: idParam, body: sentBody }), h(async (req, res) => ok(res, await markSent('platform_bookings', req.params.id, req.body))))
 platformRouter.delete('/:id', validate({ params: idParam }), h(async (req, res) => { await platformService.remove(req.params.id); res.status(204).end() }))
 platformRouter.get('/report', validate({ query: z.object({ year: z.string().regex(/^20\d\d$/, 'Invalid year') }) }), h(async (req, res) => ok(res, await reportOfYear(req.query.year))))
 platformRouter.get('/calendar', validate({ query: z.object({ month: z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/, 'Invalid month') }) }), h(async (req, res) => ok(res, await bookingsOfMonth(req.query.month))))
+platformRouter.get('/booked', validate({ query: z.object({ month: z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/, 'Invalid month') }) }), h(async (req, res) => ok(res, await bookedInMonth(req.query.month))))
 platformRouter.get('/upcoming', validate({ query: z.object({ from: z.string().refine(isValidDate, 'Invalid date') }) }), h(async (req, res) => ok(res, await upcomingBookings(req.query.from))))
 platformRouter.get('/completed', validate({ query: z.object({ to: z.string().refine(isValidDate, 'Invalid date') }) }), h(async (req, res) => ok(res, await completedBookings(req.query.to))))
 platformRouter.get('/of/:property', validate({ params: z.object({ property: z.string().min(1).max(20) }) }), h(async (req, res) => ok(res, await bookingsOf(req.params.property))))

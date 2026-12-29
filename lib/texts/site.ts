@@ -28,7 +28,6 @@ export const siteTexts: TextGroup = {
     {"key": "site.footerCall", "label": "Footer: Call link", "default": "Call"},
     {"key": "site.footerInstagram", "label": "Footer: Instagram link", "default": "Instagram"},
     {"key": "site.footerAdmin", "label": "Footer: Go to Admin button (Contact page only)", "default": "Go to Admin"},
-    {"key": "site.floatInstagram", "label": "Floating Instagram button description (for screen readers)", "default": "Follow us on Instagram (opens in a new tab)"},
     {"key": "site.floatWhatsapp", "label": "Floating WhatsApp button description (for screen readers)", "default": "Chat with us on WhatsApp (opens in a new tab)"},
     {"key": "site.notFoundSeoTitle", "label": "Page not found: browser tab title", "default": "Page not found | Basera"},
     {"key": "site.notFoundLogoAlt", "label": "Page not found: logo description", "default": "Basera Stay's"},

@@ -113,7 +113,7 @@ try {
   }
   await freshApi()
   await run(process.execPath, [path.join(ROOT, 'node_modules/next/dist/bin/next'), 'dev', '-p', String(WEB_PORT)],
-    { cwd: ROOT, env: { ...process.env, BACKEND_URL: `http://127.0.0.1:${API_PORT}`, NEXT_DIST_DIR: DIST, NEXT_TELEMETRY_DISABLED: '1' } },
+    { cwd: ROOT, env: { ...process.env, BACKEND_URL: `http://127.0.0.1:${API_PORT}`, AI_URL: '', NEXT_DIST_DIR: DIST, NEXT_TELEMETRY_DISABLED: '1' } },
     { name: 'web', waitFor: /Ready in/ })
 
   const base = `http://localhost:${WEB_PORT}`

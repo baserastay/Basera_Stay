@@ -9,6 +9,8 @@ const BACKEND_URL = process.env.BACKEND_URL?.replace(/\/$/, '')
 // Local development only: MEDIA_URL=https://baserastay.in shows the live photos (/media/…) by reading them from the
 // live website. Read-only — the local backend never touches the S3 bucket. Never set on the server.
 const MEDIA_URL = process.env.MEDIA_URL?.replace(/\/$/, '')
+// AI chat (ai-agent folder), e.g. http://127.0.0.1:8100. Not set = no chat button (app/layout.tsx). Needed at build time, like BACKEND_URL.
+const AI_URL = process.env.AI_URL?.replace(/\/$/, '')
 
 // Sent with every page (the API adds its own through helmet)
 const securityHeaders = [
@@ -26,6 +28,7 @@ const nextConfig = {
   // Photos go through /_next/image (lib/img.ts): resized + WebP, cached for 30 days
   images: { formats: ['image/webp'], minimumCacheTTL: 2_592_000 },
   poweredByHeader: false,
+  devIndicators: false, // no round "N" in the corner while developing: the WhatsApp button is there
   experimental: {
     // Uploads pass through this website to the API. Next.js keeps only the first 10 MB of a request unless told otherwise
     // (the rest is dropped and the upload fails after 30 s). Same limits as nginx: 210 MB, 5 minutes.
@@ -48,9 +51,12 @@ const nextConfig = {
     return ['/amenities', '/farmhouse-for-party-in-gurgaon'].map(source => ({ source, destination: '/farmhouses-in-gurgaon', permanent: true }))
   },
   async rewrites() {
-    if (!BACKEND_URL) return []
+    // widget.js has its own route (app/ai/widget.js): no error on the page when the agent is off
+    const chat = AI_URL ? [{ source: '/ai/:path((?!widget\\.js$).*)', destination: `${AI_URL}/:path*` }] : []
+    if (!BACKEND_URL) return chat
     return {
       beforeFiles: [
+        ...chat,
         { source: '/api/:path*', destination: `${BACKEND_URL}/api/:path*` },
         { source: '/uploads/:path*', destination: `${BACKEND_URL}/uploads/:path*` },
         // property photos stored on AWS S3 (one bucket per property), streamed by the API

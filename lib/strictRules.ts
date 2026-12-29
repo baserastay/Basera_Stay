@@ -25,5 +25,5 @@ export const hasDemo = (x: Partial<Record<keyof typeof DEMO_DETAILS, string>>) =
 /** What visitors may see: no hidden or deleted properties, no admin-only fields (same list as ADMIN_ONLY_FIELDS on the server) */
 export function publicContent(c: SiteContent): SiteContent {
   const { strictRules: _adminOnly, ...rest } = c
-  return { ...rest, trash: [], properties: c.properties.filter(p => !p.hidden).map(({ strictRules: _r, wifiName: _n, wifiPassword: _w, paidExtras: _x, caretakerName: _c, caretakerPhone: _p, upiId: _u, upiName: _m, ...p }) => p) }
+  return { ...rest, trash: [], properties: c.properties.filter(p => !p.hidden).map(({ strictRules: _r, wifiName: _n, wifiPassword: _w, paidExtras: _x, caretakerName: _c, caretakerPhone: _p, upiId: _u, upiName: _m, upiQr: _q, stayInfo: _s, ...p }) => p) }
 }

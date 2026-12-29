@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chat bot · Basera Stay's</title>
+<style>
+:root{--g:#1f3d2b;--line:#dfe3e0;--soft:#5b6470;--bad:#b42318}
+*{box-sizing:border-box;margin:0}body{font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#17201a;background:#f5f7f5}
+[hidden]{display:none!important}
+header{background:var(--g);color:#fff;padding:12px 20px;display:flex;gap:8px 20px;align-items:center;flex-wrap:wrap}header b{font-size:17px}header nav{display:flex;gap:4px;flex:1}
+header button{color:#fff;background:none;border:0;padding:8px 14px;border-radius:8px;font:inherit;cursor:pointer}header button[aria-current=true]{background:rgba(255,255,255,.18);font-weight:600}
+main{max-width:1120px;margin:0 auto;padding:20px}h2{font-size:20px;margin-bottom:4px}h3{font-size:16px;margin:26px 0 4px}p.h{color:var(--soft);max-width:72ch;margin-bottom:12px}
+button.b{font:inherit;font-weight:600;background:var(--g);color:#fff;border:1px solid var(--g);border-radius:8px;padding:8px 14px;cursor:pointer}button.b.o{background:#fff;color:var(--g)}button.b.d{background:#fff;color:var(--bad);border-color:var(--bad)}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid #2f7d4f;outline-offset:2px}
+input,select,textarea{font:inherit;padding:8px 10px;border:1px solid #c5ccc7;border-radius:8px;background:#fff;color:inherit;width:100%;min-width:0}input[type=checkbox]{width:18px;height:18px;flex:none}textarea{min-height:90px;resize:vertical}
+label{display:grid;gap:4px;font-weight:600;font-size:14px;align-content:start}label small{font-weight:400;color:var(--soft)}label.c{display:flex;gap:8px;align-items:center;font-size:15px}
+.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin:10px 0}
+.box{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;margin-top:14px}
+table{width:100%;border-collapse:collapse;background:#fff}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:13px;color:var(--soft);font-weight:600}.scroll{overflow-x:auto}
+.rows>div{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(110px,1fr)) ;align-items:end;border-bottom:1px solid var(--line);padding:10px 0}
+.warn{color:#8a4b00}.bad{color:var(--bad)}.good{color:#15703a}.soft{color:var(--soft);font-size:13.5px}
+.bar{position:sticky;bottom:0;background:#f5f7f5;padding:12px 0;display:flex;gap:10px;align-items:center;border-top:1px solid var(--line);margin-top:20px}
+.two{display:grid;grid-template-columns:320px 1fr;gap:16px;align-items:start}.list{background:#fff;border:1px solid var(--line);border-radius:12px;max-height:76vh;overflow:auto}
+.list button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:11px 14px;font:inherit;cursor:pointer}.list button[aria-current=true]{background:#e9f0ea}.list span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat{display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow:auto;padding:4px}.chat div{padding:8px 12px;border-radius:12px;max-width:80%;white-space:pre-wrap;overflow-wrap:anywhere;background:#eef1ee;align-self:flex-start}.chat .user{background:var(--g);color:#fff;align-self:flex-end}.chat .agent{background:#dcebdf}
+.act{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}details{margin-top:12px}pre{white-space:pre-wrap;font-size:12.5px;background:#f5f7f5;padding:10px;border-radius:8px;overflow-wrap:anywhere}
+#login{max-width:360px;margin:12vh auto}#login form{display:grid;gap:14px}#note{position:fixed;left:50%;transform:translateX(-50%);bottom:20px;background:#17201a;color:#fff;padding:10px 18px;border-radius:10px;max-width:90vw;z-index:9}#note.bad{background:var(--bad);color:#fff}
+h1{font-size:24px;line-height:1.25;margin:14px 0 12px}q{font-weight:600}main{max-width:960px}main:has(.two){max-width:1120px}
+input,textarea,select{font-weight:400}.rows>div{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}legend{padding:0}.pair{display:flex;gap:8px}button.b.t{border-color:transparent;background:none;color:var(--g);font-weight:500;font-size:14px;padding:5px 8px;text-decoration:underline;text-underline-offset:3px}button.b.s{padding:5px 12px;font-size:14px;font-weight:500}.line{display:flex;gap:8px}.line button{flex:none}.grow{flex:1;min-width:150px;overflow-wrap:anywhere}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}.tabs button{font:inherit;color:var(--soft);background:none;border:0;border-bottom:3px solid transparent;padding:10px 14px;cursor:pointer;white-space:nowrap}.tabs [aria-pressed=true]{color:var(--g);border-color:var(--g);font-weight:600}
+.teach{display:grid;gap:14px}fieldset{border:0;padding:0;min-width:0}legend{font-weight:600;font-size:14px;margin-bottom:6px}.chips{display:flex;flex-wrap:wrap;gap:8px}.chip{display:flex;gap:8px;align-items:center;border:1px solid #c5ccc7;border-radius:8px;padding:6px 12px;font-weight:500;cursor:pointer}.chip:has(:checked){background:#e9f0ea;border-color:var(--g)}
+.tip{background:#fff6e5;border-radius:8px;padding:12px 14px;display:grid;gap:8px}.tip label.c{font-weight:400;align-items:flex-start}ul.plain{list-style:none;padding:0;margin-top:8px}ul.plain li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}ul.plain li:last-child{border:0}.off .grow{text-decoration:line-through;color:var(--soft)}
+.tag{font-size:12.5px;border-radius:6px;padding:1px 8px;margin-left:8px;background:#eef1ee;color:var(--soft)}.tag.mine{background:#dcebdf;color:var(--g)}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}.cards h3{margin:0}.cards .box{margin:0;display:flex;flex-direction:column;gap:4px;margin-top:10px}.cards .act{margin:auto 0 0;padding-top:12px}.result{margin-top:12px;font-weight:600}summary{cursor:pointer;font-weight:600;padding:4px 0}.more label{margin-top:8px}
+@media(max-width:800px){header nav{order:3;flex-basis:100%}.two{grid-template-columns:1fr}.list{max-height:34vh}main{padding:14px}}
+</style></head><body>
+<div id="login" class="box" hidden><h2>Basera chat bot</h2><p class="h">Use your Basera admin login.</p><form><label>Login ID or email<input name="login" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="b">Log in</button></form></div>
+<div id="app" hidden><header><b>Basera chat bot</b><nav><button data-t="props">Bot</button><button data-t="chats">Chats</button><button data-t="general">Settings</button></nav><span id="who" class="soft" style="color:#fff"></span><button id="out">Log out</button></header><main></main></div>
+<div id="note" role="status" hidden></div>
+<script>
+const $ = s => document.querySelector(s), main = $('main')
+const el = (t, p = {}, ...k) => { const { on, attrs, ...r } = p, e = Object.assign(document.createElement(t), r); for (const [n, f] of Object.entries(on ?? {})) e.addEventListener(n, f); for (const [n, v] of Object.entries(attrs ?? {})) e.setAttribute(n, v); e.append(...k.flat().filter(x => x != null && x !== false)); return e }
+let noteT; const note = (m, bad) => { const n = $('#note'); n.textContent = m; n.className = bad ? 'bad' : ''; n.hidden = false; clearTimeout(noteT); noteT = setTimeout(() => n.hidden = true, bad ? 7000 : 3000) }
+const api = async (path, method = 'GET', body) => { const r = await fetch('admin/api/' + path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }), d = await r.json().catch(() => ({})); if (r.status === 401 && path !== 'login') { show(false) } if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'That did not work. Check what you entered.'); return d }
+const run = f => async e => { const b = e?.currentTarget; if (b?.tagName === 'BUTTON') b.disabled = true; try { await f(e) } catch (x) { note(x.message, true) } finally { if (b?.tagName === 'BUTTON') b.disabled = false } }
+const btn = (text, f, cls = '') => el('button', { type: 'button', className: 'b ' + cls, textContent: text, on: { click: run(f) } })
+const rs = n => '₹' + Number(n).toLocaleString('en-IN'), when = d => new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+let me, data, tab = 'props', timer, dirty = false
+const show = ok => { $('#login').hidden = ok; $('#app').hidden = !ok; if (!ok) clearInterval(timer) }
+async function start() { try { me = await api('me') } catch (e) { show(false); if (!/log in/.test(e.message)) note(e.message, true); return } show(true); $('#who').textContent = me.name + (me.role === 'viewer' ? ' (viewer)' : ''); open(tab) }
+$('#login form').addEventListener('submit', e => { e.preventDefault(); run(async () => { await api('login', 'POST', Object.fromEntries(new FormData(e.target))); e.target.reset(); await start() })() })
+$('#out').addEventListener('click', run(async () => { await api('logout', 'POST'); show(false) }))
+const leave = () => !dirty || confirm('Leave without saving?')
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => leave() && open(b.dataset.t)))
+addEventListener('beforeunload', e => { if (dirty) e.preventDefault() })
+async function open(t) { tab = t; scrollTo(0, 0); dirty = false; clearInterval(timer); document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.t === t)); try { await ({ chats, props, general })[t]() } catch (e) { main.replaceChildren(el('p', { className: 'bad', textContent: e.message })) } }
+
+// ---- small form helpers: every field writes straight into the object that is saved
+const free = new WeakSet() // forms that are not saved with the page
+const touch = o => { if (!o || !free.has(o)) dirty = true }
+const field = (o, k, label, { hint, type = 'text', big, after, ...p } = {}) => { const i = el(big ? 'textarea' : 'input', { ...(big ? {} : { type }), value: o[k] ?? '', ...p, on: { input: () => { touch(o); o[k] = type === 'number' ? (i.value === '' ? (p.empty ?? null) : Number(i.value)) : i.value; after?.() } } }); return el('label', {}, label, i, hint && el('small', { textContent: hint })) }
+const check = (o, k, label, after) => { const i = el('input', { type: 'checkbox', checked: !!o[k], on: { change: () => { touch(o); o[k] = i.checked; after?.() } } }); return el('label', { className: 'c' }, i, label) }
+const pick = (o, k, label, opts) => { const s = el('select', { on: { change: () => { touch(o); if (s.value === '') delete o[k]; else o[k] = s.value } } }, opts.map(([v, t]) => el('option', { value: v, textContent: t, selected: (o[k] ?? '') === v }))); return el('label', {}, label, s) }
+function list(arr, make, cells, add) { const d = el('div', { className: 'rows' }), draw = () => d.replaceChildren(...arr.map((x, i) => el('div', {}, cells(x), btn('Remove', () => { arr.splice(i, 1); touch(); draw() }, 'd')))); draw(); return el('div', {}, d, el('div', { className: 'act' }, btn(add, () => { arr.push(make()); touch(); draw() }, 'o'))) }
+const box = (title, help, ...k) => el('section', { className: 'box' }, el('h2', { textContent: title }), help && el('p', { className: 'h', textContent: help }), ...k)
+const SAY = { public: 'Tell customers', restricted: 'Only after I approve', internal: 'Do not tell', hidden: 'Do not tell' }
+const NAMES = { location: 'Location', map: 'Google Maps link', bedrooms: 'Bedrooms', bathrooms: 'Bathrooms', beds: 'Beds', guests: 'Guests', pool: 'Pool', images: 'Photos', description: 'Description', amenities: 'Amenities', houseRules: 'House rules', faqs: 'FAQs', roomTypes: 'Room categories', price: '"Starting from" price', platformLinks: 'Airbnb / MakeMyTrip links' }
+const visibility = (o, base) => el('div', { className: 'f' }, Object.entries(data.fields).map(([k, d]) => { if (o[k] === 'internal') o[k] = 'hidden'; return pick(o, k, NAMES[k] ?? k, [['', `Normal: ${SAY[base?.[k] ?? d].toLowerCase()}`], ...['public', 'restricted', 'hidden'].map(v => [v, SAY[v]])]) }))
+const rules = (arr, all) => list(arr, () => ({ name: '', start: '', end: '', kind: 'percent', value: 20, priority: 0, negotiable: true, min_nights: 1 }), r => [field(r, 'name', 'Name', { placeholder: 'New Year' }), field(r, 'start', 'First night', { type: 'date' }), field(r, 'end', 'Last night', { type: 'date' }),
+  all ? null : pick(r, 'kind', 'Price is', [['percent', '% more than normal'], ['fixed', 'Fixed ₹ per night']]), field(r, 'value', all ? '% more (−10 = cheaper)' : '% or ₹', { type: 'number' }),
+  el('details', { className: 'more' }, el('summary', { textContent: 'More' }), field(r, 'min_nights', 'Minimum nights', { type: 'number', min: 1, empty: 1 }), field(r, 'priority', 'If dates overlap, higher wins', { type: 'number', min: 0, empty: 0 }), check(r, 'negotiable', 'Discount allowed'))], 'Add dates')
+
+// One change to a property's settings, on top of what is saved now
+async function change(pid, f) { const c = await api('config/property:' + pid); f(c.value); await api('config/property:' + pid, 'PUT', { value: c.value, version: c.version }) }
+const can = () => me.role === 'admin'
+
+// A page (or a part of one) whose changes are kept until "Save"
+async function editor(key, build, head = [], again) {
+  const c = await api('config/' + key), v = c.value; dirty = false
+  main.replaceChildren(...head, ...build(v),
+    el('details', {}, el('summary', { textContent: 'Earlier versions' }), ...c.history.map(h => el('div', { className: 'act' }, el('span', { textContent: `${when(h.updated_at)}, ${h.updated_by}${h.version === c.version ? ' (now)' : ''}` }), can() && h.version !== c.version && btn('Go back to this', async () => { if (!confirm('Go back to this version? All settings of this page change, also facts and prices.')) return; const o = await api(`config/${key}/${h.version}`); await api('config/' + key, 'PUT', { value: o.value, version: c.version }); note('Done'); again() }, 'o')))),
+    can() ? el('div', { className: 'bar' }, btn('Save', async () => { await api('config/' + key, 'PUT', { value: v, version: c.version }); note('Saved. The bot uses it from the next message.'); await again() }), el('span', { className: 'soft', textContent: 'Nothing changes until you save.' })) : el('p', { className: 'soft', textContent: 'You are a viewer: changes cannot be saved.' }))
+}
+
+// ---- Teach: the one form for everything the website does not say
+const TOPICS = ['DJ', 'Speaker', 'Alcohol', 'Bonfire charge', 'Kitchen', 'Food / cook', 'Decoration', 'Extra mattress', 'Nearby market', 'Distance from metro', 'Security deposit', 'Cancellation']
+function teach({ pids = [], label = '', question = '', done }) {
+  const o = { label, value: '', ask: false }, on = new Set(pids), same = el('div'), skip = new Map(); let t
+  const topic = el('input', { value: o.label, placeholder: 'Speaker', maxLength: 100, on: { input: () => { o.label = topic.value; look() } } })
+  const answer = el('textarea', { placeholder: 'JBL 710 party speaker hai, extra charge nahi hai', maxLength: 1000, on: { input: () => { o.value = answer.value } } })
+  const homes = data.properties.map(p => { const i = el('input', { type: 'checkbox', checked: on.has(p.id), on: { change: () => { i.checked ? on.add(p.id) : on.delete(p.id); look() } } }); return el('label', { className: 'chip' }, i, p.name) })
+  const everyone = btn('All', () => { homes.forEach(h => { if (!h.firstChild.checked) h.firstChild.click() }) }, 'o s')
+  // Shows what the bot already says about the topic, so that it does not give two different answers
+  const look = () => { clearTimeout(t); t = setTimeout(async () => {
+    const q = o.label.trim(), rows = []; skip.clear()
+    if (q.length > 1) for (const id of on) for (const h of await api('ask', 'POST', { property_id: id, question: q }).catch(() => [])) {
+      const name = data.properties.find(p => p.id === id).name
+      if (h.own) { if (h.text.toLowerCase().startsWith(q.toLowerCase() + ':')) rows.push(el('p', { textContent: `${name}: you already wrote “${h.text}”. It will be replaced.` })); continue }
+      const i = el('input', { type: 'checkbox', on: { change: () => { const s = skip.get(id) ?? new Set(); i.checked ? s.add(h.text) : s.delete(h.text); skip.set(id, s) } } })
+      rows.push(el('label', { className: 'c' }, i, el('span', {}, 'Stop using: ', el('q', { textContent: h.text }), ` (${name})`)))
+    }
+    if (q !== o.label.trim()) return
+    same.replaceChildren(...(rows.length ? [el('div', { className: 'tip' }, el('b', { textContent: 'The bot already knows this' }), el('p', { textContent: 'Is a line wrong now? Tick it and the bot will use only your answer. The website itself does not change.' }), ...rows)] : []))
+  }, 350) }
+  const f = el('form', { className: 'teach', on: { submit: e => { e.preventDefault(); run(async () => {
+    const l = o.label.trim(), v = o.value.trim()
+    if (!l || !v) throw new Error('Write the topic and the answer.')
+    if (!on.size) throw new Error('Choose at least one property.')
+    save.disabled = true
+    try { for (const id of on) await change(id, c => { c.facts = c.facts.filter(x => x.label.toLowerCase() !== l.toLowerCase()).concat({ label: l, value: v, visibility: o.ask ? 'restricted' : 'public' }); c.skip = [...new Set([...c.skip, ...(skip.get(id) ?? [])])] }) } finally { save.disabled = false }
+    note(`Saved for ${on.size} ${on.size > 1 ? 'properties' : 'property'}. The bot knows it now.`); await done?.()
+  })() } } },
+    question && el('p', {}, 'A customer asked: ', el('q', { textContent: question })),
+    el('label', {}, 'What is it about?', topic), el('div', { className: 'chips', attrs: { 'aria-label': 'Common topics' } }, TOPICS.map(x => btn(x, () => { topic.value = o.label = x; look(); answer.focus() }, 'o s'))),
+    el('label', {}, 'What should the bot say?', answer, el('small', { textContent: 'Write it as you would tell a customer. Never write passwords here.' })),
+    el('fieldset', {}, el('legend', { textContent: 'For which property?' }), el('div', { className: 'chips' }, homes, everyone)), same, check((free.add(o), o), 'ask', 'Ask me before telling a customer'))
+  const save = el('button', { className: 'b', textContent: 'Save' }); f.append(el('div', {}, save)); if (label) look()
+  return f
+}
+const tryIt = pid => { const q = el('input', { placeholder: 'Speaker kaisa hai?', attrs: { 'aria-label': 'Question' }, maxLength: 300 }), out = el('div')
+  return el('div', {}, el('form', { className: 'line', on: { submit: e => { e.preventDefault(); run(async () => { if (!q.value.trim()) return; const r = await api('ask', 'POST', { property_id: pid, question: q.value }); out.replaceChildren(r.length ? el('ul', { className: 'plain' }, r.map(h => el('li', {}, h.text, el('span', { className: 'tag' + (h.own ? ' mine' : ''), textContent: h.own ? 'You wrote this' : 'Website' }), h.visibility === 'restricted' && el('span', { className: 'tag', textContent: 'After you approve' })))) : el('p', { className: 'warn', textContent: 'The bot knows nothing about this. It will offer to ask the team.' })) })() } } }, q, el('button', { className: 'b o', textContent: 'Check' })), out) }
+
+// ---- Home: what needs you, teaching, properties
+const later = JSON.parse(localStorage.getItem('later') ?? '[]')
+async function props() {
+  const [d, asked] = await Promise.all([api('overview'), api('unanswered')]); data = d
+  const open1 = asked.filter(a => !later.includes(a.question + a.property_id)), hole = el('div'), name = id => data.properties.find(p => p.id === id)?.name
+  const form = (o = {}) => hole.replaceChildren(teach({ ...o, done: props }))
+  if (can()) form()
+  main.replaceChildren(
+    data.site_error ? el('p', { className: 'box bad', textContent: 'The website cannot be read right now: ' + data.site_error }) : '',
+    data.model_error ? el('p', { className: 'box bad', textContent: 'The AI model does not work, simple built-in answers are used: ' + data.model_error }) : '',
+    data.failed_handoffs.length ? box('Requests that did not reach Enquiries', '', data.failed_handoffs.map(h => el('div', { className: 'act' }, el('span', { textContent: `${h.body.name} ${h.body.phone}: ${h.body.message} (${h.error})` }), can() && btn('Send again', async () => { const r = await api(`handoffs/${h.id}/retry`, 'POST'); note(r.status === 'sent' ? 'Sent' : r.error, r.status !== 'sent'); props() }, 'o')))) : '',
+    open1.length ? box('Questions the bot could not answer', 'Answer once, and the bot knows it for every customer.', el('ul', { className: 'plain' }, open1.map(a => el('li', {}, el('span', { className: 'grow' }, el('q', { textContent: a.question }), el('span', { className: 'soft', textContent: ` ${name(a.property_id) ?? 'No property chosen'}, ${when(a.at)}` })), el('span', { className: 'pair' }, can() && btn('Answer', () => { form({ pids: a.property_id ? [a.property_id] : [], question: a.question }); hole.scrollIntoView({ block: 'center' }); hole.querySelector('input').focus({ preventScroll: true }) }, 's'), btn('Ignore', () => { later.push(a.question + a.property_id); localStorage.setItem('later', JSON.stringify(later.slice(-200))); props() }, 'o s')))))) : '',
+    can() ? box('Teach the bot', 'For anything that is not on your website. Property details, photos and booked dates come from the website by themselves.', hole) : '',
+    el('h2', { style: 'margin-top:28px', textContent: 'Your properties' }), el('div', { className: 'cards' }, data.properties.map(p => el('article', { className: 'box' }, el('h3', { textContent: p.name }), el('p', { className: 'soft', textContent: `${p.code}, ${p.location}` }),
+      el('p', { className: p.priced ? 'good' : 'warn', textContent: p.priced ? '✓ Price is set' : 'No price: the bot cannot tell a rate' }), el('p', { textContent: `${p.facts} taught by you, ${p.negotiation ? 'discount on' : 'no discount'}` }),
+      p.kind !== 'hotel' && Math.max(...(p.site_guests?.match(/\d+/g) ?? [0]).map(Number)) !== p.capacity ? el('p', { className: 'warn', textContent: `The website says “${p.site_guests}”, the house rules ${p.capacity}. The bot says ${p.capacity}.` }) : '',
+      el('div', { className: 'act' }, btn('Open', () => property(p)), !p.priced && can() && btn('Add price', () => property(p, 'price'), 'o'))))))
+}
+
+// ---- One property
+const PARTS = [['know', 'What the bot knows'], ['price', 'Price'], ['deal', 'Discount'], ['more', 'More']]
+async function property(p, part = 'know', top = true) {
+  dirty = false; const again = () => property(p, part, false)
+  const head = [btn('← All properties', () => leave() && open('props'), 'o s'), el('h1', { textContent: p.name }), el('div', { className: 'tabs', attrs: { role: 'group', 'aria-label': 'Settings of this property' } }, PARTS.map(([k, t]) => el('button', { type: 'button', textContent: t, attrs: { 'aria-pressed': k === part }, on: { click: run(async () => { if (leave()) await property(p, k) }) } })))]
+  if (top) scrollTo(0, 0)
+  if (part === 'know') return know(p, head, again)
+  await editor('property:' + p.id, c => ({ price, deal, more })[part](p, c), head, again)
+}
+async function know(p, head, again) {
+  const [c, site] = await Promise.all([api('config/property:' + p.id), api('knowledge/' + p.id)]), facts = c.value.facts
+  const mine = el('ul', { className: 'plain' }, facts.map((f, i) => { const li = el('li'), show = () => li.replaceChildren(el('span', { className: 'grow' }, el('b', { textContent: f.label + ': ' }), f.value, f.visibility !== 'public' && el('span', { className: 'tag', textContent: SAY[f.visibility] })), can() && btn('Edit', edit, 'o s'), can() && btn('Delete', async () => { if (!confirm(`Delete “${f.label}”?`)) return; await change(p.id, v => { v.facts = v.facts.filter(x => !(x.label === f.label && x.value === f.value)) }); note('Deleted'); await again() }, 'd s'))
+    const edit = () => { const o = { ...f, ask: f.visibility !== 'public' }; free.add(o); li.replaceChildren(el('div', { className: 'teach grow' }, field(o, 'label', 'What is it about?', { maxLength: 100 }), field(o, 'value', 'What should the bot say?', { big: true, maxLength: 1000 }), check(o, 'ask', 'Ask me before telling a customer'), el('div', { className: 'act' }, btn('Save', async () => { if (!o.label.trim() || !o.value.trim()) throw new Error('Write the topic and the answer.'); await change(p.id, v => { const x = v.facts.find(x => x.label === f.label && x.value === f.value); if (!x) throw new Error('Somebody else changed this. Open the page again.'); Object.assign(x, { label: o.label.trim(), value: o.value.trim(), visibility: o.ask ? 'restricted' : 'public' }) }); note('Saved'); await again() }), btn('Cancel', show, 'o')))) }
+    show(); return li }))
+  const rows = el('ul', { className: 'plain' }), find = el('input', { type: 'search', placeholder: 'Search these lines', attrs: { 'aria-label': 'Search these lines' }, on: { input: () => draw() } })
+  const draw = () => rows.replaceChildren(...site.filter(d => d.text.toLowerCase().includes(find.value.toLowerCase())).map(d => el('li', { className: d.used ? '' : 'off' }, el('span', { className: 'grow', textContent: d.text }), can() && btn(d.used ? 'Stop using' : 'Use again', async () => { await change(p.id, v => { v.skip = d.used ? [...v.skip, d.text] : v.skip.filter(x => x !== d.text) }); d.used = !d.used; draw() }, 't'))))
+  draw()
+  main.replaceChildren(...head, box('Check an answer', 'Ask like a customer. You see the lines the bot answers from.', tryIt(p.id)),
+    box('Taught by you', facts.length ? '' : 'Nothing yet.', mine, can() && el('details', { open: !facts.length }, el('summary', { textContent: 'Teach something new' }), teach({ pids: [p.id], done: again }))),
+    box('From your website', 'Read by itself from your website’s Admin. Something wrong? Correct it there, or stop the bot from using the line.', find, rows))
+}
+const price = (p, c) => {
+  const P = c.pricing, hotel = p.kind === 'hotel'; if (hotel) for (const r of p.rooms) P.rooms[r.name] ??= { weekday: null, weekend: null }
+  const t = { property_id: p.id, check_in: '', check_out: '', guests: hotel ? 2 : 10, room: p.rooms[0]?.name ?? '' }, out = el('p', { className: 'result' }); free.add(t)
+  return [box('Price per night', hotel ? 'Leave empty to use the room price from your website.' : `The website only says “${p.site_price}”. Write the real price, then the bot can tell the total.`,
+      hotel ? p.rooms.map(r => el('div', { className: 'f' }, field(P.rooms[r.name], 'weekday', r.name + ', normal day ₹', { type: 'number', min: 1, placeholder: r.price }), field(P.rooms[r.name], 'weekend', r.name + ', weekend ₹', { type: 'number', min: 1 })))
+        : el('div', { className: 'f' }, field(P, 'weekday', 'Normal day ₹', { type: 'number', min: 1, placeholder: '15000' }), field(P, 'weekend', 'Weekend ₹', { type: 'number', min: 1, hint: 'Friday and Saturday night. Empty = same price' }), field(P, 'base_guests', 'Guests included', { type: 'number', min: 1, hint: 'Empty = no extra charge' }), field(P, 'extra_guest', 'Each extra guest ₹', { type: 'number', min: 0, empty: 0, hint: 'Per night' })),
+      el('div', { className: 'f' }, field(P, 'min_nights', 'Minimum nights', { type: 'number', min: 1, empty: 1 }))),
+    box('Special dates', 'New Year, Christmas, festivals, wedding season.', rules(P.rules)), box('Cheaper for long stays', '', list(P.long_stay, () => ({ nights: 3, percent: 5 }), x => [field(x, 'nights', 'From how many nights', { type: 'number', min: 2 }), field(x, 'percent', '% off', { type: 'number', min: 1 })], 'Add long-stay price')),
+    box('Check a price', 'Counts with what is saved.', el('div', { className: 'f' }, ...['check_in', 'check_out'].map((k, i) => field(t, k, ['Check-in', 'Check-out'][i], { type: 'date' })), field(t, 'guests', 'Guests', { type: 'number', min: 1 }), hotel && pick(t, 'room', 'Room', p.rooms.map(r => [r.name, r.name]))), btn('Calculate', async () => { if (!t.check_in || !t.check_out) throw new Error('Choose both dates.'); const r = await api('try-price', 'POST', t); out.textContent = `The bot says ${rs(r.total)}.${r.lowest < r.total ? ` With discount it can go down to ${rs(r.lowest)}.` : ''} ${{ free: 'These dates are free.', taken: 'These dates are booked.', ask: 'The team must check the rooms.' }[r.availability]}` }, 'o'), out)]
+}
+const deal = (p, c) => {
+  const N = c.negotiation, ex = el('p', { className: 'result' }), night = c.pricing.weekday ?? p.rooms.map(r => c.pricing.rooms[r.name]?.weekday ?? r.price).find(Boolean) ?? null
+  const say = () => { const at = x => Math.max(Math.round(night * (1 - (x || 0) / 100)), Math.min(N.min_per_night || 0, night)); ex.textContent = !N.enabled ? 'The bot gives no discount. It keeps the full price.' : !night ? 'Set a price first, then you see an example here.' : `Example for one normal night of ${rs(night)}: ${N.target_discount ? `the bot tries to stop at about ${rs(at(N.target_discount))}, and ` : 'the bot '}never goes below ${rs(at(N.max_discount))}.` }
+  say()
+  return [box('Discount', 'When a customer bargains. Customers never see these limits, and the AI model does not get them.', check(N, 'enabled', 'The bot may give a discount', say),
+    el('div', { className: 'f' }, field(N, 'max_discount', 'Biggest discount %', { type: 'number', min: 0, max: 90, empty: 0, after: say }), field(N, 'target_discount', 'Try to stop at %', { type: 'number', min: 0, max: 90, empty: 0, hint: 'Smaller than the biggest. 0 = not used', after: say }), field(N, 'min_per_night', 'Never below ₹ per night', { type: 'number', min: 1, hint: 'Optional', after: say }), field(N, 'max_rounds', 'How many times it comes down', { type: 'number', min: 1, max: 10, empty: 3 })), ex)]
+}
+const more = (p, c) => [box('Recommending', '', check(c, 'recommend', 'Suggest this property to customers'), el('div', { className: 'f' }, field(c, 'highlight', 'Short line on its card', { maxLength: 160, placeholder: 'Biggest pool' }), field(c, 'max_group', 'Do not suggest for groups above', { type: 'number', min: 1 }))),
+  box('How the bot talks about this property', 'Only style and tips. Facts belong under “What the bot knows”.', field(c, 'instructions', 'Tips', { big: true, placeholder: 'Always mention the big lawn to families' })),
+  el('details', { className: 'box' }, el('summary', { textContent: 'What customers may be told' }), visibility(c.visibility))]
+
+async function general() {
+  data = await api('overview'); const s = data.stats
+  await editor('global', g => [el('h1', { textContent: 'Settings' }),
+    box('Chat', '', check(g, 'enabled', 'Chat on the website is on'), el('div', { style: 'margin-top:14px' }, field(g, 'welcome', 'First message', { hint: 'Empty = the standard one', placeholder: 'Namaste! 🙏 Main Basera Stay\'s ka AI assistant hoon.' }))),
+    box('How the bot talks', data.model ? 'For all properties. Only style: prices and facts have their own places.' : 'Used once an AI key is set. Until then the built-in answers are used.', field(g, 'instructions', 'Style', { big: true })),
+    box('Special dates for all properties', 'Changes every normal price by a percent. Dates set in a property come first.', rules(g.rules, true), el('h3', { textContent: 'Weekend price counts for these nights' }), el('div', { className: 'act' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d, i) => { const o = { on: g.weekend_nights.includes(i) }; return check(o, 'on', d, () => { g.weekend_nights = g.weekend_nights.filter(x => x !== i).concat(o.on ? [i] : []).sort() }) }))),
+    el('details', { className: 'box' }, el('summary', { textContent: 'What customers may be told' }), el('p', { className: 'h', textContent: 'Wi-Fi password, caretaker, UPI and strict rules are never sent to the bot at all.' }), visibility(g.visibility)),
+    box('Status', '', el('p', { textContent: `Last 30 days: ${s.conversations} chats, ${s.turns} messages, ${s.requests} booking requests, ${s.errors} errors. AI cost $${Number(s.cost).toFixed(3)}.` }), el('p', { textContent: `Answer time: usually ${((s.p50 ?? 0) / 1000).toFixed(1)} s, slowest ${((s.p95 ?? 0) / 1000).toFixed(1)} s.` }), el('p', { textContent: `AI model: ${data.model || 'none (add LLM_API_KEY in .env)'}. WhatsApp: ${data.whatsapp ? 'on' : 'not set up'}.` }), can() && btn('Read the website now', async () => { const r = await api('sync', 'POST'); note(r.changed.length || r.removed.length ? `${r.changed.length} updated, ${r.removed.length} removed` : 'Already up to date') }, 'o'))], [], general)
+}
+
+let sel = null, only = false
+async function chats() {
+  const left = el('div', { className: 'list' }), right = el('div', { className: 'box', style: 'margin:0' }, el('p', { className: 'soft', textContent: 'Choose a chat.' })), o = { only }
+  free.add(o); const f = check(o, 'only', 'Only chats that need a person', () => { only = o.only; load() })
+  main.replaceChildren(el('h2', { textContent: 'Chats' }), el('div', { className: 'act' }, f), el('div', { className: 'two' }, left, right))
+  async function load() { const l = await api('conversations' + (only ? '?attention=true' : '')); left.replaceChildren(...(l.length ? l.map(c => el('button', { type: 'button', attrs: { 'aria-current': c.id === sel }, on: { click: run(() => one(c.id)) } }, el('b', { textContent: c.state.name || (c.phone ? '+' + c.phone : 'Website visitor') }), el('span', { className: 'soft', textContent: `${c.channel === 'whatsapp' ? 'WhatsApp' : 'Website'} · ${when(c.updated_at)}${c.status === 'human' ? ' · you are answering' : ''}` }), c.needs_attention && el('span', { className: 'warn', textContent: c.needs_attention }), el('span', { textContent: c.last ?? '' }))) : [el('p', { style: 'padding:14px', className: 'soft', textContent: only ? 'Nobody is waiting.' : 'No chats yet.' })])) }
+  async function one(id) {
+    sel = id; const d = await api('conversations/' + id), c = d.conversation, s = c.state, act = (action, field = '') => api(`conversations/${id}/act`, 'POST', { action, field })
+    const talk = el('div', { className: 'chat' }, d.messages.map(m => el('div', { className: m.role, textContent: m.text + (m.payload.cards ? '\n[' + m.payload.cards.map(x => x.name).join(', ') + ']' : '') + (/^failed/.test(m.delivery) ? '\n(not delivered)' : '') + (m.payload.good === false ? '\n(customer: bad answer)' : m.payload.good ? '\n(customer: good answer)' : '') }))), say = el('textarea', { placeholder: 'Write as the Basera team', attrs: { 'aria-label': 'Reply' } })
+    const q = d.quotes.find(x => x.status === 'open'), special = el('input', { type: 'number', min: 1, attrs: { 'aria-label': 'Special total' }, placeholder: 'Special total ₹', style: 'width:160px' })
+    const wants = c.needs_attention.startsWith('Wants a restricted detail') ? c.needs_attention.split(': ')[1].split(', ') : []
+    right.replaceChildren(el('p', { className: 'soft', textContent: [s.name, s.phone, s.location, s.guests && s.guests + ' guests', s.check_in && `${s.check_in} → ${s.check_out ?? '?'}`].filter(Boolean).join(' · ') || 'Nothing known yet' }), talk,
+      can() ? el('div', {}, el('div', { style: 'margin-top:12px' }, say), el('div', { className: 'act' }, btn('Send', async () => { if (!say.value.trim()) return; await api(`conversations/${id}/reply`, 'POST', { text: say.value }); await one(id) }), c.status === 'human' ? btn('Give back to the bot', async () => { await act('release'); await one(id) }, 'o') : btn('Take over', async () => { await act('takeover'); await one(id) }, 'o'), c.needs_attention && btn('Mark as done', async () => { await act('done'); await one(id) }, 'o'),
+        wants.map(w => { const k = w === 'fact' ? '' : w; return btn(`Allow: ${NAMES[k] ?? 'extra facts'}`, async () => { await act('approve_field', k); note('Allowed. The customer gets it when they ask again.'); await one(id) }, 'o') }), btn('Delete chat', async () => { if (confirm('Delete this chat and all its data?')) { await act('delete'); sel = null; chats() } }, 'd'))) : '',
+      q ? el('div', {}, el('h3', { textContent: 'Open quote' }), el('p', { textContent: `${q.check_in} → ${q.check_out}, ${q.guests} guests. First ${rs(q.list_total)}, now ${rs(q.current_total)}, the bot's limit ${rs(q.floor_total)}, ${q.rounds} rounds.${q.approved_by ? ' Approved by ' + q.approved_by + '.' : ''}` }), can() && el('div', { className: 'act' }, special, btn('Approve and tell the customer', async () => { const r = await api(`quotes/${q.id}/approve`, 'POST', { total: Number(special.value) }); note(r.warning || 'Sent to the customer', !!r.warning); await one(id) }, 'o'))) : '',
+      d.handoffs.length ? el('p', { className: 'soft', textContent: 'Sent to Enquiries: ' + d.handoffs.map(h => `${h.kind} (${h.status})`).join(', ') }) : '',
+      el('details', {}, el('summary', { textContent: 'Details for a developer' }), d.traces.map(t => el('pre', { textContent: `${t.user_text}\nintent: ${t.intent} · ${t.ms} ms${t.model ? ` · ${t.model} ${t.tokens_in}+${t.tokens_out} tokens` : ''}${t.error ? '\nERROR ' + t.error : ''}\n${t.steps.map(x => x.node ? `${x.node} ${x.ms} ms` : `${x.tool}: ${JSON.stringify(x.args ?? '')} → ${JSON.stringify(x.result)}`).join('\n')}${t.chunks.map(k => `\nfact: ${k.text} (${k.source}, bm25 ${k.bm25}, cos ${k.cosine})`).join('')}` }))))
+    talk.scrollTop = talk.scrollHeight; await load()
+  }
+  await load(); if (sel) await one(sel).catch(() => { sel = null })
+  timer = setInterval(() => { if (!document.hidden) load().catch(() => {}) }, 10000)
+}
+start()
+</script></body></html>

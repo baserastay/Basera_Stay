@@ -36,21 +36,21 @@ test('BAS-QA-001: text typed while a photo uploads stays (property editor, hero 
   assert.deepEqual(page.errors, []); await page.context().close()
 })
 
-test('BAS-QA-002: add property — a price typed while a photo uploads stays, and Esc asks before closing', async () => {
+test('BAS-QA-002: add property — a number typed while a photo uploads stays, and Esc keeps it as a draft', async () => {
   const page = await open('Properties'), up = await heldUpload(page)
   await page.getByRole('button', { name: /Add property|New property/i }).first().click()
   const wz = page.getByRole('dialog', { name: 'Add new property' })
   await wz.getByRole('radio', { name: /Hotel/ }).last().click()
-  await wz.getByLabel('Standard price per night', { exact: true }).fill('2000')
   await wz.getByRole('button', { name: /Photos/ }).click()
   await wz.locator('input[type=file]').setInputFiles(PNG); await up.started
   await wz.getByRole('button', { name: /Basics/ }).click()
-  const price = wz.getByLabel('Deluxe price per night', { exact: true })
-  await price.fill('3333'); up.release()
+  const rooms = wz.getByLabel('Deluxe number of rooms', { exact: true })
+  await rooms.fill('33'); up.release()
   await wz.getByRole('button', { name: /Next/ }).and(page.locator(':enabled')).waitFor()
-  assert.equal(await price.inputValue(), '3333')
-  await price.press('Escape'); await ask(page).getByRole('button', { name: 'Keep editing' }).click()
-  assert.equal(await price.inputValue(), '3333', 'Esc never throws the form away by itself')
+  assert.equal(await rooms.inputValue(), '33')
+  await wz.locator('.upj').first().waitFor({ state: 'detached' }); await rooms.press('Escape'); await wz.waitFor({ state: 'detached' })
+  await tab(page, 'Draft'); await page.getByRole('button', { name: /^Continue/ }).first().click(); await rooms.waitFor()
+  assert.equal(await rooms.inputValue(), '33', 'Esc never throws the form away by itself')
   await page.context().close()
 })
 

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Skeleton } from '../../components/Placeholder'
 
-type Pay = { state: 'due' | 'paid' | 'closed' | 'none'; ref: string; property: string; whatsapp: string; total?: number; received?: number; amount?: number; upiId?: string; upiName?: string; link?: string; qr?: string }
+type Pay = { state: 'due' | 'paid' | 'closed' | 'none'; ref: string; property: string; whatsapp: string; total?: number; received?: number; amount?: number; upiId?: string; upiName?: string; ownQr?: boolean /* the owner's picture: no amount in it */; link?: string; qr?: string }
 const rs = (n = 0) => `₹${n.toLocaleString('en-IN')}`
 
 export default function PayPage({ token }: { token: string }) {
@@ -36,10 +36,10 @@ export default function PayPage({ token }: { token: string }) {
             <div className="py-due"><span>Amount to pay</span><b>{rs(p.amount)}</b><span>Total {rs(p.total)}, received {rs(p.received)}</span></div>
             {p.link && <a className="py-btn py-app" href={p.link}>Pay {rs(p.amount)} with a UPI app</a>}
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            {p.qr && <div className="py-qr"><img src={p.qr} alt={`QR code to pay ${rs(p.amount)}`} width={210} height={210} /><p>Scan with Google Pay, PhonePe, Paytm or any UPI app</p></div>}
-            <div className="py-id"><div><span>{p.link ? 'UPI ID' : 'UPI number'}</span><b>{p.upiId}</b>{p.upiName && <span>Name: {p.upiName}</span>}</div>
-              <button type="button" onClick={() => copy('id', p.upiId!)}>{copied === 'id' ? 'Copied ✓' : 'Copy'}</button></div>
-            <p className="py-note">{p.link ? 'If your app does not open or refuses the payment, copy the UPI ID and pay from inside the app.' : `Copy the number, open your UPI app, choose “Pay to number” and send ${rs(p.amount)}.`}{p.upiName ? ' Check that the app shows the name above before you pay.' : ''}</p>
+            {p.qr && <div className={p.ownQr ? 'py-qr own' : 'py-qr'}><img src={p.qr} alt={`QR code to pay ${rs(p.amount)}`} width={210} height={210} /><p>{p.ownQr ? <>Scan with any UPI app and pay <b>{rs(p.amount)}</b></> : 'Scan with Google Pay, PhonePe, Paytm or any UPI app'}</p></div>}
+            {p.upiId && <div className="py-id"><div><span>{p.link ? 'UPI ID' : 'UPI number'}</span><b>{p.upiId}</b>{p.upiName && <span>Name: {p.upiName}</span>}</div>
+              <button type="button" onClick={() => copy('id', p.upiId!)}>{copied === 'id' ? 'Copied ✓' : 'Copy'}</button></div>}
+            {p.upiId && <p className="py-note">{p.link ? 'If your app does not open or refuses the payment, copy the UPI ID and pay from inside the app.' : `Copy the number, open your UPI app, choose “Pay to number” and send ${rs(p.amount)}.`}{p.upiName ? ' Check that the app shows the name above before you pay.' : ''}</p>}
             {wa('') && <a className="py-btn py-wa" target="_blank" rel="noreferrer" href={wa(`Hello, I have paid ${rs(p.amount)} for booking ${p.ref}. Here is the screenshot:`)}>Send the payment screenshot on WhatsApp</a>}
             <p className="py-note">We confirm the payment after checking it, so this page can still show the amount for some time after you pay.</p>
           </>}
@@ -66,6 +66,7 @@ const CSS = `
 .py-wa{background:#fff;color:#1f3d2b;border:1px solid #1f3d2b}
 .py-qr{text-align:center;margin-bottom:16px}
 .py-qr img{display:block;margin:0 auto 6px;width:210px;height:210px;border:1px solid #ece4d6;border-radius:12px}
+.py-qr.own img{width:min(300px,100%);height:auto}
 .py-qr p{font-size:14px;color:#5f5546;margin:0}
 .py-id{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #ece4d6;border-radius:12px;padding:12px 14px;margin-bottom:12px}
 .py-id>div{min-width:0}.py-id b{overflow-wrap:anywhere;font-size:17px}

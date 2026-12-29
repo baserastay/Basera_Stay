@@ -1,4 +1,5 @@
 // schema.org data (JSON-LD) built only from what the admin entered, so nothing claimed in it can be untrue.
+import { nightRange, rupees } from './pricing'
 import type { PropertyItem, Faq } from './types'
 import { propertyPath, isHotelStay, isAirbnbStay } from './urls'
 import { SITE_URL, SITE_NAME } from './site'
@@ -35,6 +36,7 @@ export function propertySchema(p: PropertyItem, all: PropertyItem[]) {
   // breadcrumb parent: the landing page for this kind of stay
   const parent: [string, string] = hotel ? ['Hotels in Gurgaon', '/hotels-in-gurgaon'] : airbnb ? ['Airbnb in Gurgaon', '/airbnb-in-gurgaon'] : ['Farmhouses in Gurgaon', '/farmhouses-in-gurgaon']
   const rooms = (p.roomTypes ?? []).filter(r => clean(r.name))
+  const range = nightRange(p)
   const place: Record<string, unknown> = {
     '@type': hotel ? 'Hotel' : 'LodgingBusiness',
     additionalType: hotel ? undefined : airbnb ? 'https://schema.org/Apartment' : 'https://schema.org/House',
@@ -47,7 +49,7 @@ export function propertySchema(p: PropertyItem, all: PropertyItem[]) {
     parentOrganization: { '@id': `${SITE_URL}/#organization` },
     address: clean(p.location) ? { '@type': 'PostalAddress', addressLocality: clean(p.location), addressCountry: 'IN' } : undefined,
     hasMap: p.mapUrl || undefined,
-    priceRange: (() => { const pr = (p.roomTypes ?? []).map(r => r.price).filter(n => n > 0); return pr.length ? `₹${Math.min(...pr).toLocaleString('en-IN')} – ₹${Math.max(...pr).toLocaleString('en-IN')}` : undefined })() || clean(p.price || p.cardPrice) || undefined,
+    priceRange: range ? (range[0] === range[1] ? rupees(range[0]) : `${rupees(range[0])} – ${rupees(range[1])}`) : clean(p.price || p.cardPrice) || undefined,
     numberOfRooms: p.bedrooms || undefined,
     maximumAttendeeCapacity: guests || undefined,
     amenityFeature: (p.amenities ?? []).filter(a => clean(a)).map(a => ({ '@type': 'LocationFeatureSpecification', name: clean(a), value: true })),

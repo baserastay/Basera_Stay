@@ -1,0 +1,626 @@
+{
+ "version": "149",
+ "properties": [
+  {
+   "title": "Aravali Farm – A Unit of Basera Stay's",
+   "location": "Gurgaon Manesar",
+   "price": "Starting From ₹10,000",
+   "bedrooms": 3,
+   "bathrooms": 2,
+   "images": [
+    "/media/1/1797620175899-d552376f5316.jpg",
+    "/media/1/1797620171161-8d6b0620c33c.jpg",
+    "/media/1/1797620028429-e25b26e74a90.jpg",
+    "/media/1/1797620030446-5515dd6e27e5.jpg"
+   ],
+   "description": "Experience comfort and nature at this beautiful 3 BHK farmhouse in Gurgaon, featuring a large private swimming pool, lush green lawn, bonfire area, and BBQ setup. Enjoy spacious bedrooms, modern interiors, and complete privacy in a secure gated community. Perfect for family getaways, parties, celebrations, and weekend stays, with easy connectivity via NH-48 Expressway.",
+   "amenities": [
+    "🛏️ 3 Bedrooms featuring 3 Queen-Size Beds, 1 Sofa-Cum-Bed, and 1 Five-Seater Sofa inside the Room. ( ❄️ Split Air Conditioning in All Rooms. )",
+    "🚿 2 Washrooms – Both with Direct Access to the Bedrooms, and One Also with Direct Access to the Swimming Pool.",
+    "🛋️ Living Area: Comfortable 5-Seater Sofa, 55-Inch Smart TV & Open Kitchen Layout.",
+    "🏊 Private Swimming Pool (17 × 30 ft) with a 5–6 ft depth slope",
+    "🏞️ Gazebo Seating for 10–12 people , 🔥 Bonfire and 🍖 Barbecue ( available )",
+    "📶 High-Speed Wi-Fi",
+    "♨️ Geysers for hot water",
+    "🍷 12–15 Wine and Whiskey Glasses Available.",
+    "🧴 Fresh Bath Towels and Hand Towels Provided in Every Bedroom and Washroom.",
+    "🍳 Fully equipped indoor kitchen with gas stove, microwave, RO system & double-door refrigerator",
+    "🔊 Large JBL party speakers near the swimming pool",
+    "🌳 Small garden area – ideal for outdoor games .",
+    "🚗 Private parking for up to 6 cars inside the property",
+    "👨‍💼 24/7 caretaker service",
+    "🛌 Sleeping capacity: up to 15 guests",
+    "🛏️ Extra mattresses & pillows available",
+    "🎯 Games & Activities: Playing Cards, 5 Different UNO Editions, Truth or Dare, Never Have I Ever, Hot Date Night, Dirty Minds, Who Is Most Likely To?, Wooden Blocks, Ludo & Snakes and Ladders.",
+    "**Outdoor Sports:** - 🏏 Cricket - ⚽ Football - 🏸 Badminton",
+    "🎉 **Decoration Services** - Decoration packages starting at ₹3,000"
+   ],
+   "faqs": [
+    {
+     "answer": "Check-in After: 2:00 PM, Check-out before: 11:00 AM",
+     "question": "What is the check-in and check-out time?"
+    },
+    {
+     "answer": "🎵 Music Policy: No Restrictions on Indoor or Outdoor Music. Guests Can Enjoy Loud Music Throughout the Night Until Morning.",
+     "question": "Are there any restrictions on playing music, or is there a specific time limit?"
+    },
+    {
+     "answer": "Yes, this porperty is pet Friendly.",
+     "question": "Are pets allowed?"
+    },
+    {
+     "answer": "Yes! The entire property and swimming pool are exclusively private. No other guests will share the property or swimming pool during your stay.",
+     "question": "Is the property and swimming pool completely private?"
+    },
+    {
+     "answer": "This property can accommodate up to 30-40 guests comfortably and has a comfortable sleeping capacity of 12–15 people.",
+     "question": "What is the maximum occupancy?"
+    }
+   ],
+   "cardTitle": "3 BHK Farmhouse With Swimming Pool In Gurgaon",
+   "cardLocation": "Near Manesar Gurgaon",
+   "cardPrice": "Starting From ₹10,000 / night",
+   "coverImage": "/media/1/1797618547589-f963b9d99d87.jpg",
+   "propertyType": "Farmhouse",
+   "guests": "20-30 Guests",
+   "showPool": true,
+   "poolLabel": "Swimming Pool",
+   "houseRules": [
+    "Music limit: No Outdoor/ Indoor Music Limit, Play Loud Music Non-Stop till Morning",
+    "Any vomiting or damage to property will result in additional charges.",
+    "The property can accommodate a maximum of 20 guests only."
+   ],
+   "mapQuery": "para panchgaon , Manesar, Gurugram, Haryana 122051",
+   "airbnbUrl": "",
+   "mmtUrl": "",
+   "bookingUrl": "",
+   "bookedDates": [],
+   "hidden": false,
+   "createdAt": "2026-11-27T12:27:13.489Z",
+   "updatedAt": "2026-12-25T17:07:41.653Z",
+   "mapUrl": "https://share.google/BnCke5xvN3CSqVmjW",
+   "code": "FM001",
+   "imageAlts": {
+    "/media/1/1797618547589-f963b9d99d87.jpg": "Farmhosue in gurgaon with Swimming Pool",
+    "/media/1/1797620028429-e25b26e74a90.jpg": "Farmhouse for party in gurgaon",
+    "/media/1/1797620030446-5515dd6e27e5.jpg": "Best Farmhouse in gurgaon",
+    "/media/1/1797620066334-a4481840233f.jpg": "Private Farmhouse in gurgaon",
+    "/media/1/1797620071623-21c38624ebfb.jpg": "Weekend Getaway in Gurgaon",
+    "/media/1/1797620077716-a8d3c94e5efb.jpg": "Private Farmhouse Stay in Gurgaon",
+    "/media/1/1797620112055-b2af8f7430fc.jpg": "Farmhouse for Family Stay in Gurgaon",
+    "/media/1/1797620114407-f45c34d6f3fd.jpg": "Farmhouse for Night Stay in Gurgaon",
+    "/media/1/1797620117450-1c8129edd25b.jpg": "Farmhouse for Weekend Stay in Gurgaon",
+    "/media/1/1797620138422-749a90591a1e.jpg": "Farmhouse with Garden in Gurgaon",
+    "/media/1/1797620158765-3367e5abe912.jpg": "Farmhouse with Outdoor Lawn in Gurgaon",
+    "/media/1/1797620160413-1e6bd36d606f.jpg": "Birthday Party Farmhouse in Gurgaon",
+    "/media/1/1797620166150-6d4c65b6fd4c.jpg": "Private Party Farmhouse in Gurgaon",
+    "/media/1/1797620171161-8d6b0620c33c.jpg": "Farmhouse for Day Outing in gurgaon",
+    "/media/1/1797620173582-f1d6f5643c2c.jpg": "Pool Party Farmhouse in Gurgaon",
+    "/media/1/1797620175899-d552376f5316.jpg": "Farmhouse with Swimming Pool in gurgaon",
+    "/media/1/1797620248373-735f8bab829c.jpg": "Farmhouse on Rent in Gurgaon",
+    "/media/1/1797620250541-33999b20770f.jpg": "Farmhouse Booking in Gurgaon",
+    "/media/1/1797620252872-c5afe150ca09.jpg": "Farmhouse Near Gurgaon",
+    "/media/1/1797620255313-f48e65ad3e7f.jpg": "Farmhouse for One Day Stay in Gurgaon",
+    "/media/1/1797620257224-941b0c3e83a6.jpg": "Private Farmhouse Booking in Gurgaon",
+    "/media/1/1797620259202-0bf04d171182.jpg": "Affordable Farmhouse for Party in Gurgaon",
+    "/media/1/1797620298280-f0d1a3559e65.jpg": "Party Venue in Gurgaon",
+    "/media/1/1797620325465-de164f5b26df.jpg": "Farmhouse Stay in Gurgaon",
+    "/media/1/1797620330033-846f353f949f.jpg": "Farmhouse for Family Gathering in Gurgaon",
+    "/media/1/1797620332199-8b745ee86009.jpg": "Farmhouse Near Manesar",
+    "/media/1/1797620339804-ee9b32be3e66.jpg": "Farmhouse for Anniversary Celebration in Gurgaon",
+    "/media/1/1797620341940-17db6af66638.jpg": "Farmhouse for Friends Get Together in Gurgaon",
+    "/media/1/1797620345616-997c3946232e.jpg": "Farmhouse for 30 People in Gurgaon",
+    "/media/1/1797620347780-24342ec729e5.jpg": "Farmhouse for Bachelor Party in Gurgaon",
+    "/media/1/1797620349866-6f0c0b039372.jpg": "Weekend Getaway Near Delhi NCR",
+    "/media/1/1797620351590-387235583b01.jpg": "Farmhouse for Kitty Party in Gurgaon"
+   },
+   "slug": "",
+   "roomTypes": [],
+   "beds": 0,
+   "listings": [
+    {
+     "url": "https://airbnb.co.in/h/basera-aravali-farm",
+     "logo": "",
+     "name": "",
+     "hidden": false,
+     "platform": "airbnb"
+    },
+    {
+     "url": "https://www.makemytrip.com/hotels/hotel-details/?hotelId=202508121025412367&_uCurrency=INR&city=CTMNSR&country=IN&homestay=true&lat=28.29167&lng=76.92592&locusId=RGGGN&locusType=region&rank=1&regionNearByExp=3&searchText=Aravali+Farm+Gurgaon+-+3+Bedroom+Villa+with+Lawn+Barbeque+Grill+and+Private+Pool&topHtlId=202508121025412367&mtkeys=undefined&isPropSearch=T",
+     "logo": "",
+     "name": "",
+     "hidden": false,
+     "platform": "mmt"
+    },
+    {
+     "url": "https://www.booking.com/hotel/in/aravali-farm.en-gb.html?label=gen173nr-10CAsobEIMYXJhdmFsaS1mYXJtSDNYBGhsiAEBmAEzuAEHyAEM2AED6AEB-AEBiAIBqAIBuAKFrovZBsACAdICJGEzY2I4NmM2LTE0ZjItNDFmZC04YWIyLTAzOTczNjlkYjg1Y9gCAeACAQ&sid=f99fc09547e288d43d5b5ff9f8a2f63c&dist=0&keep_landing=1&sb_price_type=total&type=total&",
+     "logo": "",
+     "name": "",
+     "hidden": false,
+     "platform": "booking"
+    }
+   ],
+   "id": "1",
+   "directionsUrl": "https://www.google.com/maps/dir/?api=1&destination=Aravali%20Farm%2C%20para%20panchgaon%2C%20Manesar%2C%20Gurugram%2C%20Haryana%20122051"
+  },
+  {
+   "title": "Hero Farm - A unit of Basera Stay's",
+   "location": "Gurgaon Manesar",
+   "price": "Starting From ₹10,000",
+   "bedrooms": 3,
+   "bathrooms": 2,
+   "images": [],
+   "description": "Experience comfort and nature at this beautiful 3 BHK farmhouse in Gurgaon, featuring a large private swimming pool, lush green lawn, bonfire area, and BBQ setup. Enjoy spacious bedrooms, modern interiors, and complete privacy in a secure gated community. Perfect for family getaways, parties, celebrations, and weekend stays, with easy connectivity via NH-48 Expressway.",
+   "amenities": [
+    "🛏️ 3 Bedrooms featuring 3 Queen-Size Beds, 2 Sofa-Cum-Bed in Living Room , and 1 Five-Seater Sofa inside the Room. ( ❄️ Split Air Conditioning in All Rooms. )",
+    "🚿 2 Washrooms – Both with Direct Access to the Bedrooms .",
+    "🛋️ Living Area: Comfortable 5-Seater Sofa, 55-Inch Smart TV & Open Kitchen Layout.",
+    "🏊 Private Swimming Pool (25 × 45 ft) with a 5–6 ft depth slope",
+    "🏞️ Gazebo Seating for 10–12 people , 🔥 Bonfire and 🍖 Barbecue ( available )",
+    "📶 High-Speed Wi-Fi",
+    "♨️ Geysers for hot water",
+    "🍷 12–15 Wine and Whiskey Glasses Available.",
+    "🧴 Fresh Bath Towels and Hand Towels Provided in Every Bedroom and Washroom.",
+    "🍳 Fully equipped indoor kitchen with gas stove, microwave, RO system & double-door refrigerator",
+    "🔊 Large JBL party speakers near the swimming pool",
+    "🌳 Small garden area – ideal for outdoor games .",
+    "🚗 Private parking for up to 2-4 cars inside the property",
+    "👨‍💼 24/7 caretaker service",
+    "🛌 Sleeping capacity: up to 12 guests",
+    "🛏️ Extra mattresses & pillows available",
+    "🎯 Games & Activities: Playing Cards, 5 Different UNO Editions, Truth or Dare, Never Have I Ever, Hot Date Night, Dirty Minds, Who Is Most Likely To?, Wooden Blocks, Ludo & Snakes and Ladders.",
+    "**Outdoor Sports:** - 🏏 Cricket - ⚽ Football - 🏸 Badminton",
+    "🎉 **Decoration Services** - Decoration packages starting at ₹3,000"
+   ],
+   "faqs": [
+    {
+     "answer": "Check-in After: 2:00 PM, Check-out before: 11:00 AM",
+     "question": "What is the check-in and check-out time?"
+    },
+    {
+     "answer": "🎵 Music Policy: No Restrictions on Indoor or Outdoor Music. Guests Can Enjoy Loud Music Throughout the Night Until Morning.",
+     "question": "Are there any restrictions on playing music, or is there a specific time limit?"
+    },
+    {
+     "answer": "Yes, this porperty is pet Friendly.",
+     "question": "Are pets allowed?"
+    },
+    {
+     "answer": "Yes! The entire property and swimming pool are exclusively private. No other guests will share the property or swimming pool during your stay.",
+     "question": "Is the property and swimming pool completely private?"
+    },
+    {
+     "answer": "This property can accommodate up to 30-40 guests comfortably and has a comfortable sleeping capacity of 12–15 people.",
+     "question": "What is the maximum occupancy?"
+    }
+   ],
+   "cardTitle": "Farm House in Gurgaon - A unit of Basera Stay's",
+   "cardLocation": "Near Manesar Gurgaon",
+   "cardPrice": "Starting From ₹10,000 / night",
+   "coverImage": "/media/22/1797715094275-afaf2eed39b3.jpg",
+   "propertyType": "Farmhouse",
+   "guests": "20-30 Guests",
+   "showPool": true,
+   "poolLabel": "Swimming Pool",
+   "houseRules": [
+    "Music limit: No Outdoor/ Indoor Music Limit, Play Loud Music Non-Stop till Morning",
+    "Any vomiting or damage to property will result in additional charges.",
+    "The property can accommodate a maximum of 20 guests only."
+   ],
+   "mapQuery": "para panchgaon , Manesar, Gurugram, Haryana 122051",
+   "airbnbUrl": "",
+   "mmtUrl": "",
+   "bookingUrl": "",
+   "bookedDates": [],
+   "hidden": false,
+   "createdAt": "2026-12-18T19:14:17.363Z",
+   "updatedAt": "2026-12-25T06:08:13.360Z",
+   "mapUrl": "",
+   "code": "FM003",
+   "imageAlts": {
+    "/media/22/1797715094275-afaf2eed39b3.jpg": "Farmhosue for party in Gurgaon"
+   },
+   "slug": "gurgaon",
+   "roomTypes": [],
+   "beds": 0,
+   "listings": [
+    {
+     "url": "https://airbnb.co.in/h/baser-hero-farm",
+     "logo": "",
+     "name": "",
+     "hidden": false,
+     "platform": "airbnb"
+    },
+    {
+     "url": "",
+     "logo": "",
+     "name": "",
+     "hidden": false,
+     "platform": "mmt"
+    },
+    {
+     "url": "",
+     "logo": "",
+     "name": "",
+     "hidden": false,
+     "platform": "booking"
+    }
+   ],
+   "id": "22",
+   "directionsUrl": "https://www.google.com/maps/dir/?api=1&destination=para%20panchgaon%2C%20Manesar%2C%20Gurugram%2C%20Haryana%20122051"
+  },
+  {
+   "title": "Aravali Farm Noida – A Unit of Basera Stay's",
+   "location": "Noida · Sector 135",
+   "price": "Starting From ₹10,000",
+   "bedrooms": 2,
+   "bathrooms": 2,
+   "images": [
+    "/media/2/1797761317692-eabc9d853cdb.jpg",
+    "/media/2/1797761325568-6d3a149e0964.jpg",
+    "/media/2/1797761328228-6bad83abd26c.jpg",
+    "/media/2/1797761330489-920f7a9c2b06.jpg"
+   ],
+   "description": "Enjoy a relaxing stay at this beautiful 2 BHK farmhouse in Noida Sector 135, featuring a large private swimming pool, lush green lawn, bonfire area, and BBQ setup. With modern interiors and a peaceful, secure location, it's perfect for family getaways, parties, celebrations, and weekend stays .",
+   "amenities": [
+    "🛏️ 2 Bedrooms featuring 2 Queen-Size Beds. ( ❄️ Split Air Conditioning in All Rooms. )",
+    "🚿 2 Washrooms – Both with Direct Access to the Bedrooms, and One Also with Direct Access to the Swimming Pool.",
+    "🏊 Private Swimming Pool (17 × 30 ft) with a 5–6 ft depth slope",
+    "🔥 Bonfire and 🍖 Barbecue Setup",
+    "📶 High-Speed Wi-Fi",
+    "♨️ Geysers for hot water",
+    "🍷 12–15 Wine and Whiskey Glasses Available.",
+    "🧴 Fresh Bath Towels and Hand Towels Provided in Every Bedroom and Washroom.",
+    "🍳 Fully equipped indoor kitchen with gas stove, microwave, RO system & double-door refrigerator",
+    "🔊 Large JBL party speakers near the swimming pool",
+    "🌳 Small Garden Area – Ideal for Outdoor Games.",
+    "👨‍💼 24/7 caretaker service",
+    "🚗 Private Parking for Up to 6 Cars Inside the Property.",
+    "🛌 Sleeping capacity: up to 10 guests",
+    "🛋️ 🛏️ Extra Mattresses & Pillows Available.",
+    "🎯 Games & Activities: Playing Cards, 5 Different UNO Editions, Truth or Dare, Never Have I Ever, Hot Date Night, Dirty Minds, Who Is Most Likely To?, Wooden Blocks, Ludo & Snakes and Ladders.",
+    "🏏 Outdoor Sports: Cricket, ⚽ Football & 🏸 Badminton.",
+    "🎉 Decoration Services: Decoration Packages Starting at ₹3,000."
+   ],
+   "faqs": [
+    {
+     "answer": "Check-in After: 2:00 PM, Check-out before: 11:00 AM",
+     "question": "Q: What is the check-in and check-out time?"
+    },
+    {
+     "answer": "🎵 Music Policy: No Restrictions on Indoor or Outdoor Music. Guests Can Enjoy Loud Music Throughout the Night Until Morning.",
+     "question": "Q: Are there any restrictions on playing music, or is there a specific time limit?"
+    },
+    {
+     "answer": "Yes, this porperty is pet Friendly.",
+     "question": "Q: Are pets allowed?"
+    },
+    {
+     "answer": "Yes! The entire property and swimming pool are exclusively private. No other guests will share the property or swimming pool during your stay.",
+     "question": "Q: Is the property and swimming pool completely private?"
+    },
+    {
+     "answer": "This property can accommodate up to 10-2- guests comfortably and has a comfortable sleeping capacity of 8-10 people.",
+     "question": "Q: What is the maximum occupancy?"
+    }
+   ],
+   "cardTitle": "2 BHK Farmhouse With Swimming Pool In Noida",
+   "cardLocation": "Noida · Sector 135",
+   "cardPrice": "Starting From ₹10,000 / night",
+   "coverImage": "/media/2/1797760979712-089dbfbb4e77.jpg",
+   "propertyType": "Farmhouse",
+   "guests": "Up to 10 Guests",
+   "showPool": true,
+   "poolLabel": "Swimming Pool",
+   "houseRules": [
+    "Music limit: No Outdoor/ Indoor Music Limit, Play Loud Music Non-Stop till Morning",
+    "Any vomiting or damage to property will result in additional charges.",
+    "The property can accommodate a maximum of 10-15 guests only."
+   ],
+   "mapQuery": "Sector 135, Noida, Uttar Pradesh 201304",
+   "airbnbUrl": "",
+   "mmtUrl": "",
+   "bookingUrl": "",
+   "bookedDates": [],
+   "hidden": false,
+   "createdAt": "2026-11-27T12:27:13.489Z",
+   "updatedAt": "2026-12-20T10:12:09.611Z",
+   "mapUrl": "https://share.google/1dgQkigJk0C9jeGLL",
+   "code": "FM002",
+   "imageAlts": {
+    "/media/2/1797760979712-089dbfbb4e77.jpg": "Farmhouse in Noida with Private Pool",
+    "/media/2/1797761328228-6bad83abd26c.jpg": "Farmhouse with Garden and  Swimming Pool in Noida",
+    "/media/2/1797761330489-920f7a9c2b06.jpg": "Farmhouse in Noida",
+    "/media/2/1797761388001-4fe405dbd338.jpg": "Farmhouse with Swimming Pool",
+    "/media/2/1797761389803-9dd23127f944.jpg": "Farmhouse with Swimming Pool in Noida",
+    "/media/2/1797761392310-c59f7212de59.jpg": "Farmhouse in Noida",
+    "/media/2/1797761394494-ea715d2458ec.jpg": "Farmhouse for party with Swimming Pool in Noida",
+    "/media/2/1797761411527-0e50952eac4a.jpg": "Farmhouse for party with Swimming Pool"
+   },
+   "slug": "",
+   "roomTypes": [],
+   "beds": 0,
+   "listings": [
+    {
+     "url": "https://www.airbnb.co.in/rooms/1586939523317244995?adults=1&s=67&unique_share_id=a069ca6c-a290-4d8c-ae8f-6b202ecfd2a5",
+     "logo": "",
+     "name": "",
+     "hidden": false,
+     "platform": "airbnb"
+    },
+    {
+     "url": "https://www.makemytrip.com/hotels/hotel-details/?locusId=RGNCR&locusType=region&city=CTNOI&country=IN&searchText=Aravali+Farmhouse,+Noida+With+Swimming+Pool+%26+Expansive+Garden&roomStayQualifier=5e0e&_uCurrency=INR&reference=hotel&hotelId=202512311426232300&topHtlId=202512311426232300&rf=directSearch&lat=28.481339&lng=77.37897&homeStay=true&type=hotel&rsc=1e5e0e&isPropSearch=T&utm_source=chatgpt.com",
+     "logo": "",
+     "name": "",
+     "hidden": false,
+     "platform": "mmt"
+    },
+    {
+     "url": "https://www.makemytrip.com/hotels/hotel-details/?hotelId=202508121025412367&_uCurrency=INR&city=CTMNSR&country=IN&homestay=true&lat=28.29167&lng=76.92592&locusId=RGGGN&locusType=region&rank=1&regionNearByExp=3&searchText=Aravali+Farm+Gurgaon+-+3+Bedroom+Villa+with+Lawn+Barbeque+Grill+and+Private+Pool&topHtlId=202508121025412367&mtkeys=undefined&isPropSearch=T",
+     "logo": "",
+     "name": "",
+     "hidden": true,
+     "platform": "booking"
+    }
+   ],
+   "id": "2",
+   "directionsUrl": "https://www.google.com/maps/dir/?api=1&destination=Aravali%20Farm%20Noida%2C%20Sector%20135%2C%20Noida%2C%20Uttar%20Pradesh%20201304"
+  },
+  {
+   "title": "Airbnb In Gurgaon",
+   "location": "Manesar Sector - 1",
+   "price": "Starting From ₹2,499",
+   "bedrooms": 1,
+   "bathrooms": 1,
+   "images": [
+    "/media/24/1797715292049-c1c1eee43d4e.jpg",
+    "/media/24/1797715263320-60814c775512.jpg",
+    "/media/24/1797715264785-48c36426ea96.jpg",
+    "/media/24/1797715266070-a95c9b7d8b0d.jpg"
+   ],
+   "description": "## Cozy & Comfortable 1 RK Studio – Your Perfect Stay\n\nWelcome to our cozy and well-maintained 1 RK property, designed to provide a comfortable, peaceful, and convenient stay. Ideal for couples, solo travellers, working professionals, and small families.\n\nThe property features a comfortable living and sleeping area, a private kitchen, and an attached bathroom, offering all the essentials for a relaxing stay.\n\nEnjoy a clean, private, and welcoming space with a homely atmosphere. Whether you're visiting for a short getaway, business trip, or an extended stay, this property is a perfect choice.\n\n**Highlights:**\n- Comfortable and private 1 RK space\n- Well-maintained interiors\n- Private kitchen\n- Attached bathroom\n- Ideal for short and long stays\n- Convenient location\n- Peaceful and homely environment\n\n**We look forward to hosting you and making your stay comfortable and memorable!**",
+   "amenities": [
+    "❄️ Air Conditioning",
+    "📶 High-Speed Wi-Fi",
+    "📺 Smart TV with OTT apps",
+    "🍳 Fully equipped kitchen",
+    "🧊 Refrigerator",
+    "🧺 Washing machine",
+    "♨️ Geyser for hot water",
+    "💻 Dedicated workspace",
+    "🌇 Private balcony",
+    "🧴 Fresh towels & linen",
+    "🛗 Lift / elevator",
+    "🔋 Power backup",
+    "🚗 Parking available",
+    "🛡️ 24/7 society security"
+   ],
+   "faqs": [
+    {
+     "answer": "Check-in after 2:00 PM, check-out before 11:00 AM.",
+     "question": "What is the check-in and check-out time?"
+    },
+    {
+     "answer": "Yes, the entire apartment is yours for the stay — nothing is shared.",
+     "question": "Is the whole apartment private?"
+    },
+    {
+     "answer": "Yes, the kitchen is fully equipped so you can cook your own meals.",
+     "question": "Is there a kitchen?"
+    },
+    {
+     "answer": "Yes, parking is available for guests.",
+     "question": "Is parking available?"
+    },
+    {
+     "answer": "The apartment comfortably accommodates up to 2 guests.",
+     "question": "How many guests can stay?"
+    }
+   ],
+   "cardTitle": "Airbnb In Gurgaon",
+   "cardLocation": "Manesar Sector - 1",
+   "cardPrice": "Starting From ₹2,499 / night",
+   "coverImage": "/media/24/1797715292049-c1c1eee43d4e.jpg",
+   "propertyType": "Hotel",
+   "guests": "1-2 Guests",
+   "showPool": false,
+   "poolLabel": "Swimming Pool",
+   "houseRules": [
+    "Check-in after 2 PM, check-out before 11 AM",
+    "Valid government photo ID required for all guests",
+    "No smoking inside the apartment",
+    "No parties or loud music — please respect the neighbours",
+    "Any damage to the apartment will result in additional charges."
+   ],
+   "mapQuery": "Manesar Sector -1 Gurgaon 122052",
+   "airbnbUrl": "",
+   "mmtUrl": "",
+   "bookingUrl": "",
+   "bookedDates": [],
+   "hidden": false,
+   "createdAt": "2026-12-19T21:25:50.374Z",
+   "updatedAt": "2026-12-25T10:20:00.362Z",
+   "mapUrl": "",
+   "code": "AB001",
+   "imageAlts": {
+    "/media/24/1797715263320-60814c775512.jpg": "Airbnb Rooms in Gurgaon",
+    "/media/24/1797715264785-48c36426ea96.jpg": "Airbnb Rooms in Manesar",
+    "/media/24/1797715266070-a95c9b7d8b0d.jpg": "Airbnb Apartments in Manesar",
+    "/media/24/1797715267418-865c17102346.jpg": "Airbnb Stay in Gurgaon",
+    "/media/24/1797715268591-812f874b1a03.jpg": "Best Airbnb in Gurgaon",
+    "/media/24/1797715292049-c1c1eee43d4e.jpg": "Best Homestays in Gurgaon"
+   },
+   "slug": "",
+   "roomTypes": [],
+   "beds": 1,
+   "listings": [],
+   "id": "24",
+   "directionsUrl": "https://www.google.com/maps/dir/?api=1&destination=Manesar%20Sector%20-1%20Gurgaon%20122052"
+  },
+  {
+   "title": "Hotel In Gurgaon",
+   "location": "Manesar sector -1",
+   "price": "Starting From ₹1,800",
+   "bedrooms": 1,
+   "bathrooms": 1,
+   "images": [
+    "/media/25/1797715652868-2bc30932713c.jpg",
+    "/media/25/1797715654436-cd361760ef5e.jpg",
+    "/media/25/1797715675565-77a6fbd1ba76.jpg",
+    "/media/25/1797715682556-ce9948ef03fd.jpg"
+   ],
+   "description": "Enjoy a cozy and comfortable stay in our well-maintained 1 RK property. Perfect for couples, solo travellers, and business guests, offering privacy, convenience, and a homely atmosphere for a relaxing stay.",
+   "amenities": [
+    "❄️ Air Conditioning",
+    "📶 Free Wi-Fi",
+    "📺 Smart TV",
+    "♨️ Hot water (geyser)",
+    "🧹 Daily housekeeping",
+    "🧴 Fresh towels & linen",
+    "🛁 Attached washroom with toiletries",
+    "🛎️ 24/7 front desk",
+    "🍽️ Room service",
+    "🍳 Complimentary breakfast",
+    "☕ Tea / coffee maker",
+    "🛗 Lift / elevator",
+    "🚗 Parking available",
+    "🔐 Electronic key card access",
+    "🧊 Mini fridge"
+   ],
+   "faqs": [
+    {
+     "answer": "Check-in after 12:00 PM, check-out before 11:00 AM.",
+     "question": "What is the check-in and check-out time?"
+    },
+    {
+     "answer": "Each room comfortably accommodates 2 guests.",
+     "question": "How many guests can stay in a room?"
+    },
+    {
+     "answer": "Yes, a valid government photo ID is required for every guest.",
+     "question": "Is an ID required at check-in?"
+    },
+    {
+     "answer": "Yes, parking is available for guests.",
+     "question": "Is parking available?"
+    }
+   ],
+   "cardTitle": "Hotel In Manesar",
+   "cardLocation": "Manesar sector -1",
+   "cardPrice": "Starting From ₹1,800 / night",
+   "coverImage": "/media/25/1797715887340-6941ccea5c44.jpg",
+   "propertyType": "tag:hotel",
+   "guests": "2 Guests",
+   "showPool": false,
+   "poolLabel": "Swimming Pool",
+   "houseRules": [
+    "Check-in after 12 PM, check-out before 11 AM",
+    "Valid government photo ID required for all guests at check-in",
+    "Maximum 2 guests per room",
+    "Any damage to the room will result in additional charges."
+   ],
+   "mapQuery": "Manesar sector -1",
+   "airbnbUrl": "",
+   "mmtUrl": "",
+   "bookingUrl": "",
+   "bookedDates": [],
+   "hidden": false,
+   "createdAt": "2026-12-19T21:30:36.062Z",
+   "updatedAt": "2026-12-20T10:12:09.611Z",
+   "mapUrl": "",
+   "code": "HL001",
+   "imageAlts": {},
+   "slug": "",
+   "roomTypes": [
+    {
+     "name": "Standard",
+     "count": 15,
+     "price": 1800,
+     "guests": 2,
+     "images": [
+      "/media/25/1797715652868-2bc30932713c.jpg"
+     ],
+     "features": "",
+     "amenities": [
+      "❄️ Air Conditioning",
+      "📶 Free Wi-Fi",
+      "📺 Smart TV",
+      "♨️ Hot water (geyser)",
+      "🧹 Daily housekeeping",
+      "🧴 Fresh towels & linen",
+      "🛁 Attached washroom with toiletries",
+      "🛎️ 24/7 front desk",
+      "🍽️ Room service",
+      "🍳 Complimentary breakfast",
+      "☕ Tea / coffee maker",
+      "🛗 Lift / elevator",
+      "🚗 Parking available",
+      "🔐 Electronic key card access",
+      "🧊 Mini fridge"
+     ],
+     "bookedDates": []
+    },
+    {
+     "name": "Deluxe",
+     "count": 5,
+     "price": 2500,
+     "guests": 2,
+     "images": [
+      "/media/25/1797715675565-77a6fbd1ba76.jpg"
+     ],
+     "features": "",
+     "amenities": [
+      "❄️ Air Conditioning",
+      "📶 Free Wi-Fi",
+      "📺 Smart TV",
+      "♨️ Hot water (geyser)",
+      "🧹 Daily housekeeping",
+      "🧴 Fresh towels & linen",
+      "🛁 Attached washroom with toiletries",
+      "🛎️ 24/7 front desk",
+      "🍽️ Room service",
+      "🍳 Complimentary breakfast",
+      "☕ Tea / coffee maker",
+      "🛗 Lift / elevator",
+      "🚗 Parking available",
+      "🔐 Electronic key card access",
+      "🧊 Mini fridge"
+     ],
+     "bookedDates": []
+    },
+    {
+     "name": "Super Deluxe",
+     "count": 3,
+     "price": 3500,
+     "guests": 2,
+     "images": [
+      "/media/25/1797715705278-be991569caa1.jpg"
+     ],
+     "features": "",
+     "amenities": [
+      "❄️ Air Conditioning",
+      "📶 Free Wi-Fi",
+      "📺 Smart TV",
+      "♨️ Hot water (geyser)",
+      "🧹 Daily housekeeping",
+      "🧴 Fresh towels & linen",
+      "🛁 Attached washroom with toiletries",
+      "🛎️ 24/7 front desk",
+      "🍽️ Room service",
+      "🍳 Complimentary breakfast",
+      "☕ Tea / coffee maker",
+      "🛗 Lift / elevator",
+      "🚗 Parking available",
+      "🔐 Electronic key card access",
+      "🧊 Mini fridge"
+     ],
+     "bookedDates": []
+    }
+   ],
+   "beds": 0,
+   "listings": [],
+   "id": "25",
+   "directionsUrl": "https://www.google.com/maps/dir/?api=1&destination=Manesar%20sector%20-1"
+  }
+ ]
+}

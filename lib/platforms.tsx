@@ -13,6 +13,8 @@ export const PLATFORM_PRESETS: { key: string; name: string; bg: string }[] = [
 ]
 export const presetOf = (k: string) => PLATFORM_PRESETS.find(p => p.key === k) ?? PLATFORM_PRESETS[PLATFORM_PRESETS.length - 1]
 export const isLink = (u: string) => /^https?:\/\//i.test((u ?? '').trim())
+/** a link that can really be opened: "https://" alone, or one with a space in it, is not */
+export const isFullLink = (u: string) => { const t = (u ?? '').trim(); try { return isLink(t) && !/\s/.test(t) && /^[^.]+(\.[^.]+)+$/.test(new URL(t).hostname) } catch { return false } }
 
 /** Logo file for a review source typed in admin ("Google", "MMT", "Booking.com"…); '' when the site is not known. wide: the full name as a banner */
 export function sourceLogo(source?: string, wide = false): string {

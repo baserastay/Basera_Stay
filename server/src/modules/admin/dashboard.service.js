@@ -59,7 +59,7 @@ export const dashboardService = {
     const byTitle = new Map(live.flatMap(p => [[p.title?.trim().toLowerCase(), p.publicId], [p.cardTitle?.trim().toLowerCase(), p.publicId]]).filter(([t]) => t))
     const propOf = e => (e.propertyId && liveIds.has(e.propertyId) ? e.propertyId : byTitle.get(e.propertyTitle?.trim().toLowerCase()) ?? null)
     // kind = 'hotel' | 'tag:<slug>' (a tag the admin added) | 'farm' (everything else, incl. a deleted tag) — same rule as the website
-    const tagIds = (Array.isArray(settings?.stayTypes?.extra) ? settings.stayTypes.extra : []).map(e => e?.id).filter(Boolean)
+    const tagIds = [...new Set(['tag:villa', 'tag:hotel' /* always there */, ...(Array.isArray(settings?.stayTypes?.extra) ? settings.stayTypes.extra : []).map(e => e?.id).filter(Boolean)])]
     const KINDS = ['farm', 'hotel', ...tagIds]
     const kindOfProp = p => {
       const t = (p.propertyType ?? '').trim()

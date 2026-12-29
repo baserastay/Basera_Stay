@@ -4,24 +4,26 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { EmptyState } from '../components/Placeholder'
 import type { PropertyItem } from '@/lib/types'
 import { isHotelStay } from '@/lib/urls'
-import { sourceLogo } from '@/lib/platforms'
+import SourceIcon from './SourceIcon'
 import { ask, tell } from './askDialog'
 import { api, fmt, fmtDay } from './BackendPanels'
 import { CSS as BKC_CSS, FoldButton, MonthHead, MonthWeeks, thisMonth, type Bar } from './BookingCalendar'
 import { loadBookingDates, nightsOf, setOpenDates, type BookingDates } from './BookingsPanel'
+import type { BookingStart } from './OverviewBookings'
 import { canBeNoShow, markNoShow } from './noShow'
 import PlatformDialog, { removePlatformBooking, rupees, type PlatformBooking } from './PlatformDialog'
 
 type Who = { room: string; day: string; by: string; at: string }
 const LOOK = {
-  direct: { bg: '#e76624', name: 'Offline booking' },
+  direct: { bg: '#f3efe4', name: 'Offline booking' },
   platform: { bg: '#338ced', name: 'Other platform' },
-  hand: { bg: '#d9c9a8', name: 'Blocked by hand' },
+  hand: { bg: '#9aa5a0', name: 'Blocked by hand' },
 }
 const addDay = (k: string, n = 1) => { const d = new Date(k + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 const nightsText = (n: number) => `${n} night${n === 1 ? '' : 's'}`
 
-export default function AvailabilityPanel({ p, calName, room, dates, setDates, bookings, onBookings, properties, savedVersion }: {
+export default function AvailabilityPanel({ p, calName, room, dates, setDates, bookings, onBookings, properties, savedVersion, onNew }: {
+  onNew: (start: BookingStart) => void // opens the offline booking form in the Bookings tab
   p: PropertyItem; calName: string; room: string // '' = whole property
   dates: string[]; setDates: (v: string[]) => void // blocked by hand: kept with Save changes
   bookings: BookingDates[]; onBookings: (v: BookingDates[]) => void; properties: PropertyItem[]; savedVersion?: string
@@ -101,13 +103,17 @@ export default function AvailabilityPanel({ p, calName, room, dates, setDates, b
     setFrom(''); setTo('')
   }
 
-  // list: hand-blocked dates in a row with the same name are one line
+  // list: hand-blocked dates in a row with the same name are one line, until the admin splits them: every night can be another guest
+  const [split, setSplit] = useState<string[]>([])
   type Run = { from: string; to: string; days: string[]; w?: Who }
   const runs: Run[] = []
   for (const d of dates.filter(d => d >= today).sort()) {
     const w = whoOf(d), prev = runs[runs.length - 1]
-    if (prev && addDay(prev.to) === d && !!prev.w === !!w && prev.w?.by === w?.by) { prev.to = d; prev.days.push(d) } else runs.push({ from: d, to: d, days: [d], w })
+    if (prev && addDay(prev.to) === d && !!prev.w === !!w && prev.w?.by === w?.by && !(split.includes(prev.to) && split.includes(d))) { prev.to = d; prev.days.push(d) } else runs.push({ from: d, to: d, days: [d], w })
   }
+  const besideSplit = (r: Run) => split.includes(r.from) && dates.some(d => split.includes(d) && (addDay(d) === r.from || addDay(r.to) === d))
+  /** all split nights next to this one, to show them as one line again */
+  const joined = (d: string) => { const out = [d]; for (let x = addDay(d, -1); split.includes(x); x = addDay(x, -1)) out.push(x); for (let x = addDay(d); split.includes(x); x = addDay(x)) out.push(x); return out }
   const [form, setForm] = useState<{ start: Partial<PlatformBooking>; run?: Run } | null>(null)
   const refresh = async () => { const r = await loadBookingDates(); if (r.ok) onBookings(r.data) }
   const rows = [
@@ -123,7 +129,10 @@ export default function AvailabilityPanel({ p, calName, room, dates, setDates, b
         <div><label htmlFor={uid + 'to'}>To</label><input id={uid + 'to'} type="date" value={to} min={from} aria-invalid={!!rangeErr} onChange={e => { setTo(e.target.value); setRangeErr('') }} /></div>
         <button type="button" onClick={() => blockRange(true)}>Block these dates</button>
         <button type="button" onClick={() => blockRange(false)}>Make available</button>
-        <button type="button" className="go" onClick={() => setForm({ start: { propertyId: p.id, room, checkIn: from, checkOut: to > from ? to : '' } })}>+ Add platform booking</button>
+        <div className="avl-add">
+          <button type="button" className="go" onClick={() => setForm({ start: { propertyId: p.id, room, checkIn: from, checkOut: to > from ? to : '' } })}>+ Add platform booking</button>
+          <button type="button" className="go" onClick={() => onNew({ propertyId: p.id, room, checkIn: from, checkOut: to > from ? to : '' })}>+ Add new booking</button>
+        </div>
         {rangeErr && <p role="alert">{rangeErr}</p>}
       </div>
       <section aria-label="Availability calendar" className="bkc">
@@ -147,7 +156,7 @@ export default function AvailabilityPanel({ p, calName, room, dates, setDates, b
             <li key={key} style={{ borderLeftColor: LOOK[kind].bg }}>
               <div className="avl-main">
                 <b className="avl-when">{b ? `${fmtDay(b.checkIn)} to ${fmtDay(b.checkOut)}` : run!.from === run!.to ? fmtDay(run!.from) : `${fmtDay(run!.from)} to ${fmtDay(run!.to)}`}</b> <span className="avl-n">{nightsText(n)}</span>
-                <div className="avl-who">{b?.platform && sourceLogo(b.ref) && <span className="avl-logo"><img src={sourceLogo(b.ref)} alt="" loading="lazy" /></span>}<span className="avl-tag" style={{ background: LOOK[kind].bg }}>{b ? b.ref : LOOK.hand.name}</span>{b && <span>{b.guestName}{b.platform?.room ? `, ${b.platform.room}` : ''}</span>}{b?.platform && <span>{rupees(Number(b.platform.amount))}</span>}</div>
+                <div className="avl-who">{b && <SourceIcon kind={b.kind} source={b.ref} size={24} title={b.kind === 'direct' ? 'Offline' : b.ref} />}<span className="avl-tag" style={{ background: LOOK[kind].bg }}>{b ? b.ref : LOOK.hand.name}</span>{b && <span>{b.guestName}{b.platform?.room ? `, ${b.platform.room}` : ''}</span>}{b?.platform && <span>{rupees(Number(b.platform.amount))}</span>}</div>
                 <div className="avl-by">{b || run!.w
                   ? (by ? <>{b ? 'Added' : 'Blocked'} by <b>{by}</b>, {fmt(at)}</> : `${b ? `Added ${fmt(at)}. ` : ''}The name was not kept at that time.`)
                   : who ? <b className="avl-new">Not saved yet. Click Save changes to block it on the website.</b> : ''}</div>
@@ -156,9 +165,12 @@ export default function AvailabilityPanel({ p, calName, room, dates, setDates, b
                 {b && canBeNoShow(b.checkIn) && <button type="button" className="ab" onClick={async () => { if (await markNoShow({ ...b, suggested: b.received, max: b.total })) refresh() }}>Guest did not come</button>}
                 {b?.platform && <><button type="button" className="ab" onClick={() => setForm({ start: { ...b.platform!, id: b.id, propertyId: p.id, guestName: b.guestName, checkIn: b.checkIn, checkOut: b.checkOut } })}>Edit</button>
                   <button type="button" className="ab ab-del" onClick={async () => { if (await removePlatformBooking({ id: b.id, platform: b.ref, guestName: b.guestName, synced: b.platform?.synced }, m => tell('The booking was not removed', m))) refresh() }}>Remove</button></>}
-                {run && <><button type="button" className="ab" onClick={() => setForm({ start: { propertyId: p.id, room, checkIn: run.from, checkOut: addDay(run.to) }, run })}>Add booking details</button>
+                {run && <><button type="button" className="ab" onClick={() => setForm({ start: { propertyId: p.id, room, checkIn: run.from, checkOut: addDay(run.to) }, run })}>Add platform booking</button>
+                  <button type="button" className="ab" onClick={() => onNew({ propertyId: p.id, room, checkIn: run.from, checkOut: addDay(run.to), replacesBlock: true })}>Add offline booking</button>
                   <button type="button" className="ab" onClick={() => freeDays(run.days)}>Make available</button></>}
               </div>
+              {run && run.days.length > 1 && <div className="avl-split"><span>Different guests on these nights?</span><button type="button" className="ab" onClick={() => setSplit(l => Array.from(new Set([...l, ...run.days])))}>Split into single nights</button></div>}
+              {run && besideSplit(run) && <div className="avl-split"><span>Only this night: {fmtDay(run.from)} to {fmtDay(addDay(run.to))}. Its booking leaves the other nights blocked.</span><button type="button" className="ab" onClick={() => { const together = joined(run.from); setSplit(l => l.filter(d => !together.includes(d))) }}>Show together again</button></div>}
               {b && !hotel && b.openDates.length > 0 && <div role="group" aria-label={`Dates of ${b.ref} opened on the website`} className="avl-open">
                 <b>⚠ Opened on the website:</b>
                 {b.openDates.map(d => { const day = d.split('-').reverse().join('/'); return <button key={d} type="button" className="avl-chip" title="Show as booked again" aria-label={`Remove ${day}: show it as booked again`} onClick={() => sendOpen([d], false)}>{day} <span aria-hidden="true">✕</span></button> })}
@@ -187,9 +199,10 @@ const CSS = `
 .avl-bar input{width:100%;height:44px;box-sizing:border-box;padding:0 12px;border:1px solid #e4dccf;border-radius:10px;font:inherit;font-size:14px;background:#fffdf9}
 .avl-bar button{height:44px;padding:0 16px;border-radius:10px;border:1px solid #d9cdb8;background:#fff;color:#3b3328;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
 .avl-bar button:hover{background:#faf6ee}
-.avl-bar .go{margin-left:auto;background:#1f3d2b;border-color:#1f3d2b;color:#fff}.avl-bar .go:hover{background:#2a5139}
+.avl-bar>.avl-add{flex:0 1 auto;display:flex;flex-wrap:wrap;gap:10px;margin-left:auto}
+.avl-bar .go{background:#1f3d2b;border-color:#1f3d2b;color:#fff}.avl-bar .go:hover{background:#2a5139}
 .avl-bar p{flex-basis:100%;margin:0;color:#a3352a;font-size:14px;font-weight:600}
-@media (max-width:640px){.avl-bar>div{flex:1 1 100%}.avl-bar button{flex:1 1 110px;padding:0 4px;font-size:13px;white-space:nowrap}.avl-bar .go{margin-left:0;flex-basis:100%}.avl-acts{width:100%}.avl-acts .ab{flex:1}}
+@media (max-width:640px){.avl-bar>div{flex:1 1 100%}.avl-bar button{flex:1 1 110px;padding:0 4px;font-size:13px;white-space:nowrap}.avl-bar>.avl-add{flex:1 1 100%;margin-left:0}.avl-acts{width:100%}.avl-acts .ab{flex:1}}
 `
 
 const DARK_CSS = `
@@ -203,13 +216,13 @@ const DARK_CSS = `
 .avl-main{flex:1 1 260px;min-width:0;font-size:14px;line-height:1.5}
 .avl-when{font-size:15.5px}.avl-n{color:var(--soft);margin-left:6px}
 .avl-who{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:6px 0 4px;overflow-wrap:anywhere}
-.avl-logo{display:grid;place-items:center;height:26px;padding:0 8px;border-radius:7px;background:#fff}.avl-logo img{display:block;max-width:60px;max-height:18px;object-fit:contain}
 .avl-tag{padding:2px 10px;border-radius:999px;font-size:12.5px;font-weight:700;color:#10160f}
 .avl-by{font-size:13px;color:var(--soft)}.avl-by b{color:#f3f1ea}.avl-by .avl-new{color:#f0d592}
 .avl-acts{display:flex;flex-wrap:wrap;gap:8px}
 .avl .bkc .ab{border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.07);color:#f3f1ea;font-size:13.5px;font-weight:600}
 .avl .bkc .ab:hover{background:rgba(255,255,255,.16)}
 .avl .bkc .ab-del{color:#ffb4b0;border-color:rgba(255,180,176,.5)}
+.avl-split{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:13.5px;color:var(--soft)}
 .avl-open{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13.5px;color:var(--soft)}
 .avl-open>b{color:#ffb4b0}
 .avl .bkc .avl-chip{display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,180,176,.6);background:none;color:#ffb4b0;font-weight:600}

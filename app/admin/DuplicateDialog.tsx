@@ -20,7 +20,7 @@ export function duplicateOf(src: PropertyItem, id: string, title: string): Prope
     code: '',                      // automatic code (BAS + id) until you set one
     images: [], coverImage: '', imageAlts: {}, // photos are of the original place
     bookedDates: [],                // the original's bookings are not the copy's
-    wifiName: '', wifiPassword: '', caretakerName: '', caretakerPhone: '', upiId: '', upiName: '', // per place
+    wifiName: '', wifiPassword: '', caretakerName: '', caretakerPhone: '', upiId: '', upiName: '', upiQr: '', stayInfo: {}, // per place
     mapUrl: '',                     // exact location link is per place (the address text is kept)
     airbnbUrl: '', mmtUrl: '', bookingUrl: '',
     listings: (Array.isArray(src.listings) ? src.listings : []).map(l => ({ ...l, url: '' })), // keep the platforms, empty links
@@ -69,7 +69,7 @@ export default function DuplicateDialog({ source, all, onCancel, onCreate }: Pro
           <h2 id="dup-title" style={{ margin: 0, fontSize: 20, color: '#1f1f1f' }}>⧉ Duplicate property</h2>
           <p style={{ margin: '6px 0 0', fontSize: 14, color: '#6b5e4b' }}>Make a new property from <b>{source.title}</b>. The original is not changed.</p>
         </div>
-        <form onSubmit={e => { e.preventDefault(); create() }} style={{ padding: '14px 26px 0' }}>
+        <form data-tabfill onSubmit={e => { e.preventDefault(); create() }} style={{ padding: '14px 26px 0' }}>
           <label htmlFor="dup-name" style={{ display: 'block', fontWeight: 600, fontSize: 14, marginBottom: 6 }}>Name of the new property *</label>
           <input id="dup-name" ref={input} value={name} onChange={e => setName(e.target.value)} maxLength={150} placeholder="e.g. Green Valley Farm"
             aria-invalid={!!(typed && problem)} aria-describedby="dup-msg"

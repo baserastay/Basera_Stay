@@ -15,6 +15,7 @@ import { meRouter } from './modules/users/user.routes.js'
 import { publicPropertyRouter } from './modules/properties/property.routes.js'
 import { settingsRouter } from './modules/settings/settings.routes.js'
 import { publicEnquiryRouter } from './modules/enquiries/enquiry.routes.js'
+import { visitRouter } from './modules/leads/lead.routes.js'
 import { publicBookingRouter } from './modules/bookings/booking.routes.js'
 import { publicChannelRouter } from './modules/channels/channel.routes.js'
 import { adminRouter } from './modules/admin/admin.routes.js'
@@ -36,11 +37,11 @@ export function createApp() {
     credentials: true,
   }))
   app.use(compression())
-  // Small JSON bodies everywhere; only the admin panel's full save (PUT /api/content) may be big
+  // Small JSON bodies everywhere; only the admin panel's full save (PUT /api/content) and a property draft may be big
   const json = express.json({ limit: '200kb' }), bigJson = express.json({ limit: '5mb' })
   // (anonymous callers never get the big limit: without a login cookie / token the save is refused anyway)
   const hasLogin = req => !!req.headers.authorization || (req.headers.cookie ?? '').includes(`${env.COOKIE_NAME}=`)
-  app.use((req, res, next) => (req.method === 'PUT' && /^\/api\/content\/?$/.test(req.path) && hasLogin(req) ? bigJson : json)(req, res, next))
+  app.use((req, res, next) => (req.method === 'PUT' && /^\/api\/(content|v1\/admin\/property-drafts\/\d+)\/?$/.test(req.path) && hasLogin(req) ? bigJson : json)(req, res, next))
   app.use(cookieParser())
   if (env.NODE_ENV !== 'test') app.use(morgan(env.isProd ? 'combined' : 'dev'))
 
@@ -78,7 +79,7 @@ export function createApp() {
   // Whatever a logged-in user changed (property, dates, texts…) is on the website at once: the cached public answers are
   // dropped before the answer to the change is sent.
   app.use('/api', (req, res, next) => {
-    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || redisState() === 'off') return next()
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || redisState() === 'off' || req.path.startsWith('/v1/admin/property-drafts')) return next() // drafts are not on the website
     const end = res.end
     res.end = function (...a) {
       res.end = end
@@ -95,6 +96,7 @@ export function createApp() {
   v1.use('/properties', publicPropertyRouter)
   v1.use('/settings', settingsRouter)
   v1.use('/enquiries', publicEnquiryRouter)
+  v1.use('/visits', visitRouter)
   v1.use('/bookings', publicBookingRouter)
   v1.use('/channels', publicChannelRouter)
   v1.use('/admin/uploads', uploadRouter)

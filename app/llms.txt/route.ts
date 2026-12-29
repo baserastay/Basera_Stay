@@ -1,5 +1,6 @@
 // /llms.txt — a plain-text summary of the website for AI search and answer engines (ChatGPT, Claude, Perplexity…).
 // Built from the live admin content, so it lists exactly the stays shown on the website.
+import { ratesText } from '@/lib/pricing'
 import { getInitialContent } from '@/lib/serverContent'
 import { propertyPath } from '@/lib/urls'
 import { textOf } from '@/lib/texts/groups'
@@ -44,7 +45,7 @@ export async function GET() {
       const kind = kinds.get(stayKind(p, c?.stayTypes ?? null))
       const facts = [
         kind?.one, clean(p.location), p.bedrooms ? `${p.bedrooms} bedrooms` : '', p.bathrooms ? `${p.bathrooms} bathrooms` : '',
-        clean(p.guests) ? `guests: ${clean(p.guests)}` : '', p.showPool ? clean(p.poolLabel) || 'swimming pool' : '', clean(p.price || p.cardPrice), (p.roomTypes ?? []).length ? `rooms: ${(p.roomTypes ?? []).map(r => `${clean(r.name)} ₹${r.price}`).join(', ')}` : '',
+        clean(p.guests) ? `guests: ${clean(p.guests)}` : '', p.showPool ? clean(p.poolLabel) || 'swimming pool' : '', ratesText(p) || clean(p.price || p.cardPrice), (p.roomTypes ?? []).length ? `rooms: ${(p.roomTypes ?? []).map(r => `${clean(r.name)} ${r.price > 0 ? `₹${r.price}` : '(price on request)'}`).join(', ')}` : '',
       ].filter(Boolean).join(' · ')
       lines.push(`- [${clean(p.title || p.cardTitle)}](${SITE_URL}${propertyPath(p, c?.properties ?? [])}): ${facts}`)
       if (p.amenities?.length) lines.push(`  Amenities: ${p.amenities.map(clean).filter(Boolean).join(', ')}`)

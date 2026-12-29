@@ -144,6 +144,8 @@ ALTER TABLE properties ADD COLUMN IF NOT EXISTS "imageAlts" jsonb NOT NULL DEFAU
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS slug text NOT NULL DEFAULT '';
 -- Hotel room categories: [{ "name": "Deluxe", "price": 3500, "count": 4, "guests": 2, "features": "King bed · City view" }]
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS "roomTypes" jsonb NOT NULL DEFAULT '[]';
+-- Admin → Pricing: { mode, price, weekendPrice, included, extraPerson, minGuests, weekendDays } (NULL = not set; hotels: prices are in "roomTypes")
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS pricing jsonb;
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS beds double precision NOT NULL DEFAULT 0;
 -- Admin-only strict rules of one property (NULL = not filled yet, see utils/strictRules.js) and the common ones per type
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS "strictRules" jsonb;
@@ -157,6 +159,8 @@ ALTER TABLE properties ADD COLUMN IF NOT EXISTS "caretakerPhone" text NOT NULL D
 -- Admin only: where guests of this property pay (UPI ID or UPI number) and the name on that account
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS "upiId" text NOT NULL DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS "upiName" text NOT NULL DEFAULT '';
+-- picture of the owner's own QR code, shown on the payment page and in the reminder email
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS "upiQr" text NOT NULL DEFAULT '';
 -- Website texts edited in Admin → Website Texts ({ "page.key": "text" }; a missing key = built-in default)
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS texts jsonb NOT NULL DEFAULT '{}';
 
@@ -257,6 +261,28 @@ ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "dieselMode" text NOT NUL
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "extrasAmount" integer NOT NULL DEFAULT 0;
 -- money received after the token: [{ id, amount, date, mode, by }]
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payments jsonb NOT NULL DEFAULT '[]';
+-- last payment reminder sent to the guest, and how: 'email' or 'whatsapp' (= the chat was opened with the message)
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "remindedAt" timestamptz;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "remindedVia" text NOT NULL DEFAULT '';
+-- Bookings → Guest details: { address, mapUrl, speaker, note } for the check-in message; and when a guest's chat was opened with it
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS "stayInfo" jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "detailsSentAt" timestamptz;
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "detailsSentAt" timestamptz;
+-- the property and check-in the sent details were about: after a change they have to be sent again
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "detailsFor" text NOT NULL DEFAULT '';
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "detailsFor" text NOT NULL DEFAULT '';
+-- "Mark as sent": the admin says that the message opened in WhatsApp was really sent. Empty again when the chat is opened anew
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "detailsDoneAt" timestamptz;
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "detailsDoneAt" timestamptz;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "remindedDoneAt" timestamptz;
+-- Bookings → Details → Messages: texts to guests. 'checkin' and 'payment' only when the admin changed them (the originals are in lib/guestMessage.ts)
+CREATE TABLE IF NOT EXISTS guest_messages (
+  id text PRIMARY KEY,
+  name text NOT NULL,
+  text text NOT NULL,
+  "createdAt" timestamptz NOT NULL DEFAULT now(),
+  "updatedAt" timestamptz NOT NULL DEFAULT now()
+);
 -- Admin → Notes & Finance ("propertyId" '' = general, not for one property)
 CREATE TABLE IF NOT EXISTS finance_entries (
   id text PRIMARY KEY,
@@ -288,6 +314,16 @@ CREATE TABLE IF NOT EXISTS notes (
   pinned boolean NOT NULL DEFAULT false,
   "doneAt" timestamptz,
   "createdBy" text NOT NULL DEFAULT '',
+  "createdAt" timestamptz NOT NULL DEFAULT now(),
+  "updatedAt" timestamptz NOT NULL DEFAULT now()
+);
+-- Properties being added that are not created yet (Draft Properties, modules/drafts). id = the id the property will get
+CREATE TABLE IF NOT EXISTS property_drafts (
+  id text PRIMARY KEY,
+  data jsonb NOT NULL,
+  rev integer NOT NULL DEFAULT 1,
+  "createdBy" text NOT NULL DEFAULT '',
+  "updatedBy" text NOT NULL DEFAULT '',
   "createdAt" timestamptz NOT NULL DEFAULT now(),
   "updatedAt" timestamptz NOT NULL DEFAULT now()
 );
@@ -425,6 +461,75 @@ ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "drivePdfFor" timestamptz;
 -- which place a pasted Google Maps link is about (utils/directions.js)
 CREATE TABLE IF NOT EXISTS map_places (url text PRIMARY KEY, place text NOT NULL, "nameOnly" boolean NOT NULL DEFAULT false, at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS drive_deletes (id text PRIMARY KEY, kind text NOT NULL, at timestamptz NOT NULL DEFAULT now());
+
+-- ---- leads (Admin → Leads, modules/leads). category = step inside its section, stage = the same for all sections (lead.catalog.js) ----
+CREATE TABLE IF NOT EXISTS leads (
+  id text PRIMARY KEY,
+  source text NOT NULL,
+  category text NOT NULL,
+  stage text NOT NULL,
+  tags jsonb NOT NULL DEFAULT '[]',
+  name text NOT NULL,
+  phone text NOT NULL DEFAULT '',
+  whatsapp text NOT NULL DEFAULT '',
+  email text NOT NULL DEFAULT '',
+  campaign text NOT NULL DEFAULT '',
+  property text NOT NULL DEFAULT '',
+  budget text NOT NULL DEFAULT '',
+  location text NOT NULL DEFAULT '',
+  requirements text NOT NULL DEFAULT '',
+  priority text NOT NULL DEFAULT 'warm' CHECK (priority IN ('hot', 'warm', 'cold')),
+  "assignedTo" text NOT NULL DEFAULT '',
+  "leadDate" text NOT NULL,
+  "lastFollowUp" text NOT NULL DEFAULT '',
+  "nextFollowUp" text NOT NULL DEFAULT '',
+  "waitingFor" text NOT NULL DEFAULT '' CHECK ("waitingFor" IN ('', 'customer', 'decision')),
+  "visitDate" text NOT NULL DEFAULT '',
+  "visitAt" timestamptz,
+  "convertedAt" timestamptz,
+  "lostReason" text NOT NULL DEFAULT '',
+  "enquiryId" text,
+  "createdBy" text NOT NULL DEFAULT '',
+  "createdAt" timestamptz NOT NULL DEFAULT now(),
+  "updatedAt" timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS leads_section_idx ON leads (source, category);
+CREATE INDEX IF NOT EXISTS leads_next_idx ON leads ("nextFollowUp");
+CREATE INDEX IF NOT EXISTS leads_date_idx ON leads ("leadDate");
+CREATE UNIQUE INDEX IF NOT EXISTS leads_enquiry_idx ON leads ("enquiryId") WHERE "enquiryId" IS NOT NULL;
+-- the same person is found by the last 10 digits of either number
+CREATE INDEX IF NOT EXISTS leads_phone_idx ON leads (right(regexp_replace(phone, '\\D', '', 'g'), 10));
+CREATE INDEX IF NOT EXISTS leads_whatsapp_idx ON leads (right(regexp_replace(whatsapp, '\\D', '', 'g'), 10));
+-- everything that happened with a lead, oldest first. kind: created, follow_up, change, enquiry
+CREATE TABLE IF NOT EXISTS lead_events (
+  id text PRIMARY KEY,
+  "leadId" text NOT NULL REFERENCES leads (id) ON DELETE CASCADE,
+  kind text NOT NULL,
+  channel text NOT NULL DEFAULT '',
+  note text NOT NULL DEFAULT '',
+  "from" text NOT NULL DEFAULT '',
+  "to" text NOT NULL DEFAULT '',
+  "assignedTo" text NOT NULL DEFAULT '',
+  day text NOT NULL,
+  by text NOT NULL DEFAULT '',
+  at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS lead_events_lead_idx ON lead_events ("leadId", at);
+CREATE INDEX IF NOT EXISTS lead_events_day_idx ON lead_events (day) WHERE kind = 'follow_up';
+-- when this enquiry was put into the leads (empty = from before the leads existed). Stays when the lead is deleted: it is not offered again
+ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS "leadAt" timestamptz;
+-- One visit to the website, without name, number or IP address (the id lives in the browser tab only). Deleted after 90 days
+CREATE TABLE IF NOT EXISTS lead_visits (
+  id text PRIMARY KEY,
+  pages jsonb NOT NULL DEFAULT '[]',
+  clicked text NOT NULL DEFAULT '',
+  source text NOT NULL DEFAULT '',
+  campaign text NOT NULL DEFAULT '',
+  "leadAt" timestamptz,
+  "createdAt" timestamptz NOT NULL DEFAULT now(),
+  "updatedAt" timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS lead_visits_created_idx ON lead_visits ("createdAt" DESC);
 
 -- background work (utils/jobs.js)
 CREATE TABLE IF NOT EXISTS jobs (

@@ -28,8 +28,8 @@ img, video, iframe { max-width: 100%; }
 
   /* footer links: comfortable 44px rows */
   .ft-link { display: inline-flex !important; align-items: center; justify-content: center; min-height: 44px; padding: 0 12px; }
-  /* room for the floating Instagram / WhatsApp buttons (44px + 12px offset) so they never cover the copyright line */
-  footer { padding-bottom: 68px; }
+  /* room for the floating WhatsApp button and the chat robot (82px + 8px offset) so they never cover the copyright line */
+  footer { padding-bottom: 96px; }
 
   /* contact page: the full form below is used on phones (no second mini-form in the hero) */
   .contact-hero-form-container { display: none !important; }

@@ -32,7 +32,7 @@ test('booking form: summary, ticks and save button on every screen size', async 
 
 test('add new property: all six steps fit on every screen size', async () => {
   const page = await newPage(); page.setDefaultTimeout(8000); await page.setViewportSize({ width: 1366, height: 900 }); await uiLogin(page)
-  await page.locator('nav.adm-tabs button', { hasText: 'Properties' }).click(); await page.getByRole('button', { name: /add (new )?property/i }).first().click()
+  await page.locator('nav.adm-tabs button', { hasText: 'Properties & Availability' }).click(); await page.getByRole('button', { name: /add (new )?property/i }).first().click()
   const w = page.getByRole('dialog', { name: 'Add new property' })
   for (const [n, width, height] of SIZES) {
     await page.setViewportSize({ width, height })

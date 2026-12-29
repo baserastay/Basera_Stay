@@ -4,6 +4,7 @@ import { ApiError } from '../../utils/ApiError.js'
 import { propertyRepository } from '../properties/property.repository.js'
 import { isDuplicate } from '../../config/db.js'
 import { notifyWhatsApp } from '../../utils/whatsapp.js'
+import { leadService } from '../leads/lead.service.js'
 import { maxGuestsOf } from '../../utils/people.js'
 
 const guestsLow = v => { const n = Number((v ?? '').match(/\d+/)?.[0]); return n > 0 ? n : null }
@@ -15,7 +16,7 @@ export const enquiryService = {
   // The same form sent again within 10 minutes (double click, retry, page reload) returns the first enquiry.
   // A unique index on dedupeKey makes this hold even for requests arriving at the same moment.
   async create(data, user) {
-    const { website, ...rest } = data
+    const { website, visit, ...rest } = data
     // never accept more people than the property allows (the website forms check this too; this stops anything that skips them)
     if (rest.propertyId && rest.guests) {
       const p = await propertyRepository.findByPublicId(rest.propertyId)
@@ -30,6 +31,8 @@ export const enquiryService = {
     for (let attempt = 0; ; attempt++) {
       try {
         const created = await repo.create({ ...rest, user: user?._id, dedupeKey })
+        // also a lead (Admin → Leads). The enquiry itself is stored already: a problem here must not turn the guest away
+        await leadService.fromEnquiry(created, { visit }).catch(e => console.error('Enquiry could not be added to the leads:', e?.message ?? e))
         notifyWhatsApp(created) // only for new enquiries, not repeats; runs in the background
         return created
       }

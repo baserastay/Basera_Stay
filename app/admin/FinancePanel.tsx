@@ -1,6 +1,7 @@
 'use client'
 // Admin → Notes & Finance, property by property: first a card per property, inside it its expenses, revenue and notes with reminders. Looks like Revenue.
 // Money received for bookings (month of the check-in, like in Revenue) and their diesel come in by themselves; everything else is typed here.
+import SourceIcon from './SourceIcon'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Skeleton } from '../components/Placeholder'
 import type { SiteContent } from '@/lib/types'
@@ -174,7 +175,7 @@ function Lines({ lines, onJump, onEdit, onRepeat, onDelete }: { lines: Line[]; o
     <ul>
       {lines.map(l => (
         <li key={l.kind + l.id}>
-          <span className="fn-what"><b>{l.category}</b>{l.booking ? (l.booking.kind === 'direct' ? <button type="button" className="rv-guest" onClick={() => onJump({ id: l.booking!.id })}>{l.details}</button> : <span>{l.details}</span>) : <>{l.entry?.paidTo && <span>Paid to {l.entry.paidTo}</span>}{l.details && <span>{l.details}</span>}</>}
+          <span className="fn-what"><b>{l.booking && <SourceIcon kind={l.booking.kind} source={l.booking.source} title={l.booking.source} />}{l.category}</b>{l.booking ? (l.booking.kind === 'direct' ? <button type="button" className="rv-guest" onClick={() => onJump({ id: l.booking!.id })}>{l.details}</button> : <span>{l.details}</span>) : <>{l.entry?.paidTo && <span>Paid to {l.entry.paidTo}</span>}{l.details && <span>{l.details}</span>}</>}
             {!!l.entry?.items.length && <details className="fn-list"><summary>{l.entry.items.length} item{l.entry.items.length === 1 ? '' : 's'}</summary><table><tbody>{l.entry.items.map((i, n) => <tr key={n}><td>{i.name}</td><td>{i.qty} × {rs(i.price)}</td><td>{rs(paise(i) / 100)}</td></tr>)}</tbody></table></details>}</span>
           <span className="fn-meta"><span>{show(l.date)}{l.mode && `, ${l.mode}`}</span>{!!l.pending && <Badge text={`${rs(l.pending)} pending`} tone="amber" />}</span>
           <b className={'fn-amt ' + l.kind}>{l.kind === 'income' ? '+' : '−'} {rs(l.amount)}</b>

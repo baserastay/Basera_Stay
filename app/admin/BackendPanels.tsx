@@ -217,12 +217,11 @@ function AvailabilityStrip({ days }: { days: PropStat['next30Days'] }) {
   )
 }
 
-function RecentEnquiries({ list, onAll }: { list: EnqRecent[]; onAll: () => void }) {
+function RecentEnquiries({ list }: { list: EnqRecent[] }) {
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'baseline', marginBottom: 8 }}>
         <b style={{ fontSize: 15 }}>Latest enquiries</b>
-        <button className="ab ab-ghost" style={{ marginLeft: 'auto', height: 28 }} onClick={onAll}>View all →</button>
       </div>
       {list.length === 0 ? <EmptyState plain icon="✉️" title="No enquiries yet." /> : (
         <div style={{ display: 'grid', gap: 2, gridTemplateColumns: 'minmax(0, 1fr)' }}>
@@ -242,7 +241,7 @@ function RecentEnquiries({ list, onAll }: { list: EnqRecent[]; onAll: () => void
   )
 }
 
-export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, stayTypes, onDiscard }: { report: (ids: string[] | null, label: string, reload: () => void) => React.ReactNode /* null = every property */; onGo: (tab: 'enquiries' | 'users' | 'properties' | 'bookings' | 'channels') => void; onOpenProperty: (id: string) => void; unsaved?: boolean; stayTypes?: StayTypes; onDiscard?: () => void }) {
+export function DashboardPanel({ report, unsaved = false, stayTypes }: { report: (ids: string[] | null, label: string) => React.ReactNode /* null = every property */; unsaved?: boolean; stayTypes?: StayTypes }) {
   const SK = stayTypesOf(stayTypes)
   const chip = (k: string, small = false) => <span style={{ background: SK.get(k).color, color: 'white', fontSize: 12, fontWeight: 700, padding: small ? '1px 8px' : '3px 10px', borderRadius: 999, whiteSpace: 'nowrap' }}>{SK.get(k).icon} {SK.get(k).one}</span>
   const [res, setRes] = useState<ApiResult<Summary> | null>(null)
@@ -280,7 +279,7 @@ export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, 
   const prop = scope === 'all' || kindScope ? null : s0.propertyStats.find(p => p.id === scope) ?? null
   const kn: Record<string, number> = Object.fromEntries(SK.list.map(k => [k.key, s0.propertyStats.filter(p => p.kind === k.key).length]))
   const usedKinds = SK.list.filter(k => kn[k.key] > 0 && s0.kinds?.[k.key]).map(k => k.key)
-  const collect = (d: Due) => <Tile label="Balance to collect" value={`₹${d.amount.toLocaleString('en-IN')}`} onClick={() => onGo('bookings')} sub={d.bookings ? `from ${d.bookings} offline booking${d.bookings === 1 ? '' : 's'}` : 'Every offline booking is paid in full'} />
+  const collect = (d: Due) => <Tile label="Balance to collect" value={`₹${d.amount.toLocaleString('en-IN')}`} sub={d.bookings ? `from ${d.bookings} offline booking${d.bookings === 1 ? '' : 's'}` : 'Every offline booking is paid in full'} />
   const grid = (min: number): React.CSSProperties => ({ display: 'grid', gap: 16, gridTemplateColumns: `repeat(auto-fit, minmax(min(${min}px, 100%), 1fr))` })
 
   return (
@@ -288,14 +287,13 @@ export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, 
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div style={{ flex: 1, minWidth: 200 }}>
           <h1 style={{ margin: 0, fontSize: 26, color: G }}>Overview</h1>
-          <p style={{ margin: '4px 0 0', color: INK2, fontSize: 14 }}>Bookings, enquiries and what needs your attention. Updated {ago(s.generatedAt)}.</p>
+          <p style={{ margin: '4px 0 0', color: INK2, fontSize: 14 }}>Bookings, enquiries and what needs your attention. This page is only for viewing: to change something, open its section from the menu above. Updated {ago(s.generatedAt)}.</p>
         </div>
-        {/* Refresh = reload the numbers AND undo all unsaved changes (back to what is saved) */}
-        <button className="ab" onClick={() => { onDiscard?.(); load() }} disabled={loading}>{loading ? 'Refreshing…' : '↻ Refresh'}</button>
+        <button className="ab" onClick={() => load()} disabled={loading}>{loading ? 'Refreshing…' : '↻ Refresh'}</button>
       </div>
       {unsaved && (
         <div role="status" style={{ background: '#fbe7c6', color: '#8a5a12', borderRadius: 12, padding: '10px 14px', fontSize: 13, marginBottom: 14 }}>
-          You have unsaved changes. The Overview shows what is saved, so click <b>Save changes</b> to see them here. Click <b>↻ Refresh</b> (or reload the page) to undo all unsaved changes.
+          You have unsaved changes in another section. The Overview shows what is saved. To save or undo them, go back to that section.
         </div>
       )}
 
@@ -336,7 +334,6 @@ export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, 
           {kindScope && (
             <div style={{ ...card, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: SK.get(kindScope).soft, borderLeft: `5px solid ${SK.get(kindScope).color}` }}>
               {chip(kindScope)} <span style={{ fontSize: 14, color: INK2 }}>Showing only {SK.get(kindScope).label.toLowerCase()}: numbers, enquiries and bookings below are for {s.propertyStats.length === 1 ? 'this 1 property' : `these ${s.propertyStats.length} properties`}.</span>
-              <button className="ab" style={{ marginLeft: 'auto' }} onClick={() => setScope('all')}>Show all</button>
             </div>
           )}
           {!kindScope && s0.kinds && usedKinds.length > 1 && (
@@ -351,7 +348,7 @@ export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, 
                       <span style={{ marginLeft: 'auto', fontSize: 12, color: INK3 }}>Details →</span>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8, fontSize: 12, color: INK2 }}>
-                      {([[t.properties.live, t.properties.live === 1 ? 'property' : 'properties'], [`${t.properties.occupancyNext30Days}%`, 'booked · 30d'], [t.properties.occupiedToday, 'booked tonight'], [t.enquiries.new, t.enquiries.new === 1 ? 'new enquiry' : 'new enquiries']] as const).map(([v, l]) => (
+                      {([[t.properties.live, t.properties.live === 1 ? 'property' : 'properties'], [`${t.properties.occupancyNext30Days}%`, 'booked, next 30 days'], [t.properties.occupiedToday, 'booked tonight'], [t.enquiries.new, t.enquiries.new === 1 ? 'new enquiry' : 'new enquiries']] as const).map(([v, l]) => (
                         <div key={l}><div style={{ fontSize: 22, fontWeight: 600, color: '#1f1f1f', fontVariantNumeric: 'tabular-nums' }}>{v}</div>{l}</div>
                       ))}
                     </div>
@@ -362,14 +359,14 @@ export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, 
             </div>
           )}
           <div className="t2" style={grid(210)}>
-            <Tile label="New enquiries" value={s.enquiries.new} onClick={() => onGo('enquiries')} sub={<><Delta now={s.enquiries.last7Days} prev={s.enquiries.prev7Days} /> · {s.enquiries.last7Days} this week</>} />
+            <Tile label="New enquiries" value={s.enquiries.new} sub={<><Delta now={s.enquiries.last7Days} prev={s.enquiries.prev7Days} /> · {s.enquiries.last7Days} this week</>} />
             {collect(s.toCollect)}
             <Tile label="Booked tonight" value={<>{s.properties.occupiedToday}<span style={{ fontSize: 16, color: INK3 }}> / {s.properties.visible}</span></>} sub={`Next 7 days: ${s.properties.occupancyNext7Days}% occupied (${s.properties.bookedNightsNext7Days} ${s.properties.bookedNightsNext7Days === 1 ? 'night' : 'nights'})${s.properties.hidden ? ', without hidden properties' : ''}`} />
-            <Tile label="Properties on website" value={s.properties.visible} onClick={() => onGo('properties')}
+            <Tile label={`Total ${!kindScope ? 'properties' : kindScope === 'farm' ? 'Farmhouse' : SK.get(kindScope).label} live on the Website`} value={s.properties.visible}
               sub={[s.properties.hidden && `${s.properties.hidden} hidden`, s.properties.inRecovery && `${s.properties.inRecovery} in Recovery`, s.properties.needAttention && `${s.properties.needAttention} ${s.properties.needAttention === 1 ? 'needs' : 'need'} attention`].filter(Boolean).join(' · ') || 'All live and complete'} />
           </div>
 
-          {report(kindScope ? s.propertyStats.map(p => p.id) : null, kindScope ? SK.get(kindScope).label : 'All properties', () => load(true))}
+          {report(kindScope ? s.propertyStats.map(p => p.id) : null, kindScope ? SK.get(kindScope).label : 'All properties')}
 
           <div style={grid(340)}>
             <div style={card}><DailyBars data={s.enquiries.daily} title="Enquiries per day" />
@@ -380,7 +377,7 @@ export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, 
                 <span style={{ marginLeft: 'auto' }}>{s.enquiries.total} total</span>
               </div>
             </div>
-            <div style={card}><RecentEnquiries list={s.enquiries.recent} onAll={() => onGo('enquiries')} /></div>
+            <div style={card}><RecentEnquiries list={s.enquiries.recent} /></div>
           </div>
 
           {/* every property at a glance */}
@@ -448,14 +445,12 @@ export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, 
                     <li key={'c' + p.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap', fontSize: 13 }}>
                       <span aria-hidden="true">🔗</span>
                       <span style={{ flex: '1 1 180px' }}><b>{p.title}</b>{p.channelIssues!.map(t => <span key={t} style={{ display: 'block', color: INK2 }}>{t}.</span>)}</span>
-                      <button className="ab" style={{ height: 30 }} aria-label={`Open Channel Manager for ${p.title}`} onClick={() => onGo('channels')}>Channel Manager</button>
                     </li>
                   ))}
                   {s.propertyStats.filter(p => p.issues.length).map(p => (
                     <li key={p.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap', fontSize: 13 }}>
                       <span aria-hidden="true">⚠️</span>
                       <span style={{ flex: '1 1 180px' }}><b>{p.title}</b><br /><span style={{ color: INK2 }}>{p.issues.join(' · ')}</span></span>
-                      <button className="ab" style={{ height: 30 }} onClick={() => onOpenProperty(p.id)}>Fix</button>
                     </li>
                   ))}
                 </ul>
@@ -469,7 +464,6 @@ export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, 
                 <div><div style={{ fontSize: 22, fontWeight: 600, color: '#1f1f1f' }}>{s.users.newLast7Days}</div>new this week</div>
                 <div><div style={{ fontSize: 22, fontWeight: 600, color: '#1f1f1f' }}>{s.users.blocked}</div>blocked</div>
               </div>
-              <button className="ab" style={{ marginTop: 12 }} onClick={() => onGo('users')}>Manage admin team →</button>
               {s.enquiries.unassigned > 0 && <p style={{ fontSize: 12, color: INK3, margin: '12px 0 0' }}>{s.enquiries.unassigned} enquir{s.enquiries.unassigned === 1 ? 'y' : 'ies'} came from the general contact form (no property chosen).</p>}
             </div>
           </div>
@@ -487,19 +481,16 @@ export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, 
               </div>
               <div style={{ fontSize: 13, color: INK2, marginTop: 4 }}>📍 {prop.location || '—'} · {prop.price || 'No price'} · 📷 {prop.photos}</div>
             </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <a className="ab" href={`/property/${prop.id}`} target="_blank" rel="noreferrer">View on site</a>
-            </div>
           </div>
 
           <div className="t2" style={grid(200)}>
-            <Tile label="New enquiries" value={prop.enquiries.new} sub={<><Delta now={prop.enquiries.last7Days} prev={prop.enquiries.prev7Days} /> · {prop.enquiries.total} total</>} onClick={() => onGo('enquiries')} />
+            <Tile label="New enquiries" value={prop.enquiries.new} sub={<><Delta now={prop.enquiries.last7Days} prev={prop.enquiries.prev7Days} /> · {prop.enquiries.total} total</>} />
             {collect(prop.toCollect)}
             <Tile label="This month" value={`${prop.occupancy.thisMonth}%`} sub={`Next 7 days: ${prop.occupancy.next7}% (${prop.occupancy.bookedNext7} nights)`}><Meter pct={prop.occupancy.thisMonth} label="Occupancy this month" /></Tile>
             <Tile label="Next available night" value={<span style={{ fontSize: 24 }}>{prop.nextFreeDate ? dShort(prop.nextFreeDate) : 'Fully booked'}</span>} sub={prop.occupancy.bookedToday ? 'Booked tonight' : 'Free tonight'} />
           </div>
 
-          {report([prop.id], prop.title, () => load(true))}
+          {report([prop.id], prop.title)}
 
           <div style={grid(340)}>
             <div style={card}>
@@ -521,17 +512,16 @@ export function DashboardPanel({ report, onGo, onOpenProperty, unsaved = false, 
             </div>
             <div style={card}>
               <DailyBars data={prop.enquiries.daily} title="Enquiries per day" />
-              <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #f1ebe1' }}><RecentEnquiries list={prop.enquiries.recent} onAll={() => onGo('enquiries')} /></div>
+              <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #f1ebe1' }}><RecentEnquiries list={prop.enquiries.recent} /></div>
             </div>
           </div>
 
           <div style={card}>
             <b style={{ fontSize: 15 }}>Listing health</b>
-            {prop.channelIssues?.map(t => <p key={t} style={{ fontSize: 14, color: '#8a5a12', margin: '8px 0 0' }}>🔗 {t}. <button className="ab" style={{ height: 30 }} onClick={() => onGo('channels')}>Channel Manager</button></p>)}
+            {prop.channelIssues?.map(t => <p key={t} style={{ fontSize: 14, color: '#8a5a12', margin: '8px 0 0' }}>🔗 {t}.</p>)}
             {prop.issues.length === 0 ? <p style={{ fontSize: 14, color: '#1f6b34', margin: '8px 0 0' }}>✓ Looks complete: photos, description, amenities, price and map are all set.</p> : (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
                 {prop.issues.map(i => <Badge key={i} text={i} tone="red" />)}
-                <button className="ab" style={{ marginLeft: 'auto' }} onClick={() => onOpenProperty(prop.id)}>Fix in editor →</button>
               </div>
             )}
           </div>

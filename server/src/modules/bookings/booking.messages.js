@@ -25,8 +25,14 @@ export const priceLines = b => {
   ]
 }
 
+// emails: tables and inline styles, the only layout every mail program understands
+const P = 'margin:0 0 16px;font-size:16px;line-height:1.6;color:#262626', H = 'margin:0 0 10px;font-size:17px;line-height:1.4;color:#1f3d2b'
+const button = (href, label, bg) => `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 26px"><tr><td bgcolor="${bg}" style="border-radius:8px"><a href="${esc(href)}" style="display:inline-block;padding:13px 22px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none">${label}</a></td></tr></table>`
+const qrImage = (src, left) => (src ? `<p style="${P}">Scan this QR code with any UPI app and pay <b>${left}</b>:</p><p style="${P}"><img src="${esc(src)}" width="240" alt="QR code for payment" style="display:block;max-width:100%;height:auto;border:1px solid #e4dccf"></p>` : '')
+const table = (l, width = 42) => `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 24px;border-top:1px solid #e4dccf">${l.map(([k, v]) => `<tr><td style="padding:11px 12px 11px 0;border-bottom:1px solid #e4dccf;font-size:15px;color:#5f5546;width:${width}%">${esc(k)}</td><td style="padding:11px 0;border-bottom:1px solid #e4dccf;font-size:16px;font-weight:bold;color:${k === 'Remaining Balance' ? '#a3352a' : '#262626'}">${esc(v)}</td></tr>`).join('')}</table>`
+
 /** links: { pdf, ids, map, pay }; ids = '' when guests cannot upload any more, map = '' when the place is not known,
- *  pay = '' without a UPI ID; upi = that UPI ID */
+ *  pay = '' without a UPI ID; upi = that UPI ID; qr = address of the QR picture or '' */
 export function bookingMessages(b, links) {
   const off = b.status === 'cancelled', gone = b.noShowKept != null, open = !off && !gone, name = shortTitle(b.propertyTitle)
   const state = off ? 'Booking Cancelled' : gone ? 'Booking Details' : 'Booking Confirmed'
@@ -39,7 +45,7 @@ export function bookingMessages(b, links) {
     `📋 Booking ID: *${b.ref}*`, `📅 Check-in: ${short(b.checkIn)}, ${clock(b.checkInTime)}`, `📅 Check-out: ${short(b.checkOut)}, ${clock(b.checkOutTime)}`, '',
     ...(open ? ['💰 *Price Breakdown:*', ...money.map(([k, v], i) => `• ${k}: ${i === money.length - 1 ? `*${v}*` : v}`), ''] : []),
     ...(map ? ['📍 *Open in Google Maps*', `👉 ${map}`, ''] : []),
-    ...(pay ? [`💳 *Make Payment – ${rupees(b.balance)}*`, `👉 ${pay}`, `UPI: ${links.upi}`, ''] : []),
+    ...(pay ? [`💳 *Make Payment – ${rupees(b.balance)}*`, `👉 ${pay}`, ...(links.upi ? [`UPI: ${links.upi}`] : []), ''] : []),
     '📄 *Booking PDF*', `👉 ${links.pdf}`, '',
     ...(ids ? ['🪪 *Upload Guest IDs (Mandatory)*', `👉 ${ids}`, 'Every guest must upload a valid photo ID before check-in. Please share this link with all group members.', ''] : []),
     ...(open ? ['We look forward to hosting you! 😊', ''] : []), `Team ${TEAM}`,
@@ -52,27 +58,43 @@ export function bookingMessages(b, links) {
   const bye = open ? `Thank you for choosing ${TEAM}. We look forward to welcoming you and making your stay a memorable one!` : `Thank you for choosing ${TEAM}.`
   const pdfName = `Booking ${open ? 'Confirmation' : 'Details'}`
   const text = [
-    `Dear ${b.guestName},`, '', `Greetings from ${TEAM}!`, '', intro, '', 'Booking Details', ...rows.map(([k, v]) => `• ${k}: ${v}`), '', ...(open ? ['Price Breakdown', ...money.map(([k, v]) => `• ${k}: ${v}`), ''] : []), ...(map ? ['Location:', map, ''] : []), ...(pay ? ['Make Payment:', pay, `UPI: ${links.upi}`, ''] : []), `${pdfName} (PDF):`, links.pdf, '',
+    `Dear ${b.guestName},`, '', `Greetings from ${TEAM}!`, '', intro, '', 'Booking Details', ...rows.map(([k, v]) => `• ${k}: ${v}`), '', ...(open ? ['Price Breakdown', ...money.map(([k, v]) => `• ${k}: ${v}`), ''] : []), ...(map ? ['Location:', map, ''] : []), ...(pay ? ['Make Payment:', pay, ...(links.upi ? [`UPI: ${links.upi}`] : []), ''] : []), `${pdfName} (PDF):`, links.pdf, '',
     ...(ids ? ['Important – Guest ID Submission', idText, ids, ''] : []), bye, '', 'Warm regards,', `Team ${TEAM}`, name,
   ].join('\n')
 
-  // tables and inline styles: the only layout every mail program understands
-  const P = 'margin:0 0 16px;font-size:16px;line-height:1.6;color:#262626', H = 'margin:0 0 10px;font-size:17px;line-height:1.4;color:#1f3d2b'
-  const button = (href, label, bg) => `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 26px"><tr><td bgcolor="${bg}" style="border-radius:8px"><a href="${esc(href)}" style="display:inline-block;padding:13px 22px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none">${label}</a></td></tr></table>`
-  const table = l => `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 24px;border-top:1px solid #e4dccf">${l.map(([k, v]) => `<tr><td style="padding:11px 12px 11px 0;border-bottom:1px solid #e4dccf;font-size:15px;color:#5f5546;width:${l === money ? 60 : 42}%">${esc(k)}</td><td style="padding:11px 0;border-bottom:1px solid #e4dccf;font-size:16px;font-weight:bold;color:${k === 'Remaining Balance' ? '#a3352a' : '#262626'}">${esc(v)}</td></tr>`).join('')}</table>`
   const body = `<p style="${P}">Dear ${esc(b.guestName)},</p>
 <p style="${P}">Greetings from ${esc(TEAM)}!</p>
 <p style="${P};margin-bottom:24px">${esc(intro).replace(esc(b.propertyTitle), () => `<b>${esc(b.propertyTitle)}</b>`)}</p>
 <h2 style="${H}">Booking Details</h2>
 ${table(rows)}
-${open ? `<h2 style="${H}">Price Breakdown</h2>${table(money)}` : ''}
+${open ? `<h2 style="${H}">Price Breakdown</h2>${table(money, 60)}` : ''}
 ${map ? button(map, 'Open Location in Google Maps', '#1e4e8c') : ''}
 ${pay ? button(pay, 'Make Payment', '#0f6b45') : ''}
+${pay ? qrImage(links.qr, rupees(b.balance)) : ''}
 ${button(links.pdf, `View / Download ${pdfName}`, '#1f3d2b')}
 ${ids ? `<h2 style="${H}">Important – Guest ID Submission</h2><p style="${P}">${idText}</p>${button(ids, 'Submit Guest IDs', '#8a6720')}` : ''}
 <p style="${P}">${esc(bye)}</p>
 <p style="${P};margin-bottom:0">Warm regards,<br><b>Team ${esc(TEAM)}</b><br>${esc(name)}</p>`
   return { whatsapp, email: { subject, text, body } }
+}
+
+/** Email that reminds to pay what is left (WhatsApp: lib/guestMessage.ts). to: { pay: link of the payment page ('' = it does not work any more), upiId, upiName, qr: full address of the owner's QR picture or '' } */
+export function reminderMessages(b, to) {
+  const left = rupees(b.balance), money = priceLines(b), upi = to.upiId ? `${to.upiId}${to.upiName ? ` (${to.upiName})` : ''}` : ''
+  const stay = [['Booking ID', b.ref], ['Check-in', `${short(b.checkIn)}, ${clock(b.checkInTime)}`], ['Check-out', `${short(b.checkOut)}, ${clock(b.checkOutTime)}`]]
+  const after = upi || to.qr ? 'After you pay, please send us the payment screenshot. If you have already paid, please share the screenshot and ignore this reminder.' : 'Please reply to this message and we will tell you how to pay. If you have already paid, please ignore this reminder.'
+  const intro = `This is a friendly reminder that ${left} is left to pay for your booking at ${b.propertyTitle}.`
+  const text = [`Dear ${b.guestName},`, '', intro, '', ...stay.map(([k, v]) => `• ${k}: ${v}`), '', 'Payment Details', ...money.map(([k, v]) => `• ${k}: ${v}`), '', ...(upi || to.pay ? ['Make Payment:', ...(to.pay ? [to.pay] : []), ...(upi ? [`UPI: ${upi}`] : []), ''] : []), after, '', 'Warm regards,', `Team ${TEAM}`].join('\n')
+  const body = `<p style="${P}">Dear ${esc(b.guestName)},</p>
+<p style="${P};margin-bottom:24px">${esc(intro)}</p>
+<h2 style="${H}">Payment Details</h2>
+${table([...stay, ...money], 50)}
+${to.pay ? button(to.pay, `Pay ${left}`, '#0f6b45') : ''}
+${qrImage(to.qr, left)}
+${upi ? `<p style="${P}">UPI: <b>${esc(upi)}</b></p>` : ''}
+<p style="${P}">${after}</p>
+<p style="${P};margin-bottom:0">Warm regards,<br><b>Team ${esc(TEAM)}</b></p>`
+  return { email: { subject: `Payment Reminder – ${left} left to pay | ${shortTitle(b.propertyTitle)} | ${b.ref}`, text, body } }
 }
 
 /** The whole email; logo: "cid:logo" in a real email (sent along), the picture itself on the preview page */

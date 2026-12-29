@@ -39,6 +39,7 @@ const PAGES: Record<string, Page> = {
   property: { icon: '🛏️', title: 'Property page', where: 'On the page of every farmhouse, Airbnb and hotel.', url: 'PROPERTY', places: [
     { title: 'Photos and small tags', help: 'At the top of the page, under the photos.', frame: 'card', keys: 'back viewPhotos morePhotos bedrooms bedroomOne bathrooms bathroomOne washroomOne beds bedOne poolTag guestsTag perNight' },
     { title: 'Headings on the page', help: 'The title above each part.', frame: 'section', find: true, keys: 'aboutTitle amenitiesTitle houseRulesTitle locationTitle faqTitle' },
+    { title: 'Prices', help: 'Shown when a price is entered in Admin → Pricing.', frame: 'section', keys: 'rateTitle rateAll rateWeekday rateWeekend rateNight ratePerson rateIncluded rateExtra rateMin estimate estimateNote hostDeal hostDealText' },
     { title: 'Hotel rooms', help: 'Only on hotel pages: the room categories.', frame: 'section', keys: 'roomsTitle roomsNote roomsLeft roomsLeftOne roomPerNight roomSelected roomEnquire roomCalendarFor labelRoom roomPickHint' },
     { title: 'Calendar', help: 'Shows which dates are open and which are booked.', frame: 'calendar', keys: 'calTitle calMonths calWeekdays calAvailable calBooked calPast' },
     { title: 'Booking form', help: 'The form a guest fills to send an enquiry.', frame: 'form', keys: 'selectedBadge labelProperty labelName phName labelPhone phPhone labelEmail phEmail labelGuests selectGuests maxGuests labelCheckIn phDate labelCheckOut labelMessage phMessage sending' },
@@ -80,7 +81,7 @@ const PAGES: Record<string, Page> = {
   ] },
 }
 // {phone} etc. in the pictures look like on the website
-const SAMPLE = { kind: 'farmhouses', group: 10, place: 'Gurgaon', what: 'Farmhouse', type: 'Farmhouse', bhk: '3 BHK', rating: 5, phone: '98765 43210', n: 3, max: 15, count: 4, source: 'Google', number: 1, total: 5, guests: 10, title: 'Aravali Farm', name: 'Aravali Farm', location: 'Gurgaon', email: 'you@example.com', price: '₹10,000', dates: '25 Dec', date: '25 Dec', nights: 2, room: 'Deluxe', rooms: 3 }
+const SAMPLE = { kind: 'farmhouses', group: 10, place: 'Gurgaon', what: 'Farmhouse', type: 'Farmhouse', bhk: '3 BHK', rating: 5, phone: '98765 43210', n: 3, max: 15, count: 4, source: 'Google', number: 1, total: 5, guests: 10, title: 'Aravali Farm', name: 'Aravali Farm', location: 'Gurgaon', email: 'you@example.com', price: '₹10,000', days: 'Fri, Sat', dates: '25 Dec', date: '25 Dec', nights: 2, room: 'Deluxe', rooms: 3 }
 
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1)
 /** "Footer: Home link" → "Home link" (the place already says Footer) */

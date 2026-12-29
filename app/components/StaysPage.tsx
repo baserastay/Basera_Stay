@@ -8,7 +8,7 @@ import Navigationforgallery from '@/app/components/Navigationforgallery'
 import { useToday } from '@/lib/useToday'
 import { addDays, outdated, stayProblems } from '@/lib/stayDates'
 import { latestDate } from '@/lib/saveEnquiry'
-import { stayNights, capacityOf, bookedSet } from '@/app/components/PropertyGallery'
+import { stayNights, capacityOf, closedNights } from '@/app/components/PropertyGallery'
 import SplitGallery from '@/app/components/SplitGallery'
 import { useContent } from '@/lib/useContent'
 import HeroBackdrop from '@/app/components/HeroBackdrop'
@@ -103,7 +103,7 @@ export default function StaysPage({ defaultType = 'all', h1, below }: StaysPageP
   const kindWord = stayType === 'all' ? t('gallery.wordProperties') : KINDS.get(stayType).label.toLowerCase()
   const kindOne = stayType === 'all' ? t('gallery.wordProperty') : kindWord
   const fits = (p: { guests?: string }) => { const cap = capacityOf(p.guests); return !stay?.guestsMin || cap === null || stay.guestsMin <= cap }
-  const availableCount = all.filter(p => fits(p) && !nights.some(n => bookedSet(p.bookedDates).has(n))).length
+  const availableCount = all.filter(p => fits(p) && !closedNights(p, nights, stay?.guestsMin).length).length
   const fmt = (k: string) => new Date(k + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
   return (

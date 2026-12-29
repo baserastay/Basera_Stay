@@ -9,16 +9,18 @@ import { sendOwnerAlert } from './utils/whatsapp.js'
 import { enquiryRepository } from './modules/enquiries/enquiry.repository.js'
 import { bookingService } from './modules/bookings/booking.service.js'
 import { driveOn, driveSync, queueDrive, renewFarmPdfs } from './modules/bookings/drive.js'
+import { leadService } from './modules/leads/lead.service.js'
 import { check, checkBookings, plan, pullCalendar, pullChannex, push, PUSH_RETRY, READ_MINUTES, readCalendars } from './modules/channels/channel.sync.js'
 import { removeOldLogs } from './modules/channels/channel.log.js'
 import { dropCache } from './utils/redis.js'
 
 // an email is never sent again by itself: if it is not known whether it went out, the admin decides
 handle('booking-email', ({ bookingId }) => bookingService.sendEmail(bookingId), { retries: 0 })
+handle('booking-reminder', ({ bookingId }) => bookingService.sendReminder(bookingId), { retries: 0 })
 handle('owner-alert', async ({ enquiryId }) => { const e = await enquiryRepository.findById(enquiryId); if (e) await sendOwnerAlert(e) })
 handle('drive', driveSync, { retries: 0 }) // what fails stays waiting in the tables; asked for again every 5 minutes
 handle('media-cleanup', () => runMediaCleanup())
-handle('daily-cleanup', async () => { await bookingService.purgeOldPhotos(); await removeOldKeys(); await removeOldJobs(); await removeOldLogs() })
+handle('daily-cleanup', async () => { await bookingService.purgeOldPhotos(); await removeOldKeys(); await removeOldJobs(); await removeOldLogs(); await leadService.removeOldVisits() })
 // booking sites (Channel Manager): each connected property is a job of its own
 handle('channel-plan', plan)
 handle('channel-push', push, PUSH_RETRY)

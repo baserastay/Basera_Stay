@@ -19,7 +19,7 @@ test('property photos: chosen from S3, and an existing photo is offered instead 
   for (const n of [1, 2, 3]) await byHand(`Old photos/IMG_${n}.jpg`, await photo(n))
   await byHand('Old photos/phone.heic', 'x'); await byHand('_backups/db.gz', 'x')
   const api = await adminApi(), page = await newPage(); page.setDefaultTimeout(20000); await uiLogin(page)
-  await page.locator('nav.adm-tabs button', { hasText: 'Properties' }).click()
+  await page.locator('nav.adm-tabs button', { hasText: 'Properties & Availability' }).click()
   await page.getByRole('button', { name: /^Edit/ }).first().click()
   const up = page.locator('label.up-btn', { hasText: '+ Add photos' }).last(), pick = up.locator('xpath=..').getByRole('button', { name: 'Choose from S3' })
   const count = () => page.getByRole('button', { name: /^Remove photo \d+$/ }).count()
@@ -92,7 +92,7 @@ test('a photo that only looks like one in S3: the admin chooses (list and single
 
 test('add property: photos from S3, and one that is chosen twice is added once', async () => {
   const page = await newPage(); page.setDefaultTimeout(20000); await uiLogin(page)
-  await page.locator('nav.adm-tabs button', { hasText: 'Properties' }).click()
+  await page.locator('nav.adm-tabs button', { hasText: 'Properties & Availability' }).click()
   await page.getByRole('button', { name: /Add property|New property/i }).first().click()
   const wz = page.getByRole('dialog', { name: 'Add new property' }); await wz.getByRole('button', { name: /Photos/ }).click()
   const w = page.getByRole('dialog', { name: 'Choose photos from S3' }), pick = async names => { await wz.getByRole('button', { name: 'Choose photos already in S3' }).click(); await w.getByRole('button', { name: /^Everything/ }).click(); for (const n of names) await w.getByRole('checkbox', { name: n }).first().check(); await w.getByRole('button', { name: /^Add \d/ }).click() }
@@ -104,7 +104,7 @@ test('add property: photos from S3, and one that is chosen twice is added once',
 
 test('40 photos at once (far more than 10 MB): all arrive, in order, the one chosen twice once; a bad file does not stop the rest', async () => {
   const page = await newPage(); page.setDefaultTimeout(60000); await uiLogin(page)
-  await page.locator('nav.adm-tabs button', { hasText: 'Properties' }).click(); await page.getByRole('button', { name: /^Edit/ }).nth(1).click()
+  await page.locator('nav.adm-tabs button', { hasText: 'Properties & Availability' }).click(); await page.getByRole('button', { name: /^Edit/ }).nth(1).click()
   const up = page.locator('label.up-btn', { hasText: '+ Add photos' }).last(), count = () => page.getByRole('button', { name: /^Remove photo \d+$/ }).count(); await up.waitFor(); const start = await count()
   // photos of ~1.5 MB: a real one with bytes behind its end, as phones add them
   const files = []; for (let n = 100; n < 139; n++) { const f = await file(n); files.push({ ...f, buffer: Buffer.concat([await photo(n), Buffer.alloc(1_500_000, n)]) }) }

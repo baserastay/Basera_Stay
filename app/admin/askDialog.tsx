@@ -2,7 +2,7 @@
 // The admin portal's own popups, used in place of the browser's confirm(), alert() and prompt():
 //   await ask({...})     → true (confirmed) or false (cancelled, Esc, click outside)
 //   await tell(title, text, rows)  → a message with one button
-//   await askOther({...}) → 'yes', 'other' (a third button) or null
+//   await askOther({...}) → 'yes', 'other' (a third button), 'undo' (the highlighted one, if given) or null
 //   await askText({...}) → the typed text, or null when cancelled
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -17,12 +17,13 @@ export type Ask = {
   no?: string | null // null: only one button
   danger?: boolean // cannot be undone: red button
   other?: string // a third button, between the two (askOther)
+  undo?: { label: string; hint: string } // a highlighted button above the others (askOther)
 }
 
 type Input = { label: string; value?: string; hint?: string; check?: (v: string) => string /* problem, or '' */ }
 
-const OTHER = '\u0000other'
-function AskDialog({ title, rows, text, yes, no = 'Cancel', danger, other, input, onAnswer }: Ask & { input?: Input; onAnswer: (v: string | null) => void }) {
+const OTHER = '\u0000other', UNDO = '\u0000undo'
+function AskDialog({ title, rows, text, yes, no = 'Cancel', danger, other, undo, input, onAnswer }: Ask & { input?: Input; onAnswer: (v: string | null) => void }) {
   const box = useRef<HTMLDialogElement>(null)
   const safe = useRef<HTMLButtonElement>(null)
   const field = useRef<HTMLInputElement>(null)
@@ -53,6 +54,9 @@ function AskDialog({ title, rows, text, yes, no = 'Cancel', danger, other, input
           <input id={uid + 'i'} ref={field} value={value} autoComplete="off" spellCheck={false} aria-invalid={!!err} aria-describedby={uid + 'h'} onChange={e => { setValue(e.target.value); setErr('') }} />
           <p id={uid + 'h'} role={err ? 'alert' : undefined} className={err ? 'bad' : undefined}>{err || input.hint}</p>
         </div>}
+        {undo && <button type="button" className="ask-undo" aria-label={undo.label} aria-describedby={uid + 'u'} onClick={() => onAnswer(UNDO)}>
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+          <span><b>{undo.label}</b><small id={uid + 'u'}>{undo.hint}</small></span></button>}
         <div className="ask-btns">
           {no !== null && <button ref={safe} type="button" onClick={() => onAnswer(null)}>{no}</button>}
           {other && <button type="button" onClick={() => onAnswer(OTHER)}>{other}</button>}
@@ -79,8 +83,8 @@ function open(q: Ask & { input?: Input }): Promise<string | null> {
 }
 
 export const ask = async (q: Ask): Promise<boolean> => (await open(q)) !== null
-/** Three answers: 'yes', 'other' or null (cancelled) */
-export const askOther = async (q: Ask & { other: string }): Promise<'yes' | 'other' | null> => { const a = await open(q); return a === null ? null : a === OTHER ? 'other' : 'yes' }
+/** The answers: 'yes', 'other', 'undo' or null (cancelled) */
+export const askOther = async (q: Ask & { other: string }): Promise<'yes' | 'other' | 'undo' | null> => { const a = await open(q); return a === null ? null : a === OTHER ? 'other' : a === UNDO ? 'undo' : 'yes' }
 export const askText = (q: Ask & { input: Input }): Promise<string | null> => open(q)
 let showing: Promise<unknown> | null = null
 /** The Viewer's message; one at a time */
@@ -103,7 +107,7 @@ const CSS = `
 .ask dl>div{display:grid;grid-template-columns:92px 1fr;gap:12px}
 .ask dt{color:#6b5e4b;font-size:14px}
 .ask dd{margin:0;font-weight:600;overflow-wrap:anywhere}
-.ask-text{margin-top:16px;color:#4a4136}
+.ask-text{margin-top:16px;color:#4a4136;text-wrap:pretty}
 .ask-f{margin-top:16px}.ask-f label{display:block;font-size:14px;font-weight:600;margin-bottom:6px;color:#3f3526}
 .ask-f input{width:100%;min-height:44px;padding:0 12px;border:1px solid #cfc4b0;border-radius:10px;font-size:16px;background:#fffdf9;color:inherit}
 .ask-f input:focus-visible{outline:3px solid #c9a24a;outline-offset:1px}
@@ -116,5 +120,8 @@ const CSS = `
 .ask-btns button:focus-visible{outline:3px solid #c9a24a;outline-offset:2px}
 @media (max-width:480px){.ask-in{padding:20px}.ask-btns button{flex:1;padding:0 10px}}
 .ask.three{width:min(560px,calc(100vw - 32px))}
+.three .ask-btns button{flex:1 1 auto;padding:0 14px;white-space:nowrap}
+.ask-undo{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;margin-top:18px;padding:10px 16px;border:2px solid #d9a63a;border-radius:12px;background:#fff1cc;color:#6b4408;text-align:left;cursor:pointer}.ask-undo:hover{background:#ffe7ab}.ask-undo:focus-visible{outline:3px solid #1f3d2b;outline-offset:2px}
+.ask-undo svg{flex:none}.ask-undo b{display:block;font-size:16px;line-height:1.35}.ask-undo small{display:block;font-size:13.5px;line-height:1.4}.ask-undo+.ask-btns{margin-top:12px}
 @media (max-width:560px){.three .ask-btns{flex-direction:column-reverse}.three .ask-btns button{flex:none;width:100%}}
 `

@@ -97,7 +97,7 @@ test('booking: form → PDF and links → guest uploads ID → admin sees it', a
   // the night is booked on the website, shown in the admin calendar, and a second booking on it is warned about
   const nights = async () => (await (await fetch(`${BASE}/api/content`)).json()).properties[0].bookedDates
   assert.deepEqual(await nights(), ['2035-01-10'])
-  await page.locator('nav.adm-tabs button', { hasText: 'Properties' }).click()
+  await page.locator('nav.adm-tabs button', { hasText: 'Properties & Availability' }).click()
   await page.getByRole('button', { name: /edit property/i }).first().click()
   const line = page.getByRole('list', { name: 'Booked and blocked dates' }).getByRole('listitem').filter({ hasText: 'Asha Verma' })
   assert.match(await line.innerText(), /10 Jan 2035 to 11 Jan 2035[\s\S]*1 night[\s\S]*FM\d+-JAN-001[\s\S]*Added by E2E Admin/); await shot(page, 'b-calendar.png')

@@ -6,6 +6,7 @@ import { amountOf, extrasTotal, taken } from '../../utils/extras.js'
 import { isName, isPhoneText, moreEmails, morePhones, NAME_WRONG, phoneField } from '../../utils/people.js'
 import { upiField } from '../../utils/upi.js'
 import { searchText } from '../../utils/url.js'
+import { stayInfoField } from '../properties/property.validation.js'
 
 export const MAX_GUESTS = 200
 export const ID_TYPES = ['Aadhaar', 'Driving licence', 'Passport', 'Voter ID', 'Other government ID']
@@ -67,6 +68,7 @@ export const bookingBody = z.object({
   status,
   seenAt: z.string().max(40).optional(), // "updatedAt" of the booking when the form was opened
   allowOverlap, // the admin saw the warning that the dates are already taken
+  replacesBlock: z.boolean().default(false), // the dates were blocked by hand for this very booking (new booking only)
 }).strict()
   .refine(b => b.rules.length + b.propertyRules.length, { message: 'Add at least one rule', path: ['rules'] })
   .refine(b => b.staying <= b.visitors, { message: 'People staying cannot be more than people coming', path: ['staying'] })
@@ -86,8 +88,14 @@ export const statusBody = z.object({ status: z.enum(['confirmed', 'cancelled']),
 /** show nights of confirmed bookings as available on the website (open) or booked again */
 export const openDatesBody = z.object({ propertyId: z.string().trim().min(1).max(20), dates: z.array(z.string().refine(isValidDate, 'Invalid date')).min(1).max(400), open: z.boolean() }).strict()
 
+/** Bookings → Guest details of one property: only what was changed is sent */
+const detail = max => z.string().trim().max(max).optional()
+export const stayDetailsBody = z.object({ wifiName: detail(100), wifiPassword: detail(100), caretakerName: detail(100), caretakerPhone: detail(60).refine(v => !v || isPhoneText(v), 'Enter a valid caretaker number'), stayInfo: stayInfoField.optional() }).strict()
+export const propertyParam = z.object({ property: z.string().min(1).max(20) })
+export const fromQuery = z.object({ from: z.string().refine(isValidDate, 'Invalid date') })
 export const idParam = z.object({ id })
 export const messageParam = z.object({ id, kind: z.enum(['whatsapp', 'email']) })
+export const reminderParam = z.object({ id, via: z.enum(['whatsapp', 'email']) })
 export const guestIdParam = z.object({ id, guestId: id })
 export const photoParam = z.object({ id, guestId: id, side: z.enum(['front', 'back']) })
 export const tokenParam = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{32}$/, 'This link is not valid') })

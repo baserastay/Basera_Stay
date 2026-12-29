@@ -41,7 +41,7 @@ test('booking calendar: all properties, one property, double booking, add by cli
   await press('All dates'); await sec(/^Future bookings/).getByText('3 bookings').waitFor(); await press('← All properties'); await press('Property wise'); await ul(`Future bookings of ${p1.code}`).waitFor()
   // one property: its calendar, then all its bookings
   await tiles.getByRole('button', { name: new RegExp(p2.code) }).click(); for (let i = (2036 - new Date().getFullYear()) * 12 + 11 - new Date().getMonth(); i > 0; i--) await cal.getByRole('button', { name: 'Month after' }).evaluate(b => b.click())
-  await cal.getByRole('heading', { name: 'December 2036' }).waitFor(); await cal.getByText('3 bookings, 3 sources').waitFor(); assert.deepEqual(await names(ul(`Future bookings of ${p2.code}`)), ['Siddharth', 'Meera', 'Kabir'])
+  await cal.getByRole('heading', { name: 'December 2036' }).waitFor(); await cal.getByText('3 bookings · 3 sources').waitFor(); assert.deepEqual(await names(ul(`Future bookings of ${p2.code}`)), ['Siddharth', 'Meera', 'Kabir'])
   await cal.getByRole('button', { name: /20 Dec 2036, blocked by hand/ }).waitFor(); assert.equal(await cal.locator('.bkc-bar', { hasText: 'Siddharth' }).count(), 2, 'a stay over a weekend goes on in the next week')
   if (process.env.STRICT_SHOT) await page.screenshot({ path: path.join(process.env.STRICT_SHOT, 'home-one.png'), fullPage: true })
   await page.locator('.bh-stats').getByText('₹30,000').waitFor({ state: 'detached' }); assert.match(await page.locator('.bh-stats').innerText(), /Completed bookings[\s\S]*1[\s\S]*₹15,000[\s\S]*₹10,000/); await sec(/^Completed bookings/).click(); await ul(`Completed bookings of ${p2.code}`).getByText('Old Agoda').waitFor()
@@ -66,7 +66,12 @@ test('booking calendar: all properties, one property, double booking, add by cli
   await tab(page, 'Overview').click(); const rep = page.getByRole('region', { name: 'Monthly report' })
   await all.waitFor(); assert.equal(await days.count(), 0); await all.click(); await days.first().waitFor()
   for (let i = (2036 - new Date().getFullYear()) * 12 + 11 - new Date().getMonth(); i > 0; i--) await cal.getByRole('button', { name: 'Month after' }).evaluate(b => b.click())
-  await cal.getByText('6 bookings, 4 sources').waitFor(); assert.match(await cal.getByRole('alert').innerText(), /night of 14 Dec 2036: Isha and Aarav/); assert.equal(await cal.getByRole('alert').locator('p').count(), 1, 'the same night in two properties is fine'); await rep.getByText('All bookings in December 2036').waitFor(); await rep.getByRole('row').filter({ hasText: 'Meera' }).waitFor()
+  await cal.getByText('6 bookings · 4 sources').waitFor(); assert.match(await cal.getByRole('alert').innerText(), /night of 14 Dec 2036: Isha and Aarav/); assert.equal(await cal.getByRole('alert').locator('p').count(), 1, 'the same night in two properties is fine'); await rep.getByText('All bookings in December 2036').waitFor(); await rep.getByRole('row').filter({ hasText: 'Meera' }).waitFor()
+  // the list under the calendar, and one kind of property at a time
+  const rows = cal.getByRole('list', { name: 'Bookings in December 2036' }), kindsOf = cal.getByRole('group', { name: 'Show kind of property' }), codes = cal.getByRole('group', { name: 'Show property' })
+  assert.equal(await rows.getByRole('listitem').count(), 6); assert.match(await rows.getByRole('listitem').first().innerText(), new RegExp(`Rohan[\\s\\S]*${p1.code}[\\s\\S]*4 to 6 Dec`)); assert.equal(await rows.getByRole('img', { name: 'Airbnb' }).count(), 1)
+  await kindsOf.getByRole('button', { name: /1$/ }).click(); await cal.getByText(/^No bookings in December 2036 for /).waitFor(); assert.equal(await codes.getByRole('button').count(), 1)
+  await kindsOf.getByRole('button', { name: /2$/ }).click(); await rows.waitFor(); assert.equal(await rows.getByRole('listitem').count(), 6); assert.equal(await codes.getByRole('button').count(), 2); await all.click(); assert.equal(await codes.getByRole('button').count(), 3)
   // report: token and what is left; a later payment and a full payment show at once
   const pay = (name, amount) => page.evaluate(async ([n, amount]) => { const { data } = await (await fetch('/api/v1/admin/platform-bookings/report?year=2036')).json(); const r = await fetch(`/api/v1/admin/bookings/${data.find(b => b.guestName === n).id}/payments`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount, date: '2026-12-02', mode: 'UPI' }) }); if (r.status !== 201) throw new Error(await r.text()) }, [name, amount])
   const line = n => rep.getByRole('row').filter({ hasText: n }); assert.match(await line('Rohan').innerText(), /₹5,000[\s\S]*₹15,000 left/); assert.equal(await rep.getByText('Added by').count(), 0)
@@ -78,7 +83,7 @@ test('booking calendar: all properties, one property, double booking, add by cli
   const due = page.getByRole('button', { name: /^Balance to collect/ }); await due.getByText('₹41,000').waitFor(); assert.match(await due.innerText(), /from 3 offline bookings/); assert.equal(await page.getByText('Occupancy · next 30 days').count(), 0); assert.equal(await page.getByRole('button', { name: /platform booking$/i }).count(), 0)
   await page.evaluate(() => scrollTo(0, 0))
   if (process.env.STRICT_SHOT) await page.screenshot({ path: path.join(process.env.STRICT_SHOT, 'cal-over.png'), fullPage: true })
-  await rep.getByRole('button', { name: /^Edit booking of Meera/ }).click(); const ed = page.getByRole('dialog', { name: 'Edit platform booking' }); await ed.getByLabel('Guest name *').fill('Meera K'); await ed.getByRole('button', { name: 'Save booking' }).click()
+  await cal.locator('.bkc-bar', { hasText: 'Meera' }).first().click(); const ed = page.getByRole('dialog', { name: 'Edit platform booking' }); await ed.getByLabel('Guest name *').fill('Meera K'); await ed.getByRole('button', { name: 'Save booking' }).click()
   await cal.locator('.bkc-bar', { hasText: 'Meera K' }).waitFor()
   await cal.locator('.bkc-bar', { hasText: 'Rohan' }).click(); await page.getByRole('heading', { name: /Rohan/ }).waitFor()
   await tab(page, 'Overview').click(); await page.getByRole('region', { name: 'Property performance table' }).getByText(p1.title).click(); await page.getByRole('link', { name: 'View on site' }).waitFor()
@@ -89,8 +94,10 @@ test('booking calendar: all properties, one property, double booking, add by cli
   await phone.getByRole('button', { name: '← All properties' }).click(); await phone.getByRole('button', { name: 'Next month' }).click(); await phone.getByText('No future bookings in these dates.').waitFor(); assert.ok(await phone.evaluate(() => innerWidth <= screen.width), 'date filter fits a phone'); if (process.env.STRICT_SHOT) await phone.screenshot({ path: path.join(process.env.STRICT_SHOT, 'home-m.png'), fullPage: true })
   await tab(phone, 'Overview').click(); await phone.evaluate(() => scrollTo(0, 0)); await phone.getByRole('region', { name: 'Booking calendar' }).getByRole('button', { name: 'All properties' }).click(); const c2 = phone.getByRole('region', { name: 'Booking calendar' })
   for (let i = (2036 - new Date().getFullYear()) * 12 + 11 - new Date().getMonth(); i > 0; i--) await c2.getByRole('button', { name: 'Month after' }).evaluate(b => b.click())
-  await c2.getByText('6 bookings, 4 sources').waitFor(); assert.ok(await phone.evaluate(() => innerWidth <= screen.width && document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll')
+  await c2.getByText('6 bookings · 4 sources').waitFor(); assert.ok(await phone.evaluate(() => innerWidth <= screen.width && document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll')
   await phone.waitForTimeout(300); if (process.env.STRICT_SHOT) { await phone.addStyleTag({ content: '.adm-tabs,header{position:static!important}' }); await phone.screenshot({ path: path.join(process.env.STRICT_SHOT, 'cal-m.png'), fullPage: true }) }
+  assert.ok(await c2.locator('.bkc-list').evaluate(l => [...l.querySelectorAll('button')].every(b => b.getBoundingClientRect().right <= l.getBoundingClientRect().right + 1 && b.scrollWidth <= b.clientWidth)), 'dates in the list are not cut off')
+  if (process.env.STRICT_SHOT) await c2.screenshot({ path: path.join(process.env.STRICT_SHOT, 'cal-m-only.png') })
   const boxes = await c2.locator('.bkc-bar').evaluateAll(a => a.map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom] }))
   assert.ok(boxes.every((a, i) => boxes.every((b, k) => k <= i || a[2] <= b[0] + 1 || b[2] <= a[0] + 1 || a[3] <= b[1] + 1 || b[3] <= a[1] + 1)), 'bars never cover each other')
   // leave nothing behind for the other tests

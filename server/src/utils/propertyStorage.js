@@ -136,13 +136,15 @@ export async function syncPropertyFolders() {
  * A property deleted permanently (not in the site, not in Recovery) loses its whole folder in the bucket:
  * every photo, the folder itself and their database rows. A property moved to Recovery keeps everything,
  * so a restore brings its photos back. A folder made by the Add-property wizard for a property that was
- * never saved is removed after 24 hours, except files somebody put into it by hand.
+ * never saved is removed after 24 hours, except files somebody put into it by hand. While there is a draft of it
+ * (Draft Properties) it stays.
  */
 async function removeDeletedPropertyFolders() {
   await query(`UPDATE property_folders f SET saved = true FROM properties p WHERE p."publicId" = f."propertyId" AND NOT f.saved`)
   const { rows } = await query(`SELECT f."propertyId", f.folder, f.saved FROM property_folders f
     LEFT JOIN properties p ON p."publicId" = f."propertyId"
-    WHERE p."publicId" IS NULL AND (f.saved OR f."createdAt" < now() - interval '24 hours')`)
+    WHERE p."publicId" IS NULL AND (f.saved OR f."createdAt" < now() - interval '24 hours')
+      AND NOT EXISTS (SELECT 1 FROM property_drafts d WHERE d.id = f."propertyId")`)
   if (!rows.length) return
   const { c, sdk } = await s3()
   const Bucket = env.s3.bucket

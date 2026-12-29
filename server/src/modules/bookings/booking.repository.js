@@ -54,6 +54,12 @@ export const bookingRepository = {
   findByPdfToken: t => one('b."pdfToken" = $1', [t]),
   findByIdToken: t => one('b."idToken" = $1', [t]),
   markEmailed: id => query('UPDATE bookings SET "emailedAt" = now() WHERE id = $1', [id]),
+  /** confirmed bookings with money left to pay, next check-in first */
+  due: async () => (await query(`SELECT b.* FROM bookings b WHERE status = 'confirmed' AND "noShowKept" IS NULL AND ${TOTAL} > ${RECEIVED} ORDER BY "checkIn", "createdAt"`)).rows.map(toBooking),
+  /** confirmed bookings with check-in on this day or later */
+  arriving: async from => (await query(`SELECT b.* FROM bookings b WHERE status = 'confirmed' AND "noShowKept" IS NULL AND "checkIn" >= $1 ORDER BY "checkIn", "createdAt"`, [from])).rows.map(toBooking),
+  // "updatedAt" stays: a reminder is no change of the booking, a form that is open can still be saved
+  markReminded: (id, via) => query('UPDATE bookings SET "remindedAt" = now(), "remindedDoneAt" = NULL, "remindedVia" = $2 WHERE id = $1', [id, via]),
   // its ID photos go with it (ON DELETE CASCADE), and its Drive folder
   remove: async id => (await query(`WITH gone AS (DELETE FROM bookings WHERE id = $1 RETURNING id, "driveFolderId"),
     d AS (INSERT INTO drive_deletes (id, kind) SELECT "driveFolderId", 'folder' FROM gone WHERE "driveFolderId" IS NOT NULL ON CONFLICT DO NOTHING) SELECT id FROM gone`, [id])).rowCount > 0,

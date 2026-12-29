@@ -666,15 +666,15 @@ test('Website texts: saved by the admin, public on /api/content, cleared keys fa
 
 test('Custom tags: admin adds a tag, assigns a property, website + dashboard group it; deleted tag falls back to farm', async () => {
   const a = await adminAgent()
-  let r = await a.patch('/api/v1/settings').send({ stayTypes: { extra: [{ id: 'tag:villa', label: 'Villas', one: 'Villa', icon: '🏠', points: 'Private villas', color: '#7c3aed', soft: '#f3eefe', showTag: true }] } })
+  let r = await a.patch('/api/v1/settings').send({ stayTypes: { extra: [{ id: 'tag:resort', label: 'Resorts', one: 'Resort', icon: '🏠', points: 'Private villas', color: '#7c3aed', soft: '#f3eefe', showTag: true }] } })
   assert.equal(r.status, 200, JSON.stringify(r.body))
-  const v = (await a.post('/api/v1/admin/properties').send({ title: 'Tag Villa', propertyType: 'tag:villa' })).body.data
+  const v = (await a.post('/api/v1/admin/properties').send({ title: 'Tag Villa', propertyType: 'tag:resort' })).body.data
   const pub = (await request(app).get('/api/content')).body
-  assert.equal(pub.stayTypes.extra[0].id, 'tag:villa'); assert.equal(pub.stayTypes.extra[0].label, 'Villas')
-  assert.equal(pub.properties.find(p => p.id === v.id).propertyType, 'tag:villa')
+  assert.equal(pub.stayTypes.extra[0].id, 'tag:resort'); assert.equal(pub.stayTypes.extra[0].label, 'Resorts')
+  assert.equal(pub.properties.find(p => p.id === v.id).propertyType, 'tag:resort')
   let d = (await a.get('/api/v1/admin/dashboard')).body.data
-  assert.equal(d.propertyStats.find(p => p.id === v.id).kind, 'tag:villa')
-  assert.ok(d.kinds['tag:villa'], 'dashboard has the tag'); assert.ok(d.kinds['tag:villa'].properties.live >= 1)
+  assert.equal(d.propertyStats.find(p => p.id === v.id).kind, 'tag:resort')
+  assert.ok(d.kinds['tag:resort'], 'dashboard has the tag'); assert.ok(d.kinds['tag:resort'].properties.live >= 1)
   // a full save keeps the tags
   r = await save(a); assert.equal(r.status, 200, JSON.stringify(r.body))
   assert.equal((await getContent(a)).stayTypes.extra.length, 1)
@@ -685,6 +685,16 @@ test('Custom tags: admin adds a tag, assigns a property, website + dashboard gro
   r = await a.patch('/api/v1/settings').send({ stayTypes: { extra: [] } }); assert.equal(r.status, 200)
   d = (await a.get('/api/v1/admin/dashboard')).body.data
   assert.equal(d.propertyStats.find(p => p.id === v.id).kind, 'farm')
+})
+
+test('Default tags: Villa and Hotel count on the dashboard without being saved; a hidden tag is kept', async () => {
+  const a = await adminAgent()
+  const v = (await a.post('/api/v1/admin/properties').send({ title: 'Default Villa', propertyType: 'tag:villa' })).body.data
+  assert.equal((await a.get('/api/v1/admin/dashboard')).body.data.propertyStats.find(p => p.id === v.id).kind, 'tag:villa')
+  let r = await a.patch('/api/v1/settings').send({ stayTypes: { hotel: { hidden: true, hid: ['7'] } } }); assert.equal(r.status, 200, JSON.stringify(r.body))
+  r = await save(a); assert.equal(r.status, 200)
+  const { hotel, farm } = (await getContent(a)).stayTypes; assert.deepEqual([hotel.hidden, hotel.hid, farm.hidden], [true, ['7'], false])
+  await a.patch('/api/v1/settings').send({ stayTypes: { hotel: { hidden: false, hid: [] } } })
 })
 
 test('Property map link: saved and returned, non-https refused, kept by a full save', async () => {

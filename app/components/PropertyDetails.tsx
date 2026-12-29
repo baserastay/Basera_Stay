@@ -20,6 +20,8 @@ import { maxGuestsOf } from '@/lib/guestOptions'
 import { directionsTo, isMapLink, placeFromMapLink } from '@/lib/mapLink'
 import { useGuestText } from '@/lib/guestText'
 import { useT } from '@/lib/texts'
+import { RateCard, RoomRate, Estimate, HostDeal } from '@/app/components/RateCard'
+import { guestChoices } from '@/lib/pricing'
 import { parseAmenity } from '@/lib/amenity'
 
 interface PropertyDetailsProps {
@@ -445,7 +447,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
   // Fallbacks so a half-filled property (no photos, no amenities…) still renders
   // Memoised so the object identity is stable (an effect below depends on it)
   // hotel: room categories, cheapest first; the picked one decides which photos and amenities are shown
-  const rooms = React.useMemo(() => [...(found?.roomTypes ?? [])].filter(r => r?.name).sort((x, y) => x.price - y.price), [found])
+  const rooms = React.useMemo(() => [...(found?.roomTypes ?? [])].filter(r => r?.name).sort((x, y) => (x.price || Infinity) - (y.price || Infinity) || 0), [found]) // rooms without a price last
   const [roomName, setRoomName] = useState('')
   const room = rooms.find(r => r.name === roomName) ?? rooms[0]
   const roomImgs = room?.images?.length ? room.images : null
@@ -454,11 +456,12 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
     ...found,
     images: roomImgs ?? (found.images?.length ? found.images : [NO_PHOTO]),
     noPhoto: !roomImgs && !found.images?.length, // placeholder is shown whole (contain), not cropped
-    amenities: roomAms ?? found.amenities ?? [],
+    // a category without its own list: never the amenities of the other categories
+    amenities: roomAms ?? (found.amenities ?? []).filter(a => !rooms.some(r => r.amenities?.includes(a))),
     faqs: found.faqs ?? [],
     // the picked room's own blocked dates + dates blocked for the whole hotel
     bookedDates: [...(found.bookedDates ?? []), ...(room?.bookedDates ?? [])],
-  }, [found, roomImgs, roomAms, room])
+  }, [found, roomImgs, roomAms, room, rooms])
   // most people this property allows (admin "Guests" field); the guest choices and the form check use it
   const maxGuests = room?.guests || maxGuestsOf(found?.guests) // hotel: the picked room's guests
 
@@ -552,7 +555,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
 
     // The enquiry is stored in the admin panel AND emailed (web3forms), both at once.
     // It counts as sent when at least one of the two worked; the error shows only if both failed.
-    const roomLabel = rooms.length && room ? `${inquiryForm.selectedProperty} — ${room.name} (₹${room.price.toLocaleString('en-IN')}/night)` : inquiryForm.selectedProperty
+    const roomLabel = rooms.length && room ? `${inquiryForm.selectedProperty} — ${room.name} (${room.price ? `₹${room.price.toLocaleString('en-IN')}/night` : t('property.rateAsk')})` : inquiryForm.selectedProperty
     const [saved, emailed] = await Promise.all([
       saveEnquiry({ source: 'property', propertyId, propertyTitle: roomLabel, name, phone: phone ?? '', email, guests: inquiryForm.numberOfGuests, checkIn: inquiryForm.checkInDate, checkOut: inquiryForm.checkOutDate, message: inquiryForm.message }),
       sendEnquiryEmail({
@@ -877,7 +880,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
           )}
 
           {/* Guests Tag */}
-          <div style={{
+          {(property.guests ?? t('property.guestsTag')).trim() && <div style={{
             display: 'flex',
             alignItems: 'center',
             gap: '0.5rem',
@@ -895,10 +898,10 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
               <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
             </svg>
             {property.guests ?? t('property.guestsTag')}
-          </div>
+          </div>}
 
           {/* Price Tag */}
-          <div style={{
+          {property.price.trim() && <div style={{
             display: 'flex',
             alignItems: 'center',
             gap: '0.5rem',
@@ -910,8 +913,8 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
             fontWeight: '600',
             fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
           }}>
-            {t('property.perNight', { price: property.price })}
-          </div>
+            {/night/i.test(property.price) ? property.price : t('property.perNight', { price: property.price })}
+          </div>}
         </div>
       </div>
 
@@ -1328,6 +1331,8 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
             </p>
           </div>
 
+          {found && <RateCard p={found} guests={inquiryForm.numberOfGuests} />}
+
           {/* Hotel room categories (Standard / Deluxe / …): picking one switches the photos above and the amenities below */}
           {rooms.length > 0 && room && (
             <section className="rc" aria-labelledby="rc-title">
@@ -1347,7 +1352,8 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                           <h3 className="rc-name">{r.name}</h3>
                           {on ? <span className="rc-badge">✓ {t('property.roomSelected')}</span> : r.count > 0 && <span className="rc-count">{t(r.count === 1 ? 'property.roomsLeftOne' : 'property.roomsLeft', { n: r.count })}</span>}
                         </div>
-                        <div className="rc-price">₹{r.price.toLocaleString('en-IN')}<span> {t('property.roomPerNight')}</span></div>
+                        <div className="rc-price">{r.price ? <>₹{r.price.toLocaleString('en-IN')}<span> {t('property.roomPerNight')}</span></> : <span>{t('property.rateAsk')}</span>}</div>
+                        {found && r.price > 0 && <RoomRate p={found} room={r} />}
                         <div className="rc-tags">
                           <span>🛏️ 1 Bedroom</span><span>🚿 1 Washroom</span><span>👥 {r.guests || 2} {r.guests === 1 ? 'Guest' : 'Guests'}</span>
                           {(r.images?.length ?? 0) > 0 && <span>📷 {r.images!.length}</span>}
@@ -1362,6 +1368,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   )
                 })}
               </div>
+              {found && <HostDeal p={found} />}
               <style dangerouslySetInnerHTML={{ __html: `
 .rc{background:#fff;border-radius:16px;padding:2rem;box-shadow:0 2px 10px rgba(0,0,0,.05);border:1px solid #f0f0f0;margin-bottom:2rem;font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif}
 .rc-title{font-family:'Playfair Display',Georgia,serif;font-size:2rem;font-weight:600;color:#1f2937;margin:0 0 .35rem}
@@ -1390,7 +1397,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
           )}
 
           {/* Amenities & Features Section */}
-          <div style={{
+          {property.amenities.some(a => a.trim()) && <div style={{
             background: 'white',
             borderRadius: '12px',
             padding: '2rem',
@@ -1421,7 +1428,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                 )
               })}
             </ul>
-          </div>
+          </div>}
 
           {/* House Rules Section */}
           <div style={{
@@ -1672,7 +1679,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   <label htmlFor="enquiry-room" style={{ display: 'block', fontSize: '0.9rem', fontWeight: '500', color: '#333', marginBottom: '0.5rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' }}>{t('property.labelRoom')}</label>
                   <select id="enquiry-room" name="room" value={room.name} onChange={e => setRoomName(e.target.value)}
                     style={{ width: '100%', padding: '0.75rem', border: '1px solid #d0d0d0', borderRadius: '6px', fontSize: '0.9rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', background: '#fff', color: '#333' }}>
-                    {rooms.map(r => <option key={r.name} value={r.name}>{r.name} · ₹{r.price.toLocaleString('en-IN')} {t('property.roomPerNight')}</option>)}
+                    {rooms.map(r => <option key={r.name} value={r.name}>{r.name} · {r.price ? `₹${r.price.toLocaleString('en-IN')} ${t('property.roomPerNight')}` : t('property.rateAsk')}</option>)}
                   </select>
                   <div style={{ fontSize: '0.8rem', color: '#6b7280', marginTop: 6, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' }}>{t('property.roomPickHint')}</div>
                 </div>
@@ -1805,7 +1812,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   }}
                 >
                   <option value="">{t('property.selectGuests')}</option>
-                  {G.options.map(g => <option key={g} value={g}>{G.label(g)}</option>)}
+                  {guestChoices(G.options, found, maxGuests, inquiryForm.numberOfGuests, room).map(g => <option key={g} value={g}>{G.label(g)}</option>)}
                 </select>
                 <small style={{ display: 'block', marginTop: 4, color: '#6b7280', fontSize: '0.8rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', textTransform: 'none', letterSpacing: 'normal', fontWeight: 400 }}>{maxGuests ? t('property.maxGuests', { n: maxGuests }) : null}</small>
                 {G.limitError(inquiryForm.numberOfGuests, maxGuests) ? (
@@ -1894,6 +1901,8 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   </div>
                 )}
               </div>
+
+              {found && !fieldErrors.checkInDate && !fieldErrors.checkOutDate && <Estimate hint p={found} room={room?.name} checkIn={inquiryForm.checkInDate} checkOut={inquiryForm.checkOutDate} guests={inquiryForm.numberOfGuests} />}
 
               <div>
                 <label htmlFor="enquiry-message" style={{

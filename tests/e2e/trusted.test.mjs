@@ -43,7 +43,7 @@ test('toggles: reviews section and a property are switched off and on; every tic
   await page.locator('nav.adm-tabs button', { hasText: 'What Our Guests Say' }).click(); const rev = page.getByRole('switch', { name: 'Show this section on the website' })
   await rev.click(); await save(c => c.reviews.hidden === true); await p.goto(BASE); await sec(p).waitFor(); assert.equal(await p.getByRole('heading', { name: 'What Our Guests Say' }).count(), 0)
   await rev.click(); await save(c => c.reviews.hidden === false); await p.goto(BASE); await p.getByRole('heading', { name: 'What Our Guests Say' }).waitFor()
-  await page.locator('nav.adm-tabs button', { hasText: 'Properties' }).click(); const id = (await api.content()).properties[0], on = page.getByRole('switch', { name: `Show ${id.code} on the website` }), hid = c => c.properties.find(x => x.id === id.id).hidden
+  await page.locator('nav.adm-tabs button', { hasText: 'Properties & Availability' }).click(); const id = (await api.content()).properties[0], on = page.getByRole('switch', { name: `Show ${id.code} on the website` }), hid = c => c.properties.find(x => x.id === id.id).hidden
   if (process.env.STRICT_SHOT) await page.screenshot({ path: path.join(process.env.STRICT_SHOT, 'tg-list.png'), fullPage: true })
   await on.click(); await save(c => hid(c) === true); await on.click(); await save(c => hid(c) === false)
   assert.deepEqual(await page.locator('input[type=checkbox]').evaluateAll(l => [...new Set(l.filter(e => e.offsetParent).map(e => getComputedStyle(e).appearance))]), ['none']); assert.deepEqual(page.errors, [])

@@ -157,6 +157,8 @@ Errors: `{ "success": false, "error": "message", "details"?: [{field, message}] 
 | DELETE | `/properties/:id` | move to Recovery |
 | POST | `/properties/:id/restore` | restore from Recovery |
 | DELETE | `/properties/:id/permanent` | delete forever (only from Recovery) |
+| GET / PUT / DELETE | `/property-drafts` · `/property-drafts/:id` `{ rev, data, force? }` | Draft Properties: saved while the admin fills in “Add New Property”. `rev` = the version it was typed on (0 = first save); 409 when somebody saved a newer one |
+| POST | `/property-drafts/id` | → `{ id }`: reserves the id of a new property |
 | PATCH | `/settings` (at `/api/v1/settings`) | `{ hero?, trustedBy?, reviews?, contact?, stayTypes? }`. Partial: only the fields you send change (a sent list replaces the list) |
 | GET | `/backups` | automatic backups, newest first: `[{ id, createdAt, version, properties, trash }]` (counts only, no content) |
 | POST | `/backups/:id/restore` | put the site back to that backup → `{ version }`. The current state is backed up first, so a restore can be undone |

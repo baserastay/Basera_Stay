@@ -70,7 +70,7 @@ export async function fillDemoDetails() {
 }
 
 /** Fields of a property only the admin may see (same list in lib/strictRules.ts) */
-export const ADMIN_ONLY_FIELDS = ['strictRules', 'wifiName', 'wifiPassword', 'paidExtras', 'caretakerName', 'caretakerPhone', 'upiId', 'upiName']
+export const ADMIN_ONLY_FIELDS = ['strictRules', 'wifiName', 'wifiPassword', 'paidExtras', 'caretakerName', 'caretakerPhone', 'upiId', 'upiName', 'upiQr', 'stayInfo']
 /** the property without its admin-only fields: use for everything a visitor can see */
 export const publicProperty = p => ({ ...Object.fromEntries(Object.entries(p.toJSON ? p.toJSON() : p).filter(([k]) => !ADMIN_ONLY_FIELDS.includes(k))), directionsUrl: directionsTo(p).url })
 

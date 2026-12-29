@@ -16,6 +16,13 @@ export function maxGuestsOf(guests?: string): number | null {
   return nums.length ? Math.max(...nums) : null
 }
 
+/** The same text with another limit: "Up to 25 Guests" → "Up to 30 Guests", "10-15 Guests" → "10-20 Guests" */
+export function withMaxGuests(guests: string | undefined, n: number): string {
+  const nums = (guests ?? '').match(/\d+/g)?.map(Number) ?? [], max = maxGuestsOf(guests), low = Math.min(...nums)
+  if (!max || (nums.length > 1 && n <= low)) return `Up to ${n} Guest${n === 1 ? '' : 's'}`
+  return guests!.replace(/\d+(?!.*\d)/, String(n)).replace(/\bGuests?\b/, nums.length === 1 && n === 1 ? 'Guest' : 'Guests')
+}
+
 /** Guest choices for one property: anything above its limit is dropped, a range crossing it is cut ("11-15" → "11-12") */
 export function guestOptionsFor(cap: number | null, list: readonly string[] = GUEST_OPTIONS): string[] {
   if (!cap) return [...list]

@@ -7,31 +7,37 @@ import { storedProblem, typedCount } from '@/lib/amounts'
 import { Children, useEffect, useId, useRef, useState } from 'react'
 import type { SiteContent, PropertyItem, Review, Reel, Slide, ContactSettings } from '@/lib/types'
 import AvailabilityPanel from './AvailabilityPanel'
-import OverviewBookings, { PropertiesCalendar, type BookingJump } from './OverviewBookings'
+import OverviewBookings, { PropertiesCalendar, type BookingJump, type BookingStart } from './OverviewBookings'
 import AddPropertyWizard from './AddPropertyWizard'
+import DraftsPanel from './DraftsPanel'
+import { draftSent, forgetOpen, reserveId, useDrafts, type PropertyDraft } from './drafts'
+import { useTabFill, TAB_HINT, TAB_HINT_CSS } from './tabFill'
 import CodeInput, { digitsOf, padDigits } from './CodeInput'
 import { ALT_MAX, ALT_HINT, ALT_EXAMPLES } from '@/lib/altText'
 import DuplicateDialog, { duplicateOf } from './DuplicateDialog'
 import SortableRows, { LineBox } from './SortableRows'
 import AdminMenu, { MENU_CSS } from './AdminMenu'
 import { mayLeave } from './leaveGuard'
-import { kindOptions, kindLabel, kindValue, stayKind, stayTypesOf, newTagId, STAY_DEFAULTS, NEW_TAG_DEFAULTS, HEX, type StayKind, type StayView } from '@/lib/propertyTypes'
+import { kindOptions, kindLabel, kindValue, stayKind, stayTypesOf, newTagId, kindChoices, isDefaultTag, defaultsOfKind, newTagColors, NEW_TAG_DEFAULTS, HEX, type StayKind, type StayView, HOTEL_TAG } from '@/lib/propertyTypes'
 import type { StayTypes, StayKindSettings } from '@/lib/types'
 import { ask as askUser, askOther, tell, viewerStop } from './askDialog'
 import { UploadNotes, UploadStatus, UploadTiles, dropUploads, pickFromS3, uploadInBackground, uploadPhoto, uploadsDone, uploadsRunning, useUploadList, type PhotoList } from './s3Photos'
 import { isViewer, setViewer } from '@/lib/viewer'
 import RevenuePanel from './RevenuePanel'
+import PricingPanel from './PricingPanel'
+import { hasPricing, partKey, partProblem, pricingKey, pricingProblem, withPart, type PricePart } from '@/lib/pricing'
 import FinancePanel, { useDueNotes } from './FinancePanel'
 import ChannelPanel, { useChannelAlerts } from './ChannelPanel'
 import { BookingsPanel, loadBookingDates, useBookingDates, nightsOf, type BookingDates, type PropertyUpdate } from './BookingsPanel'
 import { DashboardPanel, UsersPanel, fmtDay, center } from './BackendPanels'
 import EnquiriesPanel from './EnquiriesPanel'
+import LeadsPanel, { useDueLeads } from './LeadsPanel'
 import { maxGuestsOf, guestsLow, guestLabel } from '@/lib/guestOptions'
 import { PlatformBadges } from '@/lib/platforms'
 import { isMapLink } from '@/lib/mapLink'
 import TextsEditor from './TextsEditor'
 import { SITE_DEFAULTS, TEXT_DEFAULTS, CONTACT_PAGE_DEFAULTS, propertyCode, codeOfProperty, codeTakenBy } from '@/lib/contactInfo'
-import { PLATFORM_PRESETS, PlatformLogo, isLink, listingsOf } from '@/lib/platforms'
+import { PLATFORM_PRESETS, PlatformLogo, isLink, isFullLink, listingsOf } from '@/lib/platforms'
 import type { Listing, PaidExtra, RoomType } from "@/lib/types"
 import { autoSlug, propertyPath, slugTakenBy, SLUG_RE, baseFor, isHotelStay } from '@/lib/urls'
 import { commonStrictRules, FARM_EXTRAS } from '@/lib/strictRules'
@@ -56,10 +62,12 @@ const IC = {
   back: 'M19 12H5M12 19l-7-7 7-7',
   chart: 'M3 3v18h18M7 15l4-4 3 3 5-6',
   inbox: 'M22 12h-6l-2 3h-4l-2-3H2M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1Z',
+  target: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM12 12h.01',
   users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
   undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
   undoAll: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
   calendar: 'M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM16 2v4M8 2v4M3 10h18',
+  tag: 'M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8ZM7.5 7.5h.01',
   wallet: 'M4 6h15a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12v2M16 13h.01',
   rupee: 'M6 3h12M6 8h12M6 13l8.5 8M6 13h3a6 5 0 0 0 0-10',
   sync: 'M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4',
@@ -99,6 +107,7 @@ main .pg-head h1{display:inline-block;margin:0;font-size:26px;color:#1f3d2b;bord
 main .pg-head p{margin:8px 0 0;font-size:14px;color:#6b5e4b}
 main.adm-all:not(#_) h1{border-radius:0!important}
 label.tg.ab{gap:8px;padding:0 10px}
+.st-show{margin-top:14px;font-size:14px;font-weight:700}
 .tb-add{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px}
 .tb-add .up-btn{display:flex!important;align-items:center;justify-content:center;min-height:92px;border:2px dashed #cdbfa5!important;background:#fffdf9!important;font-size:15px!important;font-weight:600;color:#1f3d2b!important}
 .tb-add .up-btn:hover{border-color:#1f3d2b!important;background:#f3f9f5!important}
@@ -149,7 +158,6 @@ label.tg.ab{gap:8px;padding:0 10px}
 .pl-sq .pc-title{padding-left:0 !important;font-size:17px !important}
 .pl-sq .pc-title::before{display:none}
 .pl-sq:not(#_) .adm-card .pc-img,.pl-sq:not(#_) .adm-card .pc-img>div{border-radius:0 !important}
-.pl-sq .adm-row{gap:24px !important}
 .ed-sq input:not([type=checkbox]):not([type=radio]):not([type=color]):focus-visible,.ed-sq textarea:focus-visible,.ed-sq select:focus-visible{outline:2px solid #1f3d2b;outline-offset:-1px}
 .ab-bar{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin-top:10px;padding:4px;border:1px solid #efe8dc;border-radius:11px;background:#faf7f2}
 .ab-grp{display:flex;align-items:center;gap:2px;min-width:0}
@@ -204,7 +212,7 @@ label.tg.ab{gap:8px;padding:0 10px}
 .ed-badge{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:#fbe7c6;color:#8a5a12}
 .ed-actions{order:2;margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 /* tablet / desktop: all sections stay visible (they wrap onto a second row instead of scrolling out of sight) */
-@media (min-width:641px){.adm-tabs-in{flex-wrap:wrap;overflow:visible}}
+@media (min-width:641px){.adm-tabs-in{flex-wrap:wrap;overflow:visible;column-gap:2px}.tab{padding-left:8px;padding-right:8px}}
 @media (max-width:900px){.hb-l{display:none}.hb{padding:0;width:36px}.hb-save{width:auto;padding:0 14px}}
 /* phones + tablets: a failed save is shown in full on its own line, so it never pushes Save off the screen */
 @media (max-width:1024px){.adm-status.err{display:none}.adm-errbar{display:block}}
@@ -288,39 +296,26 @@ function reorder<T>(arr: T[], from: number, to: number): T[] {
   const a = [...arr]; const [x] = a.splice(from, 1); a.splice(to, 0, x); return a
 }
 // Native HTML5 drag & drop: returns props to spread on each draggable item
-/** Cards side by side in a row that scrolls left ↔ right (same as the website Gallery); arrows appear when there is more */
-const HROW_CSS = `
-.adm-row{--n:3;--gap:20px;display:flex;gap:var(--gap);overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;padding:12px 4px 18px;scrollbar-width:thin;scrollbar-color:#c9bfae transparent}
-.adm-row::-webkit-scrollbar{height:8px}.adm-row::-webkit-scrollbar-thumb{background:#c9bfae;border-radius:999px}
-.adm-row > .adm-card{flex:0 0 calc((100% - (var(--n) - 1) * var(--gap)) / var(--n));min-width:0;scroll-snap-align:start;box-sizing:border-box}
-.adm-arrow{position:absolute;top:40%;z-index:5;width:42px;height:42px;border-radius:999px;border:1px solid #e7dfd2;background:#fff;color:#1f3d2b;font-size:26px;line-height:1;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.15);display:flex;align-items:center;justify-content:center;padding:0 0 4px}
-.adm-arrow:hover{background:#1f3d2b;color:#fff}
-@media (min-width:1400px){.adm-row{--n:4}}
-@media (max-width:1023px){.adm-row{--n:2;--gap:16px}}
-@media (max-width:639px){.adm-row{--n:1.15;--gap:12px}}
-@media (hover:none){.adm-arrow{display:none}}
-`
-function HRow({ children }: { children: React.ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [can, setCan] = useState({ l: false, r: false })
-  const upd = () => {
-    const el = ref.current
-    if (!el) return
-    const l = el.scrollLeft > 4, r = el.scrollLeft + el.clientWidth < el.scrollWidth - 4
-    setCan(prev => (prev.l === l && prev.r === r ? prev : { l, r })) // no re-render when nothing changed
-  }
-  const count = Children.count(children)
-  useEffect(() => { upd(); window.addEventListener('resize', upd); return () => window.removeEventListener('resize', upd) }, [count]) // eslint-disable-line react-hooks/exhaustive-deps
-  const go = (d: 1 | -1) => ref.current?.scrollBy({ left: d * ref.current.clientWidth, behavior: 'smooth' })
-  return (
-    <div style={{ position: 'relative' }}>
-      <style dangerouslySetInnerHTML={{ __html: HROW_CSS }} />
-      {can.l && <button type="button" className="adm-arrow" style={{ left: -12 }} aria-label="Previous properties" onClick={() => go(-1)}>‹</button>}
-      {can.r && <button type="button" className="adm-arrow" style={{ right: -12 }} aria-label="More properties" onClick={() => go(1)}>›</button>}
-      <div ref={ref} className="adm-row" onScroll={upd}>{children}</div>
-    </div>
-  )
+/** Property cards: 3 in a row (tablet 2, phone 1), more cards go on in the next row */
+const CARDS_CSS = `
+.adm-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;padding:16px 0 18px}
+.adm-row>.adm-card{min-width:0;box-sizing:border-box}
+@media (max-width:1023px){.adm-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}}
+@media (max-width:640px){
+  .adm-row{grid-template-columns:minmax(0,1fr);gap:14px;padding:12px 0 14px}
+  .adm-row .pc-img{height:180px!important}
+  .adm-row .pc-title{overflow-wrap:anywhere}
+  .adm-row .pc-row .ab{height:46px}
 }
+/* phones: all six actions in one line, so a card is shorter */
+@media (min-width:350px) and (max-width:640px){
+  .adm-row .ab-bar{flex-wrap:nowrap}
+  .adm-row .ab-grp-main{flex:1 1 0}
+  .adm-row .ab-grp-main .ab{padding:7px 2px;font-size:12px}
+  .adm-row .ab-grp-icons{flex:0 0 auto;margin:0;padding:0 0 0 2px;border-top:0;border-left:1px solid #efe8dc;gap:0}
+}
+`
+const CardGrid = ({ children }: { children: React.ReactNode }) => <><style dangerouslySetInnerHTML={{ __html: CARDS_CSS }} /><div className="adm-row">{children}</div></>
 
 function useDragSortProps<T>(items: T[], onChange: (v: T[]) => void) {
   const [drag, setDrag] = useState<number | null>(null)
@@ -365,6 +360,7 @@ const wholeNumber = (v: string, max = 100) => typedCount(v, max)
 const Wrong = ({ v, money }: { v: unknown; money?: boolean }) => { const m = storedProblem(v, money); return m ? <span role="alert" style={{ display: 'block', color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>⚠ {m}</span> : null }
 /** A price text needs a number, or says that guests should ask */
 const PRICE_WRONG = 'the price needs a number, e.g. ₹10,000 (or “On request”)'
+const FROM_PRICING = 'Made from the numbers in the Pricing section. Change them there.'
 const okPrice = (v?: string) => !v?.trim() || /\d/.test(v) || /request|call|ask|contact|enquir/i.test(v)
 const plural = (n: unknown, one: string) => `${n} ${one}${Number(n) === 1 ? '' : 's'}`
 
@@ -536,10 +532,10 @@ function syncRooms(p: PropertyItem, v: RoomType[]): PropertyItem {
 }
 
 const roomKey = (p?: PropertyItem) => JSON.stringify((p?.roomTypes ?? []).map(r => [r.price, r.count, r.guests]))
-/** Price, number of rooms and guests of every room category: '' or what is missing */
-const roomNumbers = (l: RoomType[]) => {
-  for (const r of l) for (const [v, what, money] of [[r.price, 'a price per night', true], [r.count, 'the number of rooms (1 or more)', false], [r.guests, 'the guests per room (1 or more)', false]] as const)
-    if (storedProblem(v, money) || !(v > 0)) return `Enter ${what} for “${r.name.trim() || 'the room category'}”.`
+/** Price, number of rooms and guests of every room category: '' or what is missing. A new category may wait for its price (Admin → Pricing); one that had a price (old) keeps needing one */
+const roomNumbers = (l: RoomType[], old: RoomType[] = []) => {
+  for (const [i, r] of Array.from(l.entries())) for (const [v, what, money] of [[r.price, 'a price per night', true], [r.count, 'the number of rooms (1 or more)', false], [r.guests, 'the guests per room (1 or more)', false]] as const)
+    if (storedProblem(v, money) || (!(v > 0) && (!money || (old.find(o => o.name === r.name) ?? (old.length === l.length ? old[i] : undefined))?.price))) return `Enter ${what} for “${r.name.trim() || 'the room category'}”.`
   return ''
 }
 /** Hotel room categories (Standard, Deluxe, …): price per night, number of rooms, guests, short features line */
@@ -549,7 +545,7 @@ function addToRoom(p: PropertyItem, i: number, name: string, u: string[]): Prope
   const rooms = p.roomTypes ?? [], at = rooms[i]?.name === name ? i : rooms.findIndex(r => r.name === name), k = at >= 0 ? at : i
   return rooms[k] ? syncRooms(p, rooms.map((r, x) => (x === k ? { ...r, images: plusPhotos(r.images ?? [], u) } : r))) : { ...p, images: plusPhotos(p.images, u) }
 }
-function RoomTypesEditor({ items, onChange, property, meta, only = -1, onShowAll, onPhotos }: { items: RoomType[]; onChange: (v: RoomType[]) => void; onPhotos: (room: number, name: string, u: string[]) => void; property?: string; meta?: { name?: string; code?: string }; only?: number; onShowAll?: () => void }) {
+function RoomTypesEditor({ items, onChange, property, meta, only = -1, onShowAll, onPhotos, onPricing }: { items: RoomType[]; onChange: (v: RoomType[]) => void; onPhotos: (room: number, name: string, u: string[]) => void; property?: string; meta?: { name?: string; code?: string }; only?: number; onShowAll?: () => void; onPricing: () => void }) {
   const [open, setOpen] = useState<number | null>(null)
   const single = only >= 0 && only < items.length
   const up = (i: number, p: Partial<RoomType>) => onChange(items.map((x, k) => (k === i ? { ...x, ...p } : x)))
@@ -563,7 +559,7 @@ function RoomTypesEditor({ items, onChange, property, meta, only = -1, onShowAll
               {!single && <button style={S.danger} aria-label={`Remove room category ${i + 1}`} onClick={() => onChange(items.filter((_, k) => k !== i))}>✕</button>}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12, marginBottom: 12 }}>
-              <label style={{ fontSize: 12 }}>Price / night (₹)<input style={S.input} inputMode="numeric" value={r.price || ''} onChange={e => up(i, { price: num(e.target.value, 10000000) })} /><Wrong v={r.price} money /></label>
+              <div style={{ fontSize: 12 }}>Price / night<div style={{ ...S.input, marginTop: 9, background: '#f7f3ec' }}>{typeof r.price === 'number' && r.price > 0 ? `₹${r.price.toLocaleString('en-IN')}` : 'Not set'}</div></div>
               <label style={{ fontSize: 12 }}>Number of rooms<input style={S.input} inputMode="numeric" value={r.count || ''} onChange={e => up(i, { count: num(e.target.value, 1000) })} /><Wrong v={r.count} /></label>
               <label style={{ fontSize: 12 }}>Guests per room<input style={S.input} inputMode="numeric" value={r.guests || ''} onChange={e => up(i, { guests: num(e.target.value, 50) })} /><Wrong v={r.guests} /></label>
             </div>
@@ -592,11 +588,13 @@ function RoomTypesEditor({ items, onChange, property, meta, only = -1, onShowAll
           {row(items[only], only, null)}
         </>
         : <SortableRows items={items} onChange={onChange} name="Room category">{(r, i, handle) => row(r, i, handle)}</SortableRows>}
+      <button style={{ ...S.btn, marginRight: 8 }} onClick={onPricing}>Change prices in Pricing</button>
       {!single && <button style={S.btn} onClick={() => { let n = 'New Room', k = 2; while (items.some(r => r.name.trim().toLowerCase() === n.toLowerCase())) n = `New Room ${k++}`; onChange([...items, { name: n, price: 0, count: 1, guests: 2, features: '', images: [], amenities: [], bookedDates: [] }]); setOpen(items.length) }}>+ Add room category</button>}
       {(() => {
         const names = items.map(r => r.name.trim().toLowerCase())
         const msg = names.some(n => !n) ? 'Every room category needs a name.' : names.some((n, i) => names.indexOf(n) !== i) ? 'Two room categories have the same name — give each a different name.' : roomNumbers(items)
-        return msg ? <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '8px 0 0' }}>⚠ {msg}</p> : <p style={{ color: '#6b5e4b', fontSize: 12, margin: '8px 0 0' }}>Price, card price, guests, photos and amenities of the property update automatically from these rooms.</p>
+        const open = items.filter(r => !r.price).map(r => r.name.trim())
+        return msg ? <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '8px 0 0' }}>⚠ {msg}</p> : open.length ? <p style={{ color: '#8a5a00', fontSize: 13, margin: '8px 0 0' }}>No price yet: {open.join(', ')}. Guests see “Price on request” until you set it in the Pricing section.</p> : <p style={{ color: '#6b5e4b', fontSize: 12, margin: '8px 0 0' }}>Price, card price, guests, photos and amenities of the property update automatically from these rooms.</p>
       })()}
     </div>
   )
@@ -625,9 +623,9 @@ function StringList({ label, items, onChange, head }: { label: string; items: st
   )
 }
 
-/** Tags & sections: Farmhouse, Airbnb and any tags the admin adds. Tag on the cards + section on the website — all editable */
-function StayTypesEditor({ value, onChange, counts, onRemoveTag }: { value: StayView; onChange: (v: StayTypes) => void; counts: Record<string, number>; onRemoveTag: (k: StayKind) => void }) {
-  const [newName, setNewName] = useState('')
+/** Tags & sections: Farmhouse, Airbnb, Villa, Hotel and any tags the admin adds. Tag on the cards + section on the website — all editable */
+function StayTypesEditor({ value, onChange, counts, onRemoveTag, onHideTag }: { onHideTag: (k: StayKind) => void; value: StayView; onChange: (v: StayTypes) => void; counts: Record<string, number>; onRemoveTag: (k: StayKind) => void }) {
+  const [newName, setNewName] = useState(''), [note, setNote] = useState<{ bad: boolean; text: string } | null>(null)
   const plain = (v: StayView): StayTypes => ({ farm: v.farm, hotel: v.hotel, splitSections: v.splitSections, extra: v.extra, trash: v.trash ?? [] })
   const put = (k: StayKind, patch: Partial<StayKindSettings>) => {
     const base = plain(value)
@@ -635,18 +633,22 @@ function StayTypesEditor({ value, onChange, counts, onRemoveTag }: { value: Stay
     else onChange({ ...base, extra: value.extra.map(e => (e.id === k ? { ...e, ...patch } : e)) })
   }
   const addTag = () => {
-    const name = newName.trim()
-    if (!name) return
-    const id = newTagId(name, value.extra.map(e => e.id))
-    onChange({ ...plain(value), extra: [...value.extra, { id, ...NEW_TAG_DEFAULTS, label: name, one: name, points: '' }] })
-    setNewName('')
+    const name = newName.trim().replace(/\s+/g, ' '), same = (e: StayKindSettings) => [e.one, e.label].some(x => x.trim().toLowerCase() === name.toLowerCase())
+    if (!name) return setNote({ bad: true, text: 'Type the name of the new tag first.' })
+    if (value.list.some(same)) return setNote({ bad: true, text: `There is already a tag “${name}”. Choose another name.` })
+    if ((value.trash ?? []).some(same)) return setNote({ bad: true, text: `“${name}” was deleted earlier. Restore it in Recovery, or choose another name.` })
+    if (value.list.filter(e => e.custom).length >= 20) return setNote({ bad: true, text: 'At most 20 tags of your own. Delete one you do not need first.' })
+    const id = newTagId(name, [...value.extra, ...(value.trash ?? [])].map(e => e.id)) // never the id of a deleted tag: that one could not be restored any more
+    onChange({ ...plain(value), extra: [...value.extra, { id, ...NEW_TAG_DEFAULTS, ...newTagColors(value.list.map(e => e.color)), label: name, one: name }] })
+    setNewName(''); setNote({ bad: false, text: `Tag “${name}” added ✓ Now click Save changes at the top to keep it.` })
   }
   const moveTag = (k: StayKind, d: number) => {
     const a = [...value.extra]; const i = a.findIndex(e => e.id === k); const j = i + d
-    if (i < 0 || j < 0 || j >= a.length) return
+    if (i < 0 || j < 0 || j >= a.length || isDefaultTag(a[j].id)) return
     ;[a[i], a[j]] = [a[j], a[i]]; onChange({ ...plain(value), extra: a })
   }
-  const defaultsOf = (k: StayKind): StayKindSettings => (k === 'farm' ? STAY_DEFAULTS.farm : k === 'hotel' ? STAY_DEFAULTS.hotel : NEW_TAG_DEFAULTS)
+  const defaultsOf = defaultsOfKind
+  const shownN = value.list.filter(k => !k.hidden).length
   const color = (k: StayKind, v: StayKindSettings, field: 'color' | 'soft', label: string) => (
     <div>
       <div style={S.label}>{label}</div>
@@ -662,7 +664,7 @@ function StayTypesEditor({ value, onChange, counts, onRemoveTag }: { value: Stay
       <summary style={{ padding: '14px 18px', cursor: 'pointer', fontWeight: 700, color: G, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', listStyle: 'none' }}>
         🎨 Tags & sections
         <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
-          {value.list.map(k => <span key={k.key} style={{ background: HEX.test(k.color) ? k.color : defaultsOf(k.key).color, color: 'white', fontSize: 12, padding: '3px 10px', borderRadius: 999 }}>{k.icon} {k.one}</span>)}
+          {value.list.map(k => <span key={k.key} style={{ background: HEX.test(k.color) ? k.color : defaultsOf(k.key).color, color: 'white', fontSize: 12, padding: '3px 10px', borderRadius: 999, opacity: k.hidden ? 0.5 : 1 }}>{k.icon} {k.one}{k.hidden ? ' (hidden)' : ''}</span>)}
         </span>
         <span style={{ marginLeft: 'auto', fontWeight: 400, fontSize: 13, color: '#6b5e4b' }}>Click to customise or add a tag ▾</span>
       </summary>
@@ -673,10 +675,11 @@ function StayTypesEditor({ value, onChange, counts, onRemoveTag }: { value: Stay
         </label>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', background: '#faf8f4', border: '1px dashed #d9cdb8', borderRadius: 12, padding: 14, marginBottom: 16 }}>
           <div style={{ flex: '1 1 220px' }}>
-            <label style={S.label} htmlFor="new-tag-name">Add a new tag (e.g. Villa, Hotel Room, Resort)</label>
-            <input id="new-tag-name" style={S.input} value={newName} maxLength={40} placeholder="Tag name" onChange={e => setNewName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addTag() } }} />
+            <label style={S.label} htmlFor="new-tag-name">Add a new tag (e.g. Resort, Cottage, Homestay)</label>
+            <input id="new-tag-name" style={S.input} value={newName} maxLength={40} placeholder="Tag name" aria-invalid={!!note?.bad} aria-describedby={note ? 'new-tag-note' : undefined} onChange={e => { setNewName(e.target.value); setNote(null) }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addTag() } }} />
           </div>
-          <button style={{ ...S.primary, padding: '11px 18px' }} disabled={!newName.trim() || value.extra.length >= 20} onClick={addTag}>+ Add tag</button>
+          <button style={{ ...S.primary, padding: '11px 18px' }} onClick={addTag}>+ Add tag</button>
+          {note && <p id="new-tag-note" role={note.bad ? 'alert' : 'status'} style={{ flexBasis: '100%', margin: 0, fontSize: 14, fontWeight: 600, color: note.bad ? '#b91c1c' : '#1f5f35' }}>{note.text}</p>}
           <p style={{ flexBasis: '100%', margin: 0, fontSize: 13, color: '#6b5e4b' }}>Then open a property and choose this tag as its <b>Property type</b>, or use “Move to…” on a property card. It gets its own section and tab on the website.</p>
         </div>
         <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
@@ -686,7 +689,7 @@ function StayTypesEditor({ value, onChange, counts, onRemoveTag }: { value: Stay
             return (
               <div key={k} className="st-kind" style={{ border: '1px solid #ece4d6', borderLeft: `5px solid ${HEX.test(v.color) ? v.color : defaultsOf(k).color}`, borderRadius: 12, padding: 14, background: HEX.test(v.soft) ? v.soft : defaultsOf(k).soft }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
-                  <b style={{ fontSize: 15 }}>{k === 'farm' ? 'Farmhouse (default for all others)' : k === 'hotel' ? 'Airbnb' : 'Your tag'} <span style={{ fontWeight: 400, fontSize: 13, color: '#6b5e4b' }}>· {counts[k] ?? 0} properties</span></b>
+                  <b style={{ fontSize: 15 }}>{K.custom ? 'Your tag' : 'Default tag'} <span style={{ fontWeight: 400, fontSize: 13, color: '#6b5e4b' }}>· {counts[k] ?? 0} {counts[k] === 1 ? 'property' : 'properties'}</span></b>
                   <span style={{ marginLeft: 'auto', background: HEX.test(v.color) ? v.color : defaultsOf(k).color, color: 'white', fontSize: 13, fontWeight: 700, padding: '5px 12px', borderRadius: 999 }}>{v.icon} {v.one}</span>
                 </div>
                 <div style={{ display: 'grid', gap: 10, gridTemplateColumns: '90px 1fr' }}>
@@ -699,13 +702,14 @@ function StayTypesEditor({ value, onChange, counts, onRemoveTag }: { value: Stay
                   {color(k, v, 'color', 'Tag colour')}
                   {color(k, v, 'soft', 'Section background')}
                 </div>
+                <Toggle className="st-show" on={!v.hidden} name={`Show ${v.one} on the website`} onChange={() => onHideTag(k)} title={v.hidden ? 'Show this tag and its properties again' : shownN < 2 ? 'At least one tag must stay visible' : 'Hide this tag, its section and its properties from the website'}>{v.hidden ? 'Hidden from website' : 'Shown on website'}</Toggle>
                 <label style={{ ...S.label, display: 'flex', alignItems: 'center', gap: 8, textTransform: 'none', letterSpacing: 0, fontSize: 14, marginTop: 12 }}>
-                  <input type="checkbox" checked={v.showTag} onChange={e => put(k, { showTag: e.target.checked })} /> Show tag on website cards
+                  <input type="checkbox" checked={v.showTag} onChange={e => put(k, { showTag: e.target.checked })} /> Show tag text on website cards
                 </label>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
                   {K.custom
                     ? <>
-                        <button style={S.btn} disabled={ci <= 0} onClick={() => moveTag(k, -1)} aria-label={`Move ${v.one} earlier`}>↑</button>
+                        <button style={S.btn} disabled={ci <= 0 || isDefaultTag(value.extra[ci - 1].id)} onClick={() => moveTag(k, -1)} aria-label={`Move ${v.one} earlier`}>↑</button>
                         <button style={S.btn} disabled={ci >= value.extra.length - 1} onClick={() => moveTag(k, 1)} aria-label={`Move ${v.one} later`}>↓</button>
                         <button style={S.danger} onClick={() => onRemoveTag(k)}>Delete tag</button>
                       </>
@@ -730,36 +734,41 @@ function ListingsEditor({ p, onChange, onCopyAll }: { p: PropertyItem; onChange:
   const used = new Set(items.map(l => l.platform))
   const addable = PLATFORM_PRESETS.filter(pr => pr.key === 'custom' || !used.has(pr.key))
   return (
-    <div>
+    <div className="lst">
+      <style>{LISTINGS_CSS}</style>
       <h3 style={{ marginTop: 0, marginBottom: 4 }}>Also listed on</h3>
       <p style={{ margin: '0 0 12px', fontSize: 13, color: '#6b7280' }}>Logos shown on this property’s card in Gallery. Guests click to open the property on that site (new tab).</p>
       {items.length === 0 && <p style={{ fontSize: 14, color: '#6b7280', margin: '0 0 10px' }}>No platforms yet. Add one below.</p>}
       <SortableRows items={items} onChange={onChange} name="platform">
       {(l, i, handle) => {
-        const bad = l.url.trim() !== '' && !isLink(l.url)
+        const bad = badUrl(l.url)
         return (
-          <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 12, marginBottom: 10, background: l.hidden ? '#f9fafb' : '#fff', opacity: l.hidden ? 0.75 : 1 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+          <div className="lst-card" style={{ background: l.hidden ? '#f9fafb' : '#fff', opacity: l.hidden ? 0.75 : 1 }}>
+            <div className="lst-top">
+              <div className="lst-who">
               {handle}
-              <PlatformLogo l={l} size={28} />
-              <select aria-label="Platform" style={{ ...S.input, width: 'auto', flex: '1 1 140px' }} value={l.platform} onChange={e => put(i, { platform: e.target.value })}>
+              <PlatformLogo l={l} size={32} />
+              <select aria-label="Platform" style={S.input} value={l.platform} onChange={e => put(i, { platform: e.target.value })}>
                 {PLATFORM_PRESETS.map(pr => <option key={pr.key} value={pr.key}>{pr.key === 'custom' ? 'Other (custom)' : pr.name}</option>)}
               </select>
-              <button style={{ ...S.btn, padding: '6px 10px' }} title="Move up" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
-              <button style={{ ...S.btn, padding: '6px 10px' }} title="Move down" aria-label="Move down" disabled={i === items.length - 1} onClick={() => move(i, 1)}>↓</button>
+              </div>
+              <div className="lst-acts">
+              <button type="button" className="lst-arrow" style={S.btn} title="Move up" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+              <button type="button" className="lst-arrow" style={S.btn} title="Move down" aria-label="Move down" disabled={i === items.length - 1} onClick={() => move(i, 1)}>↓</button>
               <Toggle on={!l.hidden} name={`Show ${l.name || PLATFORM_PRESETS.find(x => x.key === l.platform)?.name || 'this platform'} on the website`} onChange={() => put(i, { hidden: !l.hidden })}><span style={{ fontSize: 13, minWidth: 46 }}>{l.hidden ? 'Hidden' : 'Shown'}</span></Toggle>
-              <button style={{ ...S.danger, padding: '6px 10px' }} onClick={async () => { if (await askUser({ title: `Remove ${l.name || PLATFORM_PRESETS.find(x => x.key === l.platform)?.name || 'this platform'}?`, yes: 'Remove', no: 'Keep' })) onChange(items.filter((_, k) => k !== i)) }}>Remove</button>
+              <button type="button" style={S.danger} onClick={async () => { if (await askUser({ title: `Remove ${l.name || PLATFORM_PRESETS.find(x => x.key === l.platform)?.name || 'this platform'}?`, yes: 'Remove', no: 'Keep' })) onChange(items.filter((_, k) => k !== i)) }}>Remove</button>
+              </div>
             </div>
             <div onBlur={() => { const u = l.url.trim(); if (u && !isLink(u) && /^[\w-]+(\.[\w-]+)+/.test(u.replace(/^\/\//, ''))) put(i, { url: 'https://' + u.replace(/^\/\//, '') }) }}>
-              <Field label="Property link (https://…)" value={l.url} onChange={v => put(i, { url: v.trim() })} />
+              <Field label="Property link (https://…)" value={l.url} onChange={v => put(i, { url: v.trim() })} inputProps={{ maxLength: 1000, inputMode: 'url', autoCapitalize: 'none', spellCheck: false }} />
             </div>
-            {bad && <p style={{ color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>Link must start with https:// — this link is not saved and won’t show on the website until fixed (your other changes still save).</p>}
+            {bad && <p style={{ color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>This is not a complete link (example: https://www.airbnb.co.in/rooms/123) — it is not saved and won’t show on the website until fixed (your other changes still save).</p>}
             {!l.url.trim() && <p style={{ color: '#92400e', fontSize: 13, margin: '4px 0 0' }}>No link yet — not shown on the website.</p>}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginTop: 8 }}>
-              <Field label="Name on button (optional)" value={l.name} onChange={v => put(i, { name: v })} />
+            <div className="lst-more">
+              <Field label="Name on button (optional)" value={l.name} onChange={v => put(i, { name: v })} inputProps={{ maxLength: 60 }} />
               <div>
                 <div style={S.label}>Own logo (optional)</div>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <div className="lst-logo">
                   <UploadButton label={l.logo ? 'Change logo' : 'Upload logo'} onUrl={u => put(i, { logo: u })} />
                   {l.logo && <button style={S.danger} onClick={() => put(i, { logo: '' })}>Use default</button>}
                 </div>
@@ -771,7 +780,7 @@ function ListingsEditor({ p, onChange, onCopyAll }: { p: PropertyItem; onChange:
       }}
       </SortableRows>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <select aria-label="Add a platform" style={{ ...S.input, width: 'auto' }} value="" onChange={e => { const k = e.target.value; if (k) onChange([...items, { platform: k, name: '', url: '', logo: '', hidden: false }]) }}>
+        <select aria-label="Add a platform" disabled={items.length >= 20} title={items.length >= 20 ? 'At most 20 platforms' : undefined} className="lst-add" style={S.input} value="" onChange={e => { const k = e.target.value; if (k) onChange([...items, { platform: k, name: '', url: '', logo: '', hidden: false }]) }}>
           <option value="">+ Add platform…</option>
           {addable.map(pr => <option key={pr.key} value={pr.key}>{pr.key === 'custom' ? 'Other (custom name + logo)' : pr.name}</option>)}
         </select>
@@ -780,6 +789,31 @@ function ListingsEditor({ p, onChange, onCopyAll }: { p: PropertyItem; onChange:
     </div>
   )
 }
+
+/** One height and one line for every control; the labels of the add-property form (block, space below) do not apply to the switch and the upload button */
+const LISTINGS_CSS = `
+.lst-card{border:1px solid #e5e0d5;border-radius:12px;padding:16px;margin-bottom:12px}
+.lst-top{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.lst-who{display:flex;align-items:center;gap:10px;flex:1 1 260px;min-width:0}
+.lst-who>*{flex-shrink:0}
+.lst-who select{flex:1 1 0;width:auto!important;min-width:0}
+.lst-acts{display:flex;align-items:center;gap:8px}
+.lst .lst-acts>*,.lst .lst-logo :is(button,label),.lst select,.lst .drag-h{box-sizing:border-box;height:44px!important;min-height:44px!important;margin:0!important}
+.lst .lst-acts .lst-arrow{width:40px;padding:0!important;font-size:16px!important}
+.lst .lst-arrow:disabled{opacity:.4;cursor:default}
+.lst .lst-acts .tg{display:inline-flex;align-items:center;gap:8px;padding:0 4px}
+.lst .lst-acts .tg input{margin:0}
+.lst select{appearance:none;-webkit-appearance:none;padding-right:38px!important;text-overflow:ellipsis;cursor:pointer;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%236b5e4b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1.5 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 14px center!important}
+.lst .lst-add{width:auto!important;min-width:190px;max-width:100%}
+.lst-more{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:0 16px}
+.lst-logo{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.lst .lst-logo :is(button,label){display:inline-flex!important;align-items:center;justify-content:center;padding:0 16px!important;font-size:14px!important;font-weight:600!important;line-height:1.2;white-space:nowrap}
+.lst .lst-card label:not(.tg):not(.lst-logo label){margin:16px 0 7px!important}
+.lst .lst-more>div>div:first-child:not(.lst-logo){margin:16px 0 7px!important}
+.lst .lst-card input:not([type=checkbox]):not([type=file]){margin-top:0!important}
+@media (max-width:640px){.lst-card{padding:12px}.lst-acts{flex:1 1 100%}.lst .lst-acts>:last-child{margin-left:auto!important}}
+@media (max-width:380px){.lst-acts{gap:6px}.lst .lst-acts .lst-arrow{width:36px}.lst .lst-acts .tg{gap:6px;padding:0}.lst .lst-acts>:last-child{padding:0 10px!important}}
+`
 
 /** Admin-only rules: the common list of the property's type + this property's own list. Visitors never get them */
 function StrictRulesEditor({ p, common, onCommon, onOwn }: { p: PropertyItem; common: string[]; onCommon: (v: string[]) => void; onOwn: (v: string[]) => void }) {
@@ -838,6 +872,16 @@ function UpiEditor({ p, set }: { p: PropertyItem; set: (p: PropertyItem) => void
       <Field label="Name on the UPI account" value={p.upiName ?? ''} onChange={v => set({ ...p, upiName: v })} inputProps={{ maxLength: 60, autoComplete: 'off' }} />
       </div>
       {bad && <p role="alert" style={{ margin: '4px 0 0', color: '#a3352a', fontSize: 14, fontWeight: 600 }}>{UPI_WRONG}.</p>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16, marginTop: 14 }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {p.upiQr && <img src={p.upiQr} alt="QR code for payment" style={{ width: 130, height: 'auto', border: '1px solid #e4dccf', borderRadius: 10, background: '#fff' }} />}
+        <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+          <b style={{ display: 'block', fontSize: 14 }}>Your own QR code (optional)</b>
+          <p style={{ margin: '4px 0 10px', fontSize: 13, lineHeight: 1.5, color: '#6b5e4b' }}>Shown on the payment page and in the emails. In WhatsApp the reminder has the link to that page; “Copy QR” next to each reminder copies the picture, to paste into the chat. It must be the QR of the same account as the UPI ID above. Without a picture the page makes a QR from the UPI ID, with the amount filled in.</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}><UploadButton label={p.upiQr ? 'Change QR image' : 'Upload QR image'} property={p.id} onUrl={u => set({ ...p, upiQr: u })} />
+            {p.upiQr && <button type="button" className="ab ab-del" onClick={() => set({ ...p, upiQr: '' })}>Remove QR</button>}</div>
+        </div>
+      </div>
     </section>
   )
 }
@@ -869,8 +913,9 @@ function PaidExtrasEditor({ items, onChange, farm }: { farm: boolean; items: Pai
   )
 }
 
-function PropertyEditor({ p, set, change, onCopyAll, stayTypes, codePrefix, allProps, commonRules, onCommonRules, bookings, onBookings, liveProps, savedVersion }: { liveProps: PropertyItem[]; savedVersion?: string; bookings: BookingDates[]; onBookings: (v: BookingDates[]) => void; commonRules: string[]; onCommonRules: (v: string[]) => void; p: PropertyItem; set: (p: PropertyItem) => void; /** changes this property as it is by then, also when another one is open */ change: (fn: (p: PropertyItem) => PropertyItem) => void; onCopyAll?: (v: Listing[]) => void; stayTypes?: StayTypes; codePrefix?: string; allProps?: PropertyItem[] }) {
+function PropertyEditor({ p, set, change, onCopyAll, stayTypes, codePrefix, allProps, commonRules, onCommonRules, bookings, onBookings, liveProps, savedVersion, onNewBooking, onPricing }: { onPricing: () => void; onNewBooking: (start: BookingStart) => void; liveProps: PropertyItem[]; savedVersion?: string; bookings: BookingDates[]; onBookings: (v: BookingDates[]) => void; commonRules: string[]; onCommonRules: (v: string[]) => void; p: PropertyItem; set: (p: PropertyItem) => void; /** changes this property as it is by then, also when another one is open */ change: (fn: (p: PropertyItem) => PropertyItem) => void; onCopyAll?: (v: Listing[]) => void; stayTypes?: StayTypes; codePrefix?: string; allProps?: PropertyItem[] }) {
   const f = <K extends keyof PropertyItem>(k: K, v: PropertyItem[K]) => set({ ...p, [k]: v })
+  const priceLock = hasPricing(p) ? { readOnly: true, style: { background: '#f7f3ec' } } : undefined // the text follows Admin → Pricing
   // hotels: each room category has its own calendar (cal = its index); -1 = whole property (blocks every room)
   const rooms = p.roomTypes ?? []
   const [cal, setCal] = useState(-1)
@@ -905,17 +950,18 @@ function PropertyEditor({ p, set, change, onCopyAll, stayTypes, codePrefix, allP
           </div>
         )}
         {rooms.length > 0 && <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 10px' }}>Editing the calendar of <b>{calName}</b>.{calIdx < 0 ? ' Dates blocked here are booked for every room.' : ' Guests see these dates as booked when they pick this room.'}</p>}
-        <AvailabilityPanel p={p} calName={calName} room={calIdx < 0 ? '' : rooms[calIdx].name} dates={dates} setDates={setDates} bookings={bookings} onBookings={onBookings} properties={liveProps} savedVersion={savedVersion} />
+        <AvailabilityPanel p={p} calName={calName} room={calIdx < 0 ? '' : rooms[calIdx].name} dates={dates} setDates={setDates} bookings={bookings} onBookings={onBookings} properties={liveProps} savedVersion={savedVersion} onNew={onNewBooking} />
       </div>
       {/* room categories: right under the calendar; a room tab shows only that room */}
-      {(isHotelProp || rooms.length > 0) && <div style={{ ...S.card, ...(calIdx >= 0 ? { borderColor: G } : {}) }}><RoomTypesEditor items={p.roomTypes ?? []} property={p.id} meta={{ name: p.title, code: p.code }} only={calIdx} onShowAll={() => setCal(-1)} onChange={v => set(syncRooms(p, v))} onPhotos={(i, name, u) => change(x => addToRoom(x, i, name, u))} /></div>}
+      {(isHotelProp || rooms.length > 0) && <div style={{ ...S.card, ...(calIdx >= 0 ? { borderColor: G } : {}) }}><RoomTypesEditor items={p.roomTypes ?? []} property={p.id} meta={{ name: p.title, code: p.code }} only={calIdx} onShowAll={() => setCal(-1)} onChange={v => set(syncRooms(p, v))} onPhotos={(i, name, u) => change(x => addToRoom(x, i, name, u))} onPricing={onPricing} /></div>}
       {/* everything about the whole property: shown on the Whole hotel tab only */}
       {calIdx < 0 && <>
       <div style={S.card}>
         <h3 style={{ marginTop: 0 }}>Home page card</h3>
         <Field label="Card title (shown on Gallery & Home page)" value={p.cardTitle} onChange={v => f('cardTitle', v)} />
         <Field label="Card location" value={p.cardLocation} onChange={v => f('cardLocation', v)} />
-        <Field label="Card price" value={p.cardPrice} onChange={v => f('cardPrice', v)} />
+        <Field label="Card price" value={p.cardPrice} onChange={v => f('cardPrice', v)} inputProps={priceLock} />
+        {priceLock && <p style={{ fontSize: 13, color: '#6b5e4b', margin: '4px 0 0' }}>{FROM_PRICING}</p>}
         <SingleMedia label="Cover image" value={p.coverImage} property={p.id} meta={{ name: p.title, code: p.code }} onChange={v => f('coverImage', v)} />
         <AltField value={(p.imageAlts ?? {})[p.coverImage || p.images[0] || ''] ?? ''} disabled={!(p.coverImage || p.images[0])}
           note={!p.coverImage && p.images[0] ? 'No cover chosen: the first photo is used, so this is the same text as photo 1.' : p.images.includes(p.coverImage) ? 'Same photo as in Photos below: both show this text.' : undefined}
@@ -972,7 +1018,8 @@ function PropertyEditor({ p, set, change, onCopyAll, stayTypes, codePrefix, allP
         <Field label="Property name (shown on the property page, e.g. Aravali Farm – A Unit of Basera Stay's)" value={p.title} onChange={v => f('title', v)} inputProps={{ maxLength: 200 }} />
         {!p.title.trim() && <p style={{ color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>A title is needed before this property can be saved.</p>}
         <Field label="Location" value={p.location} onChange={v => f('location', v)} />
-        <Field label="Price (shown with /night)" value={p.price} onChange={v => f('price', v)} />
+        <Field label="Price (shown with /night)" value={p.price} onChange={v => f('price', v)} inputProps={priceLock} />
+        {priceLock && <p style={{ fontSize: 13, color: '#6b5e4b', margin: '4px 0 0' }}>{FROM_PRICING}</p>}
         {!okPrice(p.price) && <p role="alert" style={{ color: '#b91c1c', fontSize: 13, margin: '4px 0 0' }}>⚠ {PRICE_WRONG[0].toUpperCase() + PRICE_WRONG.slice(1)}.</p>}
         <div style={{ display: 'flex', gap: 12 }}>
           <div style={{ flex: 1 }}><Field label="Bedrooms" value={p.bedrooms} onChange={v => f('bedrooms', wholeNumber(v))} inputProps={{ inputMode: 'numeric' }} /><Wrong v={p.bedrooms} /></div>
@@ -987,7 +1034,7 @@ function PropertyEditor({ p, set, change, onCopyAll, stayTypes, codePrefix, allP
         <label style={S.label} htmlFor={uid + 'type'}>Property type (tag &amp; section on the website)</label>
         <select id={uid + 'type'} style={S.input} value={p.propertyType ?? ''} onChange={e => f('propertyType', e.target.value)}>
           {p.propertyType && !kindOptions(stayTypes).some(o => o.value === p.propertyType) && <option value={p.propertyType}>{p.propertyType.startsWith('tag:') ? 'Deleted tag' : p.propertyType} (counts as {kindOptions(stayTypes)[0].label})</option>}
-          {kindOptions(stayTypes).map(t => <option key={t.value} value={t.value}>{t.icon} {t.label}</option>)}
+          {kindChoices(stayTypes, p.propertyType).map(t => <option key={t.value} value={t.value}>{t.icon} {t.label}</option>)}
         </select>
         <Field label="Guests" value={p.guests ?? ''} onChange={v => f('guests', v)} />
         <p style={{ fontSize: 13, margin: '8px 0 0', color: maxGuestsOf(p.guests) ? '#6b5e4b' : '#b91c1c' }}>
@@ -1048,7 +1095,7 @@ const okContent = (d: unknown): d is SiteContent => !!d && typeof d === 'object'
 const maxPropId = (c: SiteContent) => Math.max(0, ...[...c.properties, ...(c.trash ?? [])].map(p => Number(p.id) || 0))
 /** Hero button link: a page on this site ("/farmhouses-in-gurgaon") or a full http(s) link */
 const okButtonLink = (v: string) => { const t = (v ?? '').trim(); return !/[\u0000-\u0020\\]/.test(t) && (/^\/(?!\/)/.test(t) || isLink(t)) }
-const badUrl = (u?: string) => !!(u ?? '').trim() && !isLink(u ?? '')
+const badUrl = (u?: string) => !!(u ?? '').trim() && !isFullLink(u ?? '')
 /** What is sent to the server: an unfinished "Also listed on" link is sent empty (it stays in the editor to be fixed) so it cannot block the whole save */
 function toPayload(c: SiteContent) {
   const fix = (p: PropertyItem): PropertyItem => {
@@ -1060,11 +1107,13 @@ function toPayload(c: SiteContent) {
   const { nextPropertyId: _skip, ...rest } = c as Loaded
   return { ...rest, properties: c.properties.map(fix), ...(c.trash ? { trash: c.trash.map(fix) } : {}) }
 }
-const sameContent = (a: SiteContent, b: SiteContent) => a === b || JSON.stringify({ ...a, version: '' }) === JSON.stringify({ ...b, version: '' })
+// the order of the fields does not matter (part of a property can be saved on its own)
+const inOrder = (_: string, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v)
+const sameContent = (a: SiteContent, b: SiteContent) => a === b || JSON.stringify({ ...a, version: '' }, inOrder) === JSON.stringify({ ...b, version: '' }, inOrder)
 const FIELD_LABELS: Record<string, string> = {
   title: 'Title', location: 'Location', price: 'Price', bedrooms: 'Bedrooms', bathrooms: 'Bathrooms', images: 'Photos', description: 'Description',
   amenities: 'Amenities', faqs: 'FAQs', cardTitle: 'Card title', cardLocation: 'Card location', cardPrice: 'Card price', coverImage: 'Cover image',
-  propertyType: 'Property type', guests: 'Guests', poolLabel: 'Pool tag text', houseRules: 'House rules', strictRules: 'Strict rules', wifiName: 'Wi-Fi name', wifiPassword: 'Wi-Fi password', paidExtras: 'Extra amenities (paid)', caretakerName: 'Caretaker name', caretakerPhone: 'Caretaker number', upiId: 'UPI ID', upiName: 'Name on the UPI account', roomTypes: 'Room categories', mapQuery: 'Map address', mapUrl: 'Google Maps link',
+  propertyType: 'Property type', guests: 'Guests', poolLabel: 'Pool tag text', houseRules: 'House rules', strictRules: 'Strict rules', wifiName: 'Wi-Fi name', wifiPassword: 'Wi-Fi password', paidExtras: 'Extra amenities (paid)', caretakerName: 'Caretaker name', caretakerPhone: 'Caretaker number', upiId: 'UPI ID', upiName: 'Name on the UPI account', upiQr: 'Payment QR code', stayInfo: 'Guest details', roomTypes: 'Room categories', pricing: 'Pricing', mapQuery: 'Map address', mapUrl: 'Google Maps link',
   listings: 'Also listed on', airbnbUrl: 'Airbnb link', mmtUrl: 'MakeMyTrip link', bookingUrl: 'Booking.com link', bookedDates: 'Booked dates', id: 'ID',
 }
 const SECTION_LABELS: Record<string, string> = { hero: 'Hero / Slideshow', reviews: 'What Our Guests Say', trustedBy: 'Trusted By', contact: 'Send Us a Message', stayTypes: 'Farmhouse / Airbnb tags', strictRules: 'Strict rules' }
@@ -1087,7 +1136,7 @@ function explainSaveError(d: { error?: unknown; details?: unknown }, sent: SiteC
   return { text: raw || 'the server did not accept the changes' }
 }
 
-type Tab = 'overview' | 'properties' | 'hero' | 'reviews' | 'trusted' | 'contact' | 'texts' | 'enquiries' | 'bookings' | 'revenue' | 'finance' | 'channels' | 'users' | 'recovery'
+type Tab = 'overview' | 'properties' | 'drafts' | 'pricing' | 'hero' | 'reviews' | 'trusted' | 'contact' | 'texts' | 'enquiries' | 'leads' | 'bookings' | 'revenue' | 'finance' | 'channels' | 'users' | 'recovery'
 
 export default function AdminPage() {
   const [authed, setAuthed] = useState<boolean | null>(null)
@@ -1107,12 +1156,14 @@ export default function AdminPage() {
   const [c, setC] = useState<SiteContent | null>(null)
   const [tab, setTab] = useState<Tab>('properties')
   const [dueNotes, setDueNotes] = useDueNotes(!!authed)
+  const [dueLeads, setDueLeads] = useDueLeads(!!authed)
   const [channelAlerts, setChannelAlerts] = useChannelAlerts(!!authed)
   const [sel, setSel] = useState<string | null>(null)
   const [jump, setJump] = useState<BookingJump | null>(null)
-  const pickTab = (k: Tab) => { if (k === tab) return; void leaveTo(() => setTab(k)) }
+  const pickTab = (k: Tab) => { if (k === tab) return; void leaveTo(() => { setTab(k); if (k === 'drafts') void drafts.load() }) }
   const toBookings = (j: BookingJump) => { void leaveTo(() => { setJump(j); setSel(null); setTab('bookings') }) }
-  const [bookingDates, setBookingDates] = useBookingDates(!!authed && tab === 'properties')
+  const [bookingDates, setBookingDates] = useBookingDates(!!authed && (tab === 'properties' || tab === 'pricing') && tab)
+  useTabFill()
   const [kindFilter, setKindFilter] = useState<'all' | StayKind>('all')
   const guestFilter: string = '' // the admin list has no guests filter: every property is shown
   const [dirty, setDirty] = useState(false)
@@ -1126,7 +1177,14 @@ export default function AdminPage() {
     if (text) msgTimer.current = setTimeout(() => { setMsgText(''); setMsgErr(false) }, ms)
   }
   const [loadErr, setLoadErr] = useState('')
-  const [wizard, setWizard] = useState<string | null>(null) // id reserved for the property being added
+  const [priceFirst, setPriceFirst] = useState('') // Pricing opens with this property
+  const [wizard, setWizard] = useState<{ newId: string /* reserved for the property being added */; draftId: string; draft?: PropertyDraft } | null>(null)
+  const drafts = useDrafts(!!authed)
+  // Draft Properties is only in the menu while there is a draft (or they could not be loaded). The last one is gone → back to Properties
+  const noDrafts = !drafts.err && drafts.list?.length === 0
+  useEffect(() => { if (tab === 'drafts' && noDrafts) { setSel(null); setTab('properties') } }, [tab, noDrafts])
+  const fromDraft = useRef(new Map<string, string>()) // property created here → its draft, which goes when the property is saved
+  const starting = useRef(false)
   // ids handed out in this session are never handed out again (even if that property is deleted + purged before a save)
   const idHigh = useRef(0)
   const delIdx = useRef<Record<string, number>>({}) // where a deleted property was in the list, so Undo / Restore can put it back
@@ -1264,7 +1322,7 @@ export default function AdminPage() {
   // The version moves on only if nobody else saved in between (else the usual "changed elsewhere" check still works).
   const fromBooking = (u: PropertyUpdate) => {
     if (!u) return
-    const fix = (x: SiteContent): SiteContent => ({ ...x, ...(x.version === u.from && { version: u.version }), ...(u.strictRules && { strictRules: { ...x.strictRules, ...u.strictRules } }), properties: x.properties.map(p => (p.id === u.id ? { ...p, ...u.fields } : p)) })
+    const fix = (x: SiteContent): SiteContent => ({ ...x, ...(x.version === u.from && { version: u.version }), ...(u.strictRules && { strictRules: { ...x.strictRules, ...u.strictRules } }), properties: x.properties.map(p => (p.id === u.id ? { ...p, ...u.fields, ...(u.unblocked && { bookedDates: p.bookedDates.filter(d => !u.unblocked!.includes(d)) }) } : p)) })
     if (saved.current) saved.current = fix(saved.current)
     history.current = history.current.map(fix)
     setC(x => (x ? fix(x) : x))
@@ -1350,11 +1408,11 @@ export default function AdminPage() {
       setSel(null); setTab('contact')
       return 'Not saved — fix the Email / Instagram link in “Send Us a Message → Footer & contact details”.'
     }
-    const g = x.properties.findIndex(p => edited(p) && !maxGuestsOf(p.guests))
+    const g = x.properties.findIndex(p => edited(p) && !!(p.guests ?? '').trim() && !maxGuestsOf(p.guests)) // empty = no limit
     if (g >= 0) {
       const p = x.properties[g]
       setTab('properties'); setSel(p.id)
-      return `Not saved — “${(p.cardTitle || p.title || `property #${g + 1}`).trim()}” needs the maximum number of guests (Guests field, e.g. “Up to 15 Guests”).`
+      return `Not saved — “${(p.cardTitle || p.title || `property #${g + 1}`).trim()}” needs the maximum number of guests (Guests field, e.g. “Up to 15 Guests”), or leave it empty.`
     }
     for (const p of x.properties.filter(edited)) {
       const old = saved.current?.properties.find(o => o.id === p.id), name = (p.cardTitle || p.title).trim(), rooms = (p.roomTypes ?? []).map(r => r.name.trim().toLowerCase())
@@ -1362,11 +1420,19 @@ export default function AdminPage() {
         : p.upiId && p.upiId !== old?.upiId && !isUpi(cleanUpi(p.upiId)) ? UPI_WRONG
         : rooms.some(r => !r) ? 'every room category needs a name'
         : new Set(rooms).size !== rooms.length ? 'two room categories have the same name'
+        : p.propertyType === HOTEL_TAG && !rooms.length && (!old || old.roomTypes?.length || old.propertyType !== p.propertyType) ? 'a hotel needs at least one room category'
         : [p.bedrooms, p.bathrooms, p.beds].some(v => storedProblem(v)) ? 'Bedrooms, Bathrooms and Beds must be whole numbers'
         // only what was changed: an older property with a gap can still be saved
-        : roomKey(p) !== roomKey(old) && roomNumbers(p.roomTypes ?? []) ? roomNumbers(p.roomTypes ?? []).replace(/\.$/, '')
+        : roomKey(p) !== roomKey(old) && roomNumbers(p.roomTypes ?? [], old?.roomTypes) ? roomNumbers(p.roomTypes ?? [], old?.roomTypes).replace(/\.$/, '')
+        : pricingKey(p) !== pricingKey(old) && pricingProblem(p) ? 'PRICING'
+        : (hasPricing(p) || (old && hasPricing(old))) && (!old || partKey(p, 'default') !== partKey(old, 'default')) && partProblem(p, 'default') ? 'ROWS'
+        : (!old || partKey(p, 'calendar') !== partKey(old, 'calendar')) && partProblem(p, 'calendar', old) ? 'NIGHTS'
         : (p.price !== old?.price && !okPrice(p.price)) || (p.cardPrice !== old?.cardPrice && !okPrice(p.cardPrice)) ? PRICE_WRONG
         : p.mapUrl?.trim() && p.mapUrl !== old?.mapUrl && !isMapLink(p.mapUrl) ? 'the Google Maps link must start with https://' : ''
+      if (wrong === 'PRICING') { setSel(null); setTab('pricing'); return `Not saved — “${name}”: ${pricingProblem(p)}.` }
+      if (wrong === 'NIGHTS') { setSel(null); setTab('pricing'); return `Not saved — “${name}”: ${partProblem(p, 'calendar', old)}.` }
+      if (wrong === 'ROWS') { setSel(null); setTab('pricing'); return `Not saved — “${name}”: ${partProblem(p, 'default')}.` }
+      if (wrong.startsWith('Enter a price per night')) { setSel(null); setPriceFirst(p.id); setTab('pricing'); return `Not saved — “${name}”: ${wrong}.` }
       if (wrong) { setTab('properties'); setSel(p.id); return `Not saved — “${name}”: ${wrong}.` }
     }
     const oldReviews = new Map((saved.current?.reviews.items ?? []).map(r => [r.id, r]))
@@ -1419,6 +1485,7 @@ export default function AdminPage() {
         const cur = latest.current
         if (cur && !sameContent(cur, c2)) { setDirty(true); say('') }
         else { setDirty(false); history.current = []; say('Saved ✓') }
+        for (const [id, draftId] of Array.from(fromDraft.current)) if (kept.has(id)) { fromDraft.current.delete(id); void drafts.remove(draftId) } // it is a property now
         force(x => x + 1)
         return true
       }
@@ -1434,15 +1501,24 @@ export default function AdminPage() {
     finally { savingRef.current = false; setSaving(false) }
     return false
   }
+  /** Admin → Pricing: saves only the default price or only the calendar of one property. Everything else that is not saved stays as it is */
+  const savePart = async (id: string, part: PricePart): Promise<boolean> => {
+    const base = saved.current, old = base?.properties.find(p => p.id === id), now = latest.current?.properties.find(p => p.id === id)
+    if (!base || !old || !now) return save() // a new property: it can only be saved as a whole
+    return save({ ...base, properties: base.properties.map(p => (p.id === id ? withPart(old, now, part) : p)) })
+  }
   /** Going to another section (or away from the open property): what is not saved is asked about first */
   const leaveTo = async (move: () => void) => {
     if (!(await mayLeave())) return
     // "Save" was clicked a moment ago: see how it ends first (one that waits for photos goes on by itself)
     while (savingRef.current && !uploadsRunning()) await new Promise(r => setTimeout(r, 100))
-    if (dirtyNow.current && !savingRef.current && !isViewer()) {
+    // the Overview is only for viewing: it never saves, the changes stay for the section they belong to
+    if (tab !== 'overview' && dirtyNow.current && !savingRef.current && !isViewer()) {
       const a = await askOther({ title: 'Save your changes first?', yes: 'Save and continue', other: 'Continue without saving', no: 'Stay here',
+        ...(!uploadsRunning() && { undo: { label: 'Undo all changes', hint: 'Go back to the last save and continue. What you changed since then is lost.' } }),
         text: <>You have changes that are not saved. {uploadsRunning() ? 'Photos are still uploading: they are saved with your changes as soon as they are ready.' : 'If you continue without saving, they are kept in this window, but the website does not show them until you save.'}</> })
       if (!a) return
+      if (a === 'undo') discardAll()
       if (a === 'yes') { const ok = save(); if (!uploadsRunning() && !(await ok)) return } // not saved: stay, the reason is on the screen
     }
     move()
@@ -1543,6 +1619,32 @@ export default function AdminPage() {
   idHigh.current = Math.max(idHigh.current, maxPropId(c))
   const nextId = () => { const id = Math.max(Number((c as Loaded).nextPropertyId) || 0, idHigh.current + 1); idHigh.current = id; return String(id) }
 
+  /** "+ Add New Property": the id comes from the server, so no other admin (or draft) ever gets the same */
+  const newWizard = async (draft?: PropertyDraft) => {
+    if (starting.current) return
+    starting.current = true
+    try {
+      let id = nextId()
+      if (!isViewer()) {
+        const r = await reserveId()
+        if (!r.ok) { await tell('A new property cannot be started now', `${r.error} Please try again in a moment.`); return }
+        id = r.data.id; idHigh.current = Math.max(idHigh.current, Number(id) || 0)
+      }
+      setWizard({ newId: id, draftId: draft?.id ?? id, draft })
+    } finally { starting.current = false }
+  }
+  /** Goes on with a draft, in its newest version */
+  const resumeDraft = async (id: string) => {
+    const d = (await drafts.load()).find(x => x.id === id)
+    if (!d) return tell('This draft is not there any more', 'It was deleted, or the property was created in the meantime.')
+    forgetOpen(id)
+    if ([...c.properties, ...(c.trash ?? [])].some(p => p.id === id)) return newWizard(d) // its id was taken: the property gets another one
+    setWizard({ newId: id, draftId: id, draft: d })
+  }
+  // one that was created a moment ago is not offered again while it is being saved
+  const draftList = drafts.list && drafts.list.filter(d => !Array.from(fromDraft.current).some(([pid, id]) => id === d.id && c.properties.some(p => p.id === pid)))
+  const draftN = draftList?.length ?? 0
+
   const prop = c.properties.find(p => p.id === sel)
   // a change of type (Farm ↔ Hotel ↔ Airbnb) gives the property the next free code of its new type (FM / HL / AB)
   // base = the property np was made from: only what differs is changed, so a photo that arrives late undoes nothing else
@@ -1598,6 +1700,26 @@ export default function AdminPage() {
         if (kindFilter === k) setKindFilter('all')
         if (sel && c.properties.some(p => p.id === sel && p.propertyType === k)) setSel(null)
       },
+    })
+  }
+  /** Show / hide a tag. Hiding it hides its live properties too (the same switch as on their cards); showing it brings back only those */
+  const hideTag = (k: StayKind) => {
+    const list = tagsOf(c).list, tag = list.find(e => e.key === k); if (!tag) return
+    if (!tag.hidden && list.filter(e => !e.hidden).length < 2) return void tell('At least one tag must stay visible', 'Show another tag first, then hide this one.')
+    const live = tag.hidden ? [] : c.properties.filter(p => !p.hidden && kindOfP(p) === k)
+    const flip = () => update(x => {
+      const v = tagsOf(x), t = v.list.find(e => e.key === k)!, mine = (p: PropertyItem) => stayKind(p, x.stayTypes ?? null) === k
+      const ids = t.hidden ? t.hid ?? [] : x.properties.filter(p => !p.hidden && mine(p)).map(p => p.id)
+      const put = <T extends StayKindSettings>(e: T): T => ({ ...e, hidden: !t.hidden, hid: t.hidden ? [] : ids }), base = plainTags(v)
+      return { ...x, properties: x.properties.map(p => (ids.includes(p.id) && mine(p) ? { ...p, hidden: !t.hidden } : p)),
+        stayTypes: k === 'farm' || k === 'hotel' ? { ...base, [k]: put(base[k]) } : { ...base, extra: v.extra.map(e => (e.id === k ? put(e) : e)) } }
+    })
+    if (!live.length) return flip()
+    setAsk({
+      title: `Hide “${tag.one}” from the website?`, name: `${tag.icon} ${tag.label} · ${live.length === 1 ? '1 property' : `${live.length} properties`}`,
+      image: live[0].coverImage || live[0].images[0], icon: '🙈',
+      message: `Its section and ${live.length === 1 ? 'this property' : `these ${live.length} properties`} will not be on the website until you show the tag again. Nothing is deleted, and bookings stay.`,
+      confirmText: 'Hide tag', onYes: flip,
     })
   }
   /** Brings a deleted tag back (if it is in Recovery) — with withProps, also every Recovery property that is in it */
@@ -1678,17 +1800,20 @@ export default function AdminPage() {
   const tabs: [Tab, string, string, string][] = [
     ['overview', 'Overview', 'Overview', IC.chart],
     ['properties', 'Properties & Availability', 'Properties', IC.home],
+    ['pricing', 'Pricing', 'Pricing', IC.tag],
     ['hero', 'Hero / Slideshow', 'Hero', IC.image],
     ['reviews', 'What Our Guests Say', 'Reviews', IC.star],
     ['trusted', 'Trusted By', 'Trusted By', IC.video],
     ['contact', 'Send Us a Message', 'Contact', IC.mail],
     ['texts', 'Website Texts', 'Texts', IC.edit],
     ['enquiries', 'Enquiries', 'Enquiries', IC.inbox],
+    ['leads', `Leads${dueLeads ? ` (${dueLeads})` : ''}`, `Leads${dueLeads ? ` (${dueLeads})` : ''}`, IC.target],
     ['bookings', 'Bookings', 'Bookings', IC.calendar],
     ['revenue', 'Revenue', 'Revenue', IC.rupee],
     ['finance', `Notes & Finance${dueNotes ? ` (${dueNotes})` : ''}`, `Notes & Finance${dueNotes ? ` (${dueNotes})` : ''}`, IC.wallet],
     ['channels', `Channel Manager${channelAlerts ? ` (${channelAlerts})` : ''}`, `Channel Manager${channelAlerts ? ` (${channelAlerts})` : ''}`, IC.sync],
     ['users', 'Admin team', 'Admins', IC.users],
+    ...(draftN || drafts.err || tab === 'drafts' ? [['drafts', `Draft Properties${draftN ? ` (${draftN})` : ''}`, `Drafts${draftN ? ` (${draftN})` : ''}`, IC.edit] as [Tab, string, string, string]] : []),
     ['recovery', `Recovery${trashN ? ` (${trashN})` : ''}`, `Recovery${trashN ? ` (${trashN})` : ''}`, IC.trash],
   ]
 
@@ -1696,11 +1821,12 @@ export default function AdminPage() {
     <div style={page}>
       <header className="adm-header">
         <div className="adm-top">
-          <Logo light onClick={async () => { if (await mayLeave()) refreshAdmin() }} />
+          <Logo light onClick={async () => { if (tab === 'overview') pickTab('properties'); else if (await mayLeave()) refreshAdmin() }} />
           {viewer && <span className="adm-viewer" title="You can open and try everything. Nothing is saved, sent or deleted.">Viewer</span>}
           <div style={{ flex: 1 }} />
           {saving ? <span className="adm-status" role="status"><span className="adm-status-t">{msg || 'Saving…'}</span></span>
             : msg ? <span className={'adm-status ' + (msgErr ? 'err' : 'ok')} role={msgErr ? 'alert' : 'status'} title={msg}><span className="adm-status-t">{msg}</span></span>
+            : dirty && tab === 'overview' ? <span className="adm-status" role="status" title="Go back to the section you changed to save or undo"><span className="adm-dot" /><span className="adm-status-t">Unsaved changes</span></span>
             : dirty ? (
               // click = undo all unsaved changes (back to what is saved), same as ↻ Refresh
               <button type="button" className="adm-status adm-status-btn" onClick={() => refreshAdmin(true)} title="Click to undo all unsaved changes" aria-label="Unsaved changes — click to undo all">
@@ -1711,15 +1837,15 @@ export default function AdminPage() {
             <a className="hb" href="/" target="_blank" title="Open the website in a new tab" aria-label="View site"><Icon d={IC.ext} /><span className="hb-l">View site</span></a>
             <button className="hb" title="Log out" aria-label="Log out" onClick={logout}><Icon d={IC.logout} /><span className="hb-l">Log out</span></button>
           </div>
-          <button className={'hb hb-save' + (dirty && !saving ? ' on' : '')} onClick={() => save()} disabled={!dirty || saving}><Icon d={IC.save} /><span>{saving ? 'Saving…' : <>Save<span className="hide-sm"> changes</span></>}</span></button>
+          {tab !== 'overview' && <button className={'hb hb-save' + (dirty && !saving ? ' on' : '')} onClick={() => save()} disabled={!dirty || saving}><Icon d={IC.save} /><span>{saving ? 'Saving…' : <>Save<span className="hide-sm"> changes</span></>}</span></button>}
         </div>
         {msg && msgErr && !saving && <div className="adm-errbar" role="alert">{msg}</div>}
         {/* Hidden while editing a single property: the page has its own "← All properties" button */}
         <UploadStatus />
         {!(tab === 'properties' && prop) && (
         <nav className="adm-tabs" aria-label="Admin sections">
-          <AdminMenu current={tab} onPick={k => pickTab(k as Tab)} groups={([['Every day', ['overview', 'enquiries', 'bookings', 'revenue', 'finance', 'channels', 'properties']], ['Website', ['hero', 'reviews', 'trusted', 'contact', 'texts']], ['Admin', ['users', 'recovery']]] as [string, Tab[]][])
-            .map(([t, keys]) => [t, keys.map(k => { const x = tabs.find(y => y[0] === k)!; return { key: k, label: x[2], icon: <Icon d={x[3]} /> } })])} />
+          <AdminMenu current={tab} onPick={k => pickTab(k as Tab)} groups={([['Every day', ['overview', 'enquiries', 'leads', 'bookings', 'revenue', 'finance', 'channels', 'properties', 'pricing']], ['Website', ['hero', 'reviews', 'trusted', 'contact', 'texts']], ['Admin', ['users', 'drafts', 'recovery']]] as [string, Tab[]][])
+            .map(([t, keys]) => [t, keys.flatMap(k => { const x = tabs.find(y => y[0] === k); return x ? [{ key: k, label: x[2], icon: <Icon d={x[3]} /> }] : [] })])} />
           <div className="adm-tabs-in">
             {tabs.map(([k, l, short, icon]) => (
               <button key={k} className={'tab' + (tab === k ? ' on' : '')} aria-current={tab === k ? 'page' : undefined}
@@ -1769,8 +1895,17 @@ export default function AdminPage() {
       <style>{ACTION_CSS + MENU_CSS}</style>
       {wizard && (
         <AddPropertyWizard
-          newId={wizard}
-          onCancel={() => setWizard(null)}
+          key={wizard.draftId}
+          newId={wizard.newId}
+          draftId={wizard.draftId}
+          draft={wizard.draft}
+          onDraft={drafts.put}
+          onCancel={how => {
+            setWizard(null)
+            if (isViewer()) return
+            if (how === 'empty') void drafts.remove(wizard.draftId)
+            else { void draftSent(wizard.draftId).then(drafts.load); if (how === 'kept') say('Saved in Draft Properties ✓', false, 5000) }
+          }}
           stayTypes={c.stayTypes}
           existing={[...c.properties, ...(c.trash ?? [])]}
           codePrefix={c.contact.codePrefix}
@@ -1778,7 +1913,9 @@ export default function AdminPage() {
           onCreate={p => {
             const next = { ...c, properties: [...c.properties, p] }
             history.current = [...history.current.slice(-99), c]; lastPush.current = 0
-            setC(next); setDirty(true); setWizard(null); setTab('properties'); setSel(p.id)
+            fromDraft.current.set(p.id, wizard.draftId)
+            setC(next); setDirty(true); setWizard(null)
+            setSel(null); setPriceFirst(p.id); setTab('pricing') // its price is the next thing to fill in
             save(next) // save straight away so the new property is not lost
           }}
         />
@@ -1791,14 +1928,14 @@ export default function AdminPage() {
                 <h1 style={{ margin: 0, fontSize: 26, color: G }}>All Properties</h1>
                 <p style={{ margin: '4px 0 0', color: '#6b5e4b', fontSize: 14 }}>{c.properties.length} {c.properties.length === 1 ? 'property' : 'properties'}{c.properties.some(p => p.hidden) ? ` (${c.properties.filter(p => p.hidden).length} hidden from website)` : ''}<span className="pc-hint"> · Drag cards to change the order on the website · Click a property to edit it</span></p>
               </div>
-              <button className="pc-add" style={{ ...S.primary, padding: '12px 22px', fontSize: 15 }} onClick={() => setWizard(nextId())}>+ Add New Property</button>
+              <button className="pc-add" style={{ ...S.primary, padding: '12px 22px', fontSize: 15 }} onClick={() => void newWizard()}>+ Add New Property</button>
             </div>
-            <PropertiesCalendar content={c} onJump={toBookings} onChanged={() => loadBookingDates().then(r => { if (r.ok) setBookingDates(r.data) })} />
+            <PropertiesCalendar content={c} />
             {(() => {
               const usedN = SK.list.filter(k => kindCounts[k.key] > 0).length
               return (
                 <div className="kind-tabs" role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
-                  {([['all', 'All', c.properties.length], ...SK.list.filter(k => kindCounts[k.key] > 0 || k.key === kindFilter || k.key === 'farm').map(k => [k.key, `${k.icon} ${k.label}`, kindCounts[k.key]])] as [string, string, number][]).map(([k, l, cnt]) => (
+                  {([['all', 'All', c.properties.length], ...SK.list.filter(k => !k.hidden || kindCounts[k.key]).map(k => [k.key, `${k.icon} ${k.label}`, kindCounts[k.key]])] as [string, string, number][]).map(([k, l, cnt]) => (
                     <button key={k} role="tab" aria-selected={kindFilter === k} onClick={() => setKindFilter(k)}
                       style={{ border: '1px solid ' + (kindFilter === k ? G : '#e2d8c6'), background: kindFilter === k ? G : 'white', color: kindFilter === k ? 'white' : '#3b3326', borderRadius: 999, padding: '8px 14px', minHeight: 38, fontWeight: 600, fontSize: 14, cursor: 'pointer' }}>
                       {l} <span style={{ opacity: 0.75, marginLeft: 4 }}>{cnt}</span>
@@ -1813,9 +1950,9 @@ export default function AdminPage() {
             {kindFilter !== 'all' && !c.properties.some(p => kindOfP(p) === kindFilter) && (
               <EmptyState icon="🏡" title={`No ${SK.get(kindFilter).label.toLowerCase()} yet.`}>Open a property and change its type, or use “Move to…” on a card.</EmptyState>
             )}
-            <StayTypesEditor value={stayTypesOf(c.stayTypes, true)} counts={kindCounts} onRemoveTag={removeTag} onChange={v => { update(x => ({ ...x, stayTypes: v })); if (kindFilter !== 'all' && !stayTypesOf(v).list.some(k => k.key === kindFilter)) setKindFilter('all') }} />
+            <StayTypesEditor value={stayTypesOf(c.stayTypes, true)} counts={kindCounts} onRemoveTag={removeTag} onHideTag={hideTag} onChange={v => { update(x => ({ ...x, stayTypes: v })); if (kindFilter !== 'all' && !stayTypesOf(v).list.some(k => k.key === kindFilter)) setKindFilter('all') }} />
             {(() => {
-              // same layout as the website: one section per type, cards side by side in a row that scrolls left ↔ right
+              // same layout as the website: one section per type, 3 cards in a row, the rest below
               const g = guestsLow(guestFilter)
               const fitsGuests = (p: PropertyItem) => { const cap = maxGuestsOf(p.guests); return !g || cap === null || g <= cap }
               const card = (p: PropertyItem, idx: number) => {
@@ -1847,7 +1984,7 @@ export default function AdminPage() {
                         <select className="ab pc-move" aria-label={`Tag / section of ${p.title || p.cardTitle}`} title="Choose which section this property shows in on the website"
                           style={{ marginTop: 10, width: '100%', cursor: 'pointer' }} value={kindOfP(p)}
                           onChange={e => setProp({ ...p, propertyType: kindValue(e.target.value) })}>
-                          {SK.list.map(k => <option key={k.key} value={k.key}>{k.key === kindOfP(p) ? `${k.icon} In: ${k.label}` : `Move to… ${k.icon} ${k.label}`}</option>)}
+                          {SK.list.filter(k => !k.hidden || k.key === kindOfP(p)).map(k => <option key={k.key} value={k.key}>{k.key === kindOfP(p) ? `${k.icon} In: ${k.label}` : `Move to… ${k.icon} ${k.label}`}</option>)}
                         </select>
                         <div className="ab-bar">
                           <div className="ab-grp ab-grp-main">
@@ -1883,7 +2020,7 @@ export default function AdminPage() {
                       </div>
                     </div>
                     {list.length
-                      ? <HRow>{list.map(x => card(x.p, x.idx))}</HRow>
+                      ? <CardGrid>{list.map(x => card(x.p, x.idx))}</CardGrid>
                       : <EmptyState icon="🔎" title={`No ${K.label} property takes ${guestLabel(guestFilter).toLowerCase()}.`} />}
                   </section>
                 )
@@ -1893,7 +2030,8 @@ export default function AdminPage() {
         )}
 
         {tab === 'properties' && prop && (
-          <div className="ed-sq">
+          <div className="ed-sq" data-tabfill>
+            <style>{TAB_HINT_CSS}</style>
             <div className="ed-head">
               <button className="ab ab-back" onClick={() => leaveTo(() => setSel(null))}><Icon d={IC.back} />All properties</button>
               <div className="ed-title">
@@ -1910,6 +2048,7 @@ export default function AdminPage() {
                 <button className="ab ab-primary" disabled={!dirty || saving} onClick={() => save()}><Icon d={IC.save} />{saving ? 'Saving…' : dirty ? 'Save changes' : 'Saved'}</button>
               </div>
             </div>
+            <p className="tab-hint">{TAB_HINT}</p>
             {copiedFrom.current[prop.id] && (
               <div role="note" style={{ background: '#eef4ff', border: '1px solid #b9cdf5', borderRadius: 12, padding: '12px 16px', margin: '0 0 16px', fontSize: 14, color: '#1e3a6b', lineHeight: 1.5 }}>
                 ⧉ <b>Copy of “{copiedFrom.current[prop.id]}”.</b> Change what is different, add this property’s photos{prop.images.length ? ' ✓' : ''}
@@ -1924,7 +2063,7 @@ export default function AdminPage() {
                 <button className="ab ab-primary" disabled={saving} onClick={() => save()}><Icon d={IC.save} />{saving ? 'Saving…' : 'Save changes'}</button>
               </div>
             )}
-            <PropertyEditor key={prop.id} p={prop} set={np => setProp(np, prop)} change={fn => update(c => ({ ...c, properties: c.properties.map(x => (x.id === prop.id ? fn(x) : x)) }))} bookings={bookingDates.filter(b => b.propertyId === prop.id && b.checkOut >= new Date().toLocaleDateString('en-CA'))} onBookings={setBookingDates} liveProps={c.properties} savedVersion={c.version} commonRules={commonStrictRules(c.strictRules)[codeLetters(prop)]}
+            <PropertyEditor key={prop.id} p={prop} set={np => setProp(np, prop)} change={fn => update(c => ({ ...c, properties: c.properties.map(x => (x.id === prop.id ? fn(x) : x)) }))} bookings={bookingDates.filter(b => b.propertyId === prop.id && b.checkOut >= new Date().toLocaleDateString('en-CA'))} onBookings={setBookingDates} liveProps={c.properties} savedVersion={c.version} onPricing={() => { void leaveTo(() => { setSel(null); setPriceFirst(prop.id); setTab('pricing'); window.scrollTo({ top: 0 }) }) }} onNewBooking={start => toBookings({ start })} commonRules={commonStrictRules(c.strictRules)[codeLetters(prop)]}
               onCommonRules={v => { const k = codeLetters(prop); update(c => ({ ...c, strictRules: { ...commonStrictRules(c.strictRules), [k]: v } })) }} stayTypes={c.stayTypes} codePrefix={c.contact.codePrefix} allProps={[...c.properties, ...(c.trash ?? [])]} onCopyAll={v => update(c => ({ ...c, properties: c.properties.map(x => ({ ...x, listings: v.map(l => ({ ...l })) })) }))} />
             {dirty && <div style={{ height: 90 }} aria-hidden="true" />}{/* room so the floating bar never covers the last fields */}
           </div>
@@ -2002,15 +2141,21 @@ export default function AdminPage() {
           </div>
         )}
 
-        {tab === 'overview' && <DashboardPanel report={(ids, label, reload) => <OverviewBookings content={c} ids={ids} label={label} onChanged={reload} onJump={toBookings} />} onGo={t => { void leaveTo(() => { setSel(null); setTab(t) }) }} onOpenProperty={id => { void leaveTo(() => { setTab('properties'); setSel(id); window.scrollTo({ top: 0 }) }) }} unsaved={dirty} stayTypes={c.stayTypes} onDiscard={() => refreshAdmin(true)} />}
+        {tab === 'overview' && <DashboardPanel report={(ids, label) => <OverviewBookings content={c} ids={ids} label={label} />} unsaved={dirty} stayTypes={c.stayTypes} />}
         {tab === 'texts' && <TextsEditor value={c.texts ?? {}} onChange={v => update(c => ({ ...c, texts: v }))} propertyUrl={(() => { const v = c.properties.find(x => !x.hidden); return v ? propertyPath(v, c.properties) : undefined })()} />}
         {tab === 'enquiries' && <EnquiriesPanel properties={c.properties} />}
+        {tab === 'leads' && <LeadsPanel properties={c.properties} onDue={setDueLeads} />}
         {tab === 'bookings' && <BookingsPanel content={c} onProperty={fromBooking} jump={jump} onJumped={() => setJump(null)} />}
         {tab === 'revenue' && <RevenuePanel content={c} onJump={toBookings} />}
+        {tab === 'pricing' && <PricingPanel first={priceFirst} onFirst={() => setPriceFirst('')} saved={saved.current?.properties ?? []} saving={saving} onSave={savePart} bookings={bookingDates} content={c}
+          onChange={(id, fn) => update(c => ({ ...c, properties: c.properties.map(p => (p.id === id ? fn(p) : p)) }))}
+          // a price is not a change of the photos or amenities: “Update” could not save those, and the page stayed unsaved
+          onRooms={(id, v) => update(c => ({ ...c, properties: c.properties.map(p => (p.id === id ? { ...syncRooms(p, v), images: p.images, coverImage: p.coverImage, imageAlts: p.imageAlts, amenities: p.amenities } : p)) }))} />}
         {tab === 'channels' && <ChannelPanel content={c} onJump={toBookings} onAlerts={setChannelAlerts} />}
         {tab === 'finance' && <FinancePanel content={c} onJump={toBookings} onDue={setDueNotes} />}
         {tab === 'users' && <UsersPanel />}
 
+        {tab === 'drafts' && <DraftsPanel list={draftList} err={drafts.err} stayTypes={c.stayTypes} onOpen={async id => { await resumeDraft(id) }} onNew={() => void newWizard()} onRetry={() => void drafts.load()} onDelete={drafts.remove} />}
         {tab === 'recovery' && (
           <div>
             <h1 style={{ margin: 0, fontSize: 26, color: G }}>Recovery</h1>

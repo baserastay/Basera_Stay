@@ -10,6 +10,7 @@ import { stayKind, stayTypesOf } from '@/lib/propertyTypes'
 import { amountProblem, typedNumber } from '@/lib/amounts'
 import { center, Badge, Meter, Tile, api, type ApiResult } from './BackendPanels'
 import { thisMonth } from './BookingCalendar'
+import SourceIcon from './SourceIcon'
 import type { BookingJump } from './OverviewBookings'
 
 export type Row = {
@@ -135,7 +136,7 @@ export default function RevenuePanel({ content, onJump }: { content: SiteContent
           <ul>
             {prop.list.map(r => (
               <li key={r.id}>
-                <span className="rv-stay"><b>{day(r.checkIn)} → {day(r.checkOut)}</b>{r.kind === 'direct' ? <button type="button" className="rv-guest" onClick={() => onJump({ id: r.id })}>{r.guestName}</button> : <span>{r.guestName}, {r.source}</span>}</span>
+                <span className="rv-stay"><b>{day(r.checkIn)} → {day(r.checkOut)}</b>{r.kind === 'direct' ? <button type="button" className="rv-guest" onClick={() => onJump({ id: r.id })}><SourceIcon kind={r.kind} source={r.source} title={r.source} />{r.guestName}</button> : <span><SourceIcon kind={r.kind} source={r.source} title={r.source} />{r.guestName}, {r.source}</span>}</span>
                 <span className="rv-c"><small>Token</small>{r.token === null ? '—' : rs(token(r))}</span>
                 <span className="rv-c"><small>Remaining balance</small>{rs(left(r))}<LaterState later={total(r) - token(r)} left={left(r)} />{r.noShowKept !== null && <em>No-show</em>}{r.commission > 0 && r.noShowKept === null && <em>after {rs(r.commission)} commission</em>}</span>
                 <Diesel r={r} onSaved={load} />

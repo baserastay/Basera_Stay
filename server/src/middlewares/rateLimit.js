@@ -41,5 +41,7 @@ export const registerLimiter = limiter('register', { windowMs: 60 * MIN, limit: 
 // a whole group may upload from the same Wi-Fi, so this is generous
 export const guestIdLimiter = limiter('guest-id', { windowMs: 15 * MIN, limit: 100, handler: json('Too many uploads. Please try again in a few minutes.') })
 export const enquiryLimiter = limiter('enquiry', { windowMs: 15 * MIN, limit: 20, handler: json('Too many messages. Please try again later.') })
+// Pages seen on the website: a few small messages per visitor, many visitors can share one address (mobile networks)
+export const visitLimiter = limiter('visit', { windowMs: 15 * MIN, limit: 300, handler: json('Too many requests.') })
 // Booking sites reading our calendars and Channex' messages: all from a few addresses, so generous
 export const hookLimiter = limiter('hook', { windowMs: 15 * MIN, limit: 300, handler: json('Too many requests.') })

@@ -1,11 +1,15 @@
 'use client'
 
+import { Estimate, EstimateList, HostDeal, RateCard, RateLine } from '@/app/components/RateCard'
+import { guestChoices, hasPricing } from '@/lib/pricing'
+import { isHotelStay } from '@/lib/urls'
+import { closedNights, stayNights } from '@/app/components/PropertyGallery'
 import PropertyPicker from '../components/PropertyPicker'
 import { stayKind, stayTypesOf } from '@/lib/propertyTypes'
 import { useToday } from '@/lib/useToday'
 import { addDays, outdated, stayProblems } from '@/lib/stayDates'
 import { saveEnquiry, sendEnquiryEmail, validPhone, latestDate } from '@/lib/saveEnquiry'
-import { maxGuestsOf } from '@/lib/guestOptions'
+import { guestsLow, maxGuestsOf } from '@/lib/guestOptions'
 import { useGuestText } from '@/lib/guestText'
 import React, { useState, useRef } from 'react'
 import Link from 'next/link'
@@ -517,6 +521,16 @@ export default function ContactPage() {
   const [showSuccessModal, setShowSuccessModal] = useState(false)
   // most guests the chosen property allows (null = no property chosen / no limit set)
   const maxGuests = properties.find(p => p.id === formData.property)?.maxGuests ?? null
+  const chosen = siteContent?.properties?.find(p => p.id === formData.property) // for its prices
+  // booked nights only warn, as on the property page: this is an enquiry
+  const bookedClash = chosen && !stayProblems(formData.checkInDate, formData.checkOutDate).length ? closedNights(chosen, stayNights(formData.checkInDate, formData.checkOutDate)) : []
+  /** no property chosen: the ones without a booked night in the chosen dates */
+  const freeFor = () => {
+    const list = siteContent?.properties ?? []
+    if (stayProblems(formData.checkInDate, formData.checkOutDate).length) return list
+    const nights = stayNights(formData.checkInDate, formData.checkOutDate), people = guestsLow(formData.numberOfGuests) ?? 0
+    return list.filter(p => !closedNights(p, nights, people).length)
+  }
   const [errors, setErrors] = useState({
     name: '',
     numberOfGuests: '',
@@ -1379,7 +1393,7 @@ export default function ContactPage() {
                     }}
                   >
                     <option value="">{t('contact.formGuestsSelect')}</option>
-                    {G.optionsFor(maxGuests).map(g => <option key={g} value={g}>{G.label(g)}</option>)}
+                    {guestChoices(G.optionsFor(maxGuests), chosen, maxGuests, formData.numberOfGuests).map(g => <option key={g} value={g}>{G.label(g)}</option>)}
                   </select>
                   {maxGuests && !errors.numberOfGuests && <div style={{ color: '#6b7280', fontSize: '0.8rem', marginTop: '0.4rem', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif', textTransform: 'none', letterSpacing: 'normal', fontWeight: 400 }}>{t('contact.formGuestsMax', { count: maxGuests })}</div>}
                   {errors.numberOfGuests && (
@@ -1509,6 +1523,17 @@ export default function ContactPage() {
                   )}
                 </div>
               </div>
+
+              {bookedClash.length > 0 && (
+                <div role="status" style={{ color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '6px', padding: '0.5rem 0.75rem', fontSize: '0.875rem' }}>
+                  {t('property.bookedWarning', { dates: bookedClash.slice(0, 4).map(k => new Date(k + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })).join(', ') + (bookedClash.length > 4 ? t('property.bookedMore', { n: bookedClash.length - 4 }) : '') })}
+                </div>
+              )}
+              {!chosen && !errors.checkInDate && !errors.checkOutDate && (siteContent?.properties ?? []).some(hasPricing) && <EstimateList list={freeFor()} checkIn={formData.checkInDate} checkOut={formData.checkOutDate} guests={formData.numberOfGuests}
+                onPick={id => setFormData(f => ({ ...f, property: id }))} />}
+              {chosen && !errors.checkInDate && !errors.checkOutDate && <Estimate hint p={chosen} checkIn={formData.checkInDate} checkOut={formData.checkOutDate} guests={formData.numberOfGuests} />}
+              {/* the prices of the chosen property, as on its page. Hotel: its room categories */}
+              {chosen && hasPricing(chosen) && (isHotelStay(chosen) ? <div><RateLine p={chosen} /><HostDeal p={chosen} /></div> : <RateCard key={chosen.id} inForm p={chosen} guests={formData.numberOfGuests} />)}
 
               <div>
                 <label htmlFor="contact-message" style={{

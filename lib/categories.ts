@@ -1,5 +1,6 @@
 // The three kinds of stay Basera offers, each with its own indexable landing page.
 // One list, so pages, metadata, sitemap, llms.txt, schema breadcrumbs and redirects always agree.
+import { nightRange } from './pricing'
 import type { PropertyItem, SiteContent, Faq } from './types'
 import { stayKind, HOTEL_TAG } from './propertyTypes'
 import { textOf } from './texts/groups'
@@ -43,6 +44,7 @@ const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`
 export function fromPrice(p: PropertyItem): number | null {
   const rooms = (p.roomTypes ?? []).map(r => r.price).filter(n => n > 0)
   if (rooms.length) return Math.min(...rooms)
+  if (p.pricing?.mode === 'person' && p.pricing.price) return p.pricing.minGuests ? p.pricing.price * p.pricing.minGuests : null // a price per guest is not the price of a night
   const m = clean(p.price || p.cardPrice).replace(/,/g, '').match(/\d{3,}/)
   return m ? Number(m[0]) : null
 }
@@ -61,7 +63,7 @@ export function categoryFaqs(c: Category, content: SiteContent | null): Faq[] {
   const prices = props.map(fromPrice).filter((n): n is number => !!n)
   if (prices.length) {
     // dearest: the top room price where rooms are priced, else each property's own "from" price
-    const tops = props.map(p => { const r = (p.roomTypes ?? []).map(x => x.price).filter(n => n > 0); return r.length ? Math.max(...r) : fromPrice(p) }).filter((n): n is number => !!n)
+    const tops = props.map(p => { const r = (p.roomTypes ?? []).flatMap(x => [x.price, x.weekendPrice ?? 0]).filter(n => n > 0), w = nightRange(p)?.[1] ?? 0; return r.length ? Math.max(...r) : Math.max(fromPrice(p) ?? 0, w) || null }).filter((n): n is number => !!n)
     const lo = Math.min(...prices), hi = Math.max(...tops)
     out.push({ question: `How much does ${an(c.one)} in Gurgaon cost at Basera Stay's?`,
       answer: lo === hi ? `Basera Stay's ${c.many} start from ${rupees(lo)} per night.` : `Basera Stay's ${c.many} start from ${rupees(lo)} per night; prices go up to ${rupees(hi)} depending on the property${c.key === 'hotel' ? ' and room type' : ''}. Confirm the price for your dates on call or WhatsApp.` })

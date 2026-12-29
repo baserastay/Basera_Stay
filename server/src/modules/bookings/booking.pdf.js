@@ -118,7 +118,7 @@ function cards(doc, b, { idLink, place, mapUrl, pay, off, gone }) {
     ...(b.tokenAmount ? [money(`Token received, ${day(b.bookingDate)}`, `− ${rupees(b.tokenAmount)}`)] : []), ...(b.payments ?? []).map(p => money(`Payment received (${p.mode}), ${day(p.date)}`, `− ${rupees(p.amount)}`)),
     // a cancelled booking or a no-show: nothing is asked for any more
     (v => money(open ? (b.balance ? 'Remaining balance' : 'Payment') : 'Total received', v, { bold: true, big: true, f: 'x', c: open && b.balance ? RED : PAID }))(open ? (b.balance ? rupees(b.balance) : 'Paid in full') : rupees(received(b))),
-    ...(pay ? [{ h: 44, plain: true, draw: y => { text('UPI', M + P, y + 12, { s: S, c: SOFT }); text(pay.upi, M + P, y + 26, { s: S, f: 'm', w: w - 190 }); button(doc, t, 'Make Payment', pay.link, M + P + w - 170, y + 9, 170, 30, '#0f6b45') } }] : []),
+    ...(pay ? [{ h: 44, plain: true, draw: y => { text('UPI', M + P, y + 12, { s: S, c: SOFT }); text(pay.upi || 'Scan the QR code on the payment page', M + P, y + 26, { s: S, f: 'm', w: w - 190 }); button(doc, t, 'Make Payment', pay.link, M + P + w - 170, y + 9, 170, 30, '#0f6b45') } }] : []),
   ])
   card(b.extrasAmount ? 'Other extras (charged separately)' : 'Extra amenities (charged separately)', offered(b.extras).map(x => money([x.name || 'Extra', x.time].filter(Boolean).join(', '), price(x))))
   card('At the property', filled([['Caretaker', b.caretakerName], ['Caretaker number', b.caretakerPhone, { link: telLink(b.caretakerPhone) }], ['Wi-Fi name', b.wifiName], ['Wi-Fi password', b.wifiPassword]]))

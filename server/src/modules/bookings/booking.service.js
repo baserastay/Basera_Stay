@@ -8,7 +8,8 @@ import { settingsRepository } from '../settings/settings.repository.js'
 import { ApiError } from '../../utils/ApiError.js'
 import { env } from '../../config/env.js'
 import { indiaToday } from '../../utils/dates.js'
-import { activeBookings, bookable, nightsOf, setNoShow, takenMessage } from './booking.dates.js'
+import { activeBookings, bookable, nightsOf, setNoShow, takenMessage, wholePlace } from './booking.dates.js'
+import { noteBlocks } from './platform.js'
 import { commonStrictRules, mergeRules } from '../../utils/strictRules.js'
 import { directionsTo, learnPlaces } from '../../utils/directions.js'
 import { cleanPeople } from '../../utils/people.js'
@@ -19,7 +20,8 @@ import { KEEP_DAYS, driveOn, driveProblem, fileUrl, folderNameOf, folderUrl, que
 import { enqueue, queueOn, waitFor } from '../../utils/jobs.js'
 import { noteBooking, tellSites } from '../channels/channel.log.js'
 import { bookingPdf, rupees } from './booking.pdf.js'
-import { bookingMessages, emailHtml, previewPage, LOGO } from './booking.messages.js'
+import { platformArrivals } from './platform.js'
+import { bookingMessages, priceLines, reminderMessages, emailHtml, previewPage, LOGO } from './booking.messages.js'
 
 const MAX_IDS = 200 // per booking, whatever number of guests was entered
 // The group's links stop working 7 days after check-out, and at once when the booking is cancelled (the PDF still opens, marked cancelled)
@@ -31,10 +33,18 @@ const ended = b => Date.now() > new Date(`${b.checkOut}T23:59:59+05:30`).getTime
 
 const links = b => ({ pdf: `${env.siteUrl}/api/v1/bookings/pdf/${b.pdfToken}`, ids: `${env.siteUrl}/guest-id/${b.idToken}`, pay: `${env.siteUrl}/pay/${b.pdfToken}` })
 // where this guest pays; a booking from before there was a UPI field uses the one of its property
-const payTo = (b, p) => (b.upiId === undefined ? { upiId: p?.upiId ?? '', upiName: p?.upiName ?? '' } : { upiId: b.upiId, upiName: b.upiName ?? '' })
+// qr: the owner's own QR picture of the property, only while the booking is paid to the property's own UPI (a picture of another account must never show)
+const payTo = (b, p) => ({ ...(b.upiId === undefined ? { upiId: p?.upiId ?? '', upiName: p?.upiName ?? '' } : { upiId: b.upiId, upiName: b.upiName ?? '' }), qr: b.upiId === undefined || b.upiId === (p?.upiId ?? '') ? p?.upiQr ?? '' : '' })
+const canPay = to => !!(to.upiId || to.qr)
+// the QR to pay with: the owner's own picture, else one made from the UPI ID with the amount left. '' = none (a UPI number, nothing left to pay, link closed)
+const qrOf = (b, p) => { const to = payTo(b, p); return b.status === 'cancelled' || b.noShowKept != null || b.balance <= 0 || ended(b) ? '' : to.qr || (to.upiId.includes('@') ? `/api/v1/bookings/pay/${b.pdfToken}/qr.png` : '') }
+const fullUrl = u => (u.startsWith('/') ? env.siteUrl + u : u)
 // the property as it is now: a map link added later also reaches old bookings
 const directionsFor = async p => { await learnPlaces([p?.mapUrl]); return directionsTo(p) }
-const messagesOf = async b => { const l = links(b), p = await propertyRepository.findByPublicId(b.propertyId), map = await directionsFor(p), to = payTo(b, p); return { ...bookingMessages(b, { pdf: l.pdf, ids: ended(b) ? '' : l.ids, map: map.url, pay: to.upiId && !ended(b) ? l.pay : '', upi: to.upiId }), map, payTo: to } }
+const messagesOf = async b => { const l = links(b), p = await propertyRepository.findByPublicId(b.propertyId), map = await directionsFor(p), to = payTo(b, p); return { ...bookingMessages(b, { pdf: l.pdf, ids: ended(b) ? '' : l.ids, map: map.url, pay: canPay(to) && !ended(b) ? l.pay : '', upi: to.upiId, qr: qrOf(b, p) && fullUrl(qrOf(b, p)) }), map, payTo: { ...to, qr: qrOf(b, p) } } }
+/** Money of a booking for the WhatsApp messages (texts: lib/guestMessage.ts) */
+const moneyOf = (b, p) => { const to = payTo(b, p); return { total: b.total, token: b.tokenAmount, paid: b.paid, balance: Math.max(0, b.balance), price: priceLines(b), qr: qrOf(b, p), link: canPay(to) && !ended(b) ? links(b).pay : '', upi: to.upiId ? `${to.upiId}${to.upiName ? ` (${to.upiName})` : ''}` : '' } }
+const reminderOf = (b, p) => { const to = payTo(b, p); return reminderMessages(b, { ...to, qr: qrOf(b, p) && fullUrl(qrOf(b, p)), pay: canPay(to) && !ended(b) ? links(b).pay : '' }) }
 // tokens are only sent as ready links
 const forAdmin = ({ pdfToken, idToken, driveFolderId: _f, driveFolderName: _n, drivePdfFor: _p, ...b }) => ({ ...b, links: links({ pdfToken, idToken }) })
 // hasPhotos: can be shown from here (photos from before Dec 2026 are only in Drive); front / back: links to the photos in Drive
@@ -50,7 +60,7 @@ async function openForIds(token) {
 }
 async function pdfOf(b) {
   const [{ contact }, p] = await Promise.all([settingsRepository.get(), propertyRepository.findByPublicId(b.propertyId)])
-  return { name: `Basera-Booking-${b.ref}.pdf`, data: await bookingPdf(b, { idLink: links(b).ids, place: p?.location ?? '', mapUrl: (await directionsFor(p)).url, pay: payTo(b, p).upiId && !ended(b) ? { link: links(b).pay, upi: payTo(b, p).upiId } : null, contact: { phone: contact.phones?.[0]?.number, email: contact.email } }) }
+  return { name: `Basera-Booking-${b.ref}.pdf`, data: await bookingPdf(b, { idLink: links(b).ids, place: p?.location ?? '', mapUrl: (await directionsFor(p)).url, pay: canPay(payTo(b, p)) && !ended(b) ? { link: links(b).pay, upi: payTo(b, p).upiId } : null, contact: { phone: contact.phones?.[0]?.number, email: contact.email } }) }
 }
 // property name + code are copied into the booking, so an old booking never changes when the property does
 async function withProperty(data, old) {
@@ -62,10 +72,10 @@ async function withProperty(data, old) {
 }
 
 // Taken dates: refused with 409 until the admin confirms (allowOverlap), e.g. a day visit before a night stay
-async function checkFree(b, ownId, allowOverlap) {
+async function checkFree(b, ownId, allowOverlap, ignoreHand = false) {
   if (allowOverlap || b.status === 'cancelled') return
   const p = await propertyRepository.findByPublicId(b.propertyId)
-  const message = p && await takenMessage(p, b, ownId)
+  const message = p && await takenMessage(p, b, ownId, { ignoreHand })
   if (message) throw ApiError.conflict(message)
 }
 
@@ -95,15 +105,19 @@ async function rememberInProperty(b, old, keep = {}) {
   if (!off && key !== extrasKey(p.paidExtras) && (!before || key !== extrasKey(before.extras))) patch.paidExtras = b.extras.map(({ qty: _onlyThisBooking, ...x }) => x)
   // UPI: only as the "Fixed" switch says. Off + the property's own UPI = the next bookings start without it
   if (keep.upi && b.upiId !== undefined) for (const k of ['upiId', 'upiName']) { if ((b[k] ?? '') !== (p[k] ?? '')) patch[k] = b[k] ?? '' }
-  if (keep.upi === false && b.upiId && b.upiId === p.upiId) Object.assign(patch, { upiId: '', upiName: '' })
+  if (patch.upiId !== undefined && p.upiId && p.upiQr) patch.upiQr = '' // the picture was of the account before
+  if (keep.upi === false && b.upiId && b.upiId === p.upiId) Object.assign(patch, { upiId: '', upiName: '', ...(p.upiQr && { upiQr: '' }) })
   // rules: only what the admin changed with the "Fixed" ticks
   if (keep.own) patch.strictRules = mergeRules(p.strictRules ?? [], keep.own)
+  // blocked by hand for this booking: it takes the nights itself now, so cancelling it frees them. Sent apart from "fields":
+  // the open admin page may have more dates that are not saved yet
+  const nights = keep.replacesBlock && !off && wholePlace(p) ? nightsOf(b.checkIn, b.checkOut) : [], unblocked = (p.bookedDates ?? []).filter(d => nights.includes(d))
   const L = (p.code || b.propertyCode || '').slice(0, 2).toUpperCase() // FM / AB / HL
   const strictRules = keep.common && ['FM', 'AB', 'HL'].includes(L) ? { [L]: mergeRules(commonStrictRules((await settingsRepository.get()).strictRules)[L], keep.common) } : undefined
-  if (!Object.keys(patch).length && !strictRules) return null
-  if (Object.keys(patch).length) await propertyRepository.update(b.propertyId, patch)
+  if (!Object.keys(patch).length && !strictRules && !unblocked.length) return null
+  if (Object.keys(patch).length || unblocked.length) await propertyRepository.update(b.propertyId, { ...patch, ...(unblocked.length && { bookedDates: p.bookedDates.filter(d => !unblocked.includes(d)) }) })
   const version = strictRules ? (await settingsRepository.update({ strictRules })).contentVersion : await settingsRepository.bumpVersion()
-  return { id: b.propertyId, fields: patch, ...(strictRules && { strictRules }), version: String(version), from: String(version - 1) }
+  return { id: b.propertyId, fields: patch, ...(unblocked.length && { unblocked }), ...(strictRules && { strictRules }), version: String(version), from: String(version - 1) }
 }
 // the booking itself is saved already: a problem here must not look like a failed booking
 const remember = (b, old, keep) => rememberInProperty(b, old, keep).catch(e => { console.error('Saving Wi-Fi / caretaker in the property failed:', e?.message ?? e); return null })
@@ -123,17 +137,18 @@ export const bookingService = {
     return { items: items.map(({ aadhaar: _private, ...b }) => forAdmin(b)), meta: { page: f.page, limit: f.limit, total, pages: Math.ceil(total / f.limit) } }
   },
   async detail(id) { const b = await get(id); const m = await messagesOf(b); return { ...forAdmin(b), map: m.map, payTo: m.payTo, messages: { whatsapp: m.whatsapp, subject: m.email.subject, emailText: m.email.text, emailHtml: m.email.body }, photosDeleteOn: photosDeleteOn(b), ...(await idsOf(b)) } },
-  async create({ allowOverlap, keepRules, keepUpi, seenAt: _new, ...data }, by) {
+  async create({ allowOverlap, replacesBlock, keepRules, keepUpi, seenAt: _new, ...data }, by) {
     const full = cleanPeople(withPayments(await withProperty(data), null, by))
     // one after the other for the same property: two people saving at the same moment cannot take the same night
-    const b = await tx(async () => { await lockDates(full.propertyId); await checkFree(full, null, allowOverlap); const x = await repo.create(full, by); await noteBooking('New booking', null, x); return x })
+    const b = await tx(async () => { await lockDates(full.propertyId); await checkFree(full, null, allowOverlap, replacesBlock); const x = await repo.create(full, by); await noteBooking('New booking', null, x); return x })
     tellSites()
     queueDrive() // its folder with the PDF
-    const propertyUpdate = await remember(full, null, { ...keepRules, upi: keepUpi })
+    const propertyUpdate = await remember(full, null, { ...keepRules, upi: keepUpi, replacesBlock })
+    if (propertyUpdate?.unblocked) await noteBlocks(by)
     // nothing goes to the guest by itself: the admin sends the email and WhatsApp message with the buttons
     return { booking: await this.detail(b.id), propertyUpdate }
   },
-  async update(id, { allowOverlap, keepRules, keepUpi, seenAt, ...data }, by) {
+  async update(id, { allowOverlap, replacesBlock: _new, keepRules, keepUpi, seenAt, ...data }, by) {
     const old = await get(id)
     // the form holds the whole booking: saving an old copy would e.g. remove a payment somebody else has added since
     const sameAsSeen = at => { if (seenAt && (!at || seenAt !== new Date(at).toISOString())) throw ApiError.badRequest('This booking was changed by someone else after you opened it. Nothing was saved. Go back, open it again and repeat your change.') }
@@ -200,22 +215,33 @@ export const bookingService = {
     const b = await repo.findByPdfToken(token)
     if (!b || ended(b)) throw ApiError.notFound('This link is not valid any more.')
     const [{ contact }, p] = await Promise.all([settingsRepository.get(), propertyRepository.findByPublicId(b.propertyId)]), to = payTo(b, p)
-    const state = b.status === 'cancelled' || b.noShowKept != null ? 'closed' : b.balance <= 0 ? 'paid' : to.upiId ? 'due' : 'none'
-    const link = state === 'due' ? upiLink({ ...to, amount: b.balance, note: b.ref }) : ''
+    const state = b.status === 'cancelled' || b.noShowKept != null ? 'closed' : b.balance <= 0 ? 'paid' : canPay(to) ? 'due' : 'none'
+    const link = state === 'due' && to.upiId ? upiLink({ ...to, amount: b.balance, note: b.ref }) : ''
     return {
       state, ref: b.ref, property: b.propertyTitle, whatsapp: contact.phones?.find(x => x.whatsapp)?.whatsapp ?? '',
-      ...(state === 'due' && { total: b.total, received: b.paid, amount: b.balance, ...to, link, qr: link && `data:image/svg+xml;base64,${Buffer.from(await QRCode.toString(link, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' })).toString('base64')}` }),
+      ...(state === 'due' && { total: b.total, received: b.paid, amount: b.balance, ...to, link, ownQr: !!to.qr, qr: to.qr || (link && `data:image/svg+xml;base64,${Buffer.from(await QRCode.toString(link, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' })).toString('base64')}`) }),
     }
+  },
+  /** The QR of that page as a picture, for emails, the chat and link previews: { url } of the owner's own picture or { png } */
+  async payQr(token) {
+    const b = await repo.findByPdfToken(token), p = b && await propertyRepository.findByPublicId(b.propertyId)
+    if (!b || !qrOf(b, p)) throw ApiError.notFound('There is no QR code for this booking.')
+    const to = payTo(b, p)
+    return to.qr ? { url: fullUrl(to.qr) } : { png: await QRCode.toBuffer(upiLink({ ...to, amount: b.balance, note: b.ref }), { width: 600, margin: 3, errorCorrectionLevel: 'M' }) }
   },
   /** the message as the guest gets it, to look at before sending */
   async preview(id, kind) { const b = await get(id); return previewPage(b, await messagesOf(b), kind, `/api/v1/admin/bookings/${id}`) },
   /** Sent by the background worker; answers with what became of it (or that it is still on its way) */
   async email(id) {
     const b = await get(id)
+    return this.mail(b, 'booking-email', () => this.sendEmail(id))
+  },
+  async mail(b, what, now) {
+    const { id } = b
     if (!b.email) throw ApiError.badRequest('This booking has no email address')
     if (!mailReady()) return { sent: false, reason: 'Email sending is not set up yet (SMTP settings in server/.env).' }
-    if (!queueOn()) return this.sendEmail(id)
-    const job = await waitFor(await enqueue('booking-email', { bookingId: id }, { unique: `booking-email:${id}`, join: true }), EMAIL_WAIT_MS)
+    if (!queueOn()) return now()
+    const job = await waitFor(await enqueue(what, { bookingId: id }, { unique: `${what}:${id}`, join: true }), EMAIL_WAIT_MS)
     if (job.status === 'done') return job.result
     if (job.status === 'failed') return { sent: false, reason: job.error === 'interrupted' ? 'The server was restarted while sending. Ask the guest whether the email arrived before you send it again.' : 'The email could not be sent. Please try again.' }
     return { sent: false, pending: true, reason: 'It is still being sent. Reload the page in a minute before you send it again.' }
@@ -223,13 +249,68 @@ export const bookingService = {
   async sendEmail(id) {
     const b = await get(id)
     const pdf = await pdfOf(b)
-    const m = (await messagesOf(b)).email
+    const r = await this.deliver(b, (await messagesOf(b)).email, [{ filename: pdf.name, content: pdf.data }])
+    if (r.sent) await repo.markEmailed(id)
+    return r
+  },
+  /** to the guest, the others in CC; files: attached beside the logo */
+  async deliver(b, m, files = []) {
     const cc = b.moreEmails ?? []
     let refused = []
-    try { refused = (await sendMail({ to: b.email, ...(cc.length && { cc }), subject: m.subject, text: m.text, html: emailHtml(m.body), attachments: [{ filename: pdf.name, content: pdf.data }, { filename: 'logo.png', path: fileURLToPath(LOGO), cid: 'logo', contentDisposition: 'inline' }] })).rejected ?? [] }
+    try { refused = (await sendMail({ to: b.email, ...(cc.length && { cc }), subject: m.subject, text: m.text, html: emailHtml(m.body), attachments: [...files, { filename: 'logo.png', path: fileURLToPath(LOGO), cid: 'logo', contentDisposition: 'inline' }] })).rejected ?? [] }
     catch (e) { console.error('Booking email failed:', e?.message ?? e); return { sent: false, reason: 'The email could not be sent. Check the SMTP settings and the address, then try again.' } }
-    await repo.markEmailed(id)
     return { sent: true, to: b.email, cc, refused: refused.map(String) }
+  },
+
+  // ---- reminders to pay what is left ----
+  /** Everybody who still has to pay, each with what the WhatsApp reminder says */
+  async due() {
+    const rows = await repo.due(), props = new Map()
+    for (const pid of new Set(rows.map(b => b.propertyId))) props.set(pid, await propertyRepository.findByPublicId(pid))
+    return rows.map(b => ({
+      ...Object.fromEntries(['id', 'ref', 'propertyId', 'propertyCode', 'propertyTitle', 'guestName', 'phone', 'email', 'checkIn', 'checkOut', 'total', 'paid', 'balance', 'remindedAt', 'remindedVia', 'remindedDoneAt'].map(k => [k, b[k]])),
+      morePhones: b.morePhones ?? [], upi: canPay(payTo(b, props.get(b.propertyId))), checkInTime: b.checkInTime ?? '', checkOutTime: b.checkOutTime ?? '', people: Math.max(b.visitors ?? 0, b.staying ?? 0), money: moneyOf(b, props.get(b.propertyId)),
+    }))
+  },
+  /** Who checks in from this day on, own bookings and other sites, with their money for the WhatsApp messages */
+  async arrivals(from) {
+    const [own, sites] = await Promise.all([repo.arriving(from), platformArrivals(from)]), props = new Map()
+    for (const pid of new Set(own.map(b => b.propertyId))) props.set(pid, await propertyRepository.findByPublicId(pid))
+    const base = b => Object.fromEntries(['id', 'propertyId', 'propertyCode', 'propertyTitle', 'guestName', 'phone', 'checkIn', 'checkOut', 'status', 'createdBy'].map(k => [k, b[k]]).concat(['detailsSentAt', 'detailsDoneAt'].map(k => [k, b.detailsFor === `${b.propertyId} ${b.checkIn}` ? b[k] : null])))
+    return [
+      ...own.map(b => ({ ...base(b), kind: 'direct', ref: b.ref, source: 'Offline', room: b.room ?? '', amount: b.total, commission: 0, received: b.paid, paid: b.paid, balance: Math.max(0, b.balance), morePhones: b.morePhones ?? [], people: Math.max(b.visitors ?? 0, b.staying ?? 0),
+        checkInTime: b.checkInTime ?? '', remindedAt: b.remindedAt, remindedVia: b.remindedVia, remindedDoneAt: b.remindedDoneAt, checkOutTime: b.checkOutTime ?? '', money: moneyOf(b, props.get(b.propertyId)) })),
+      ...sites.map(b => ({ ...base(b), kind: 'platform', ref: b.reference, source: b.platform, room: b.room, amount: b.amount, commission: b.commission, received: b.amount - b.commission, paid: 0, balance: 0, morePhones: [], people: b.guests, checkInTime: '', checkOutTime: '', remindedAt: null, remindedVia: '', remindedDoneAt: null, money: null,
+        details: { phone: b.phone, email: b.email, guests: b.guests, notes: b.notes, rooms: b.rooms, paymentStatus: b.paymentStatus, bookedAt: b.bookedAt, synced: b.extProvider } })),
+    ].sort((a, b) => a.checkIn.localeCompare(b.checkIn))
+  },
+  /** → { id, fields, version, from } for the open admin page, like after a booking */
+  async saveStayDetails(propertyId, fields) {
+    const p = await propertyRepository.findByPublicId(propertyId)
+    if (!p || p.deletedAt) throw ApiError.notFound('This property is not saved on the website yet, or does not exist any more. Save changes, then try again.')
+    const patch = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined))
+    await propertyRepository.update(propertyId, patch)
+    const version = await settingsRepository.bumpVersion()
+    return { id: propertyId, fields: patch, version: String(version), from: String(version - 1) }
+  },
+  async toRemind(id) {
+    const b = await get(id)
+    if (b.status === 'cancelled' || b.noShowKept != null) throw ApiError.badRequest('This booking is closed (cancelled or no-show), so there is nothing to remind of')
+    if (b.balance <= 0) throw ApiError.badRequest('This booking is already paid in full')
+    return b
+  },
+  /** email: sent from here. whatsapp: the admin's own WhatsApp sends it, here it is only noted */
+  async remind(id, via) {
+    const b = await this.toRemind(id)
+    if (via === 'email') return this.mail(b, 'booking-reminder', () => this.sendReminder(id))
+    await repo.markReminded(id, via)
+    return { noted: true }
+  },
+  async sendReminder(id) {
+    const b = await this.toRemind(id)
+    const r = await this.deliver(b, reminderOf(b, await propertyRepository.findByPublicId(b.propertyId)).email)
+    if (r.sent) await repo.markReminded(id, 'email')
+    return r
   },
 
   // ---- guests' IDs ----

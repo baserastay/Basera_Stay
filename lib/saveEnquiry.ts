@@ -2,6 +2,7 @@
 // Never throws. Resolves true only when the backend stored the enquiry (2xx), so each form
 // can show success when the backend save OR the email (web3forms) worked.
 import { VIEWER_MESSAGE, viewerHere } from './viewer'
+import { visitId } from './visit'
 import { addDays, isDate, localToday } from './stayDates'
 
 type EnquiryInput = {
@@ -65,6 +66,7 @@ export async function saveEnquiry(input: EnquiryInput): Promise<boolean> {
       guests: input.guests?.slice(0, 30) || undefined,
       propertyId: input.propertyId?.slice(0, 20) || undefined,
       propertyTitle: input.propertyTitle?.slice(0, 200) || undefined,
+      visit: visitId() || undefined, // so the lead shows which ad the guest came from
     }
     if (await viewerHere()) { window.alert(VIEWER_MESSAGE); return false } // a Viewer trying the website
     if (!body.phone && !body.email) return false // backend needs a way to contact the guest

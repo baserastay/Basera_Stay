@@ -11,8 +11,11 @@ export async function runMediaCleanup() {
     // imported here to avoid an import cycle (the services call scheduleMediaCleanup)
     const { legacyService } = await import('../modules/legacy/legacy.service.js')
     const { snapshotRepository } = await import('../modules/legacy/snapshot.model.js')
+    const { draftsText } = await import('../modules/drafts/draft.routes.js')
+    // drafts first: one that becomes a property meanwhile is then found in the content
+    const drafts = await draftsText()
     const [content, backups] = await Promise.all([legacyService.getContent({ isAdmin: true }), snapshotRepository.allContentText()])
-    await cleanupPropertyMedia(`${JSON.stringify(content)}\n${backups}`)
+    await cleanupPropertyMedia(`${JSON.stringify(content)}\n${backups}\n${drafts}`)
   } catch (e) { console.error('S3 cleanup failed:', e?.message ?? e) }
   try { const { refreshLooks } = await import('./mediaLibrary.js'); await refreshLooks() } catch (e) { console.error('Looking at the photos in S3 failed:', e?.message ?? e) }
 }

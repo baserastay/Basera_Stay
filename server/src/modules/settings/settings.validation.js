@@ -47,17 +47,18 @@ const hex = d => z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, 'Colour must look 
 const stayKindFields = d => z.object({
   label: s(40, d.label), one: s(40, d.one), icon: s(16, d.icon), points: s(300, d.points),
   color: hex(d.color), soft: hex(d.soft), showTag: z.boolean().default(true),
+  hidden: z.boolean().default(false), hid: z.array(z.string().max(40)).max(2000).default([]), // tag switched off, and the properties that were hidden with it
 })
 const stayKind = d => stayKindFields(d).prefault({})
 export const STAY_DEFAULTS = {
   farm: { label: 'Farmhouses', one: 'Farmhouse', icon: '🏡', points: 'Whole villa just for you · Private pool & lawn · Groups, parties, weekends', color: '#1f6b3a', soft: '#e8f3ec' },
-  hotel: { label: 'Hotels', one: 'Hotel', icon: '🏨', points: 'Book a single room · Daily housekeeping · Couples, families, work trips', color: '#a16207', soft: '#fbf3e2' },
+  hotel: { label: 'Airbnb', one: 'Airbnb', icon: '🏢', points: 'Whole private apartment · Kitchen & Wi-Fi · Couples, families, work trips', color: '#c02f4e', soft: '#fdecef' },
 }
 // Tags the admin added besides Farmhouse / Airbnb; a property joins one with propertyType = its id ("tag:villa")
-const TAG_DEFAULTS = { label: 'Villas', one: 'Villa', icon: '🏠', points: '', color: '#7c3aed', soft: '#f3eefe' }
+const TAG_DEFAULTS = { label: 'Villas', one: 'Villa', icon: '🏠', points: '', color: '#6d3fa6', soft: '#f2ecfa' }
 const extraTag = stayKindFields(TAG_DEFAULTS).extend({ id: z.string().trim().regex(/^tag:[a-z0-9-]{1,40}$/, 'Invalid tag id') })
 const uniqueIds = a => new Set(a.map(e => e.id)).size === a.length
-const extraTags = z.array(extraTag).max(20)
+const extraTags = z.array(extraTag).max(22) // Villa and Hotel (always there) + 20 of the admin's own
   .refine(uniqueIds, 'Two tags have the same id')
 // Deleted tags (Admin → Recovery): restorable together with the properties that were in them
 const trashedTags = z.array(extraTag.extend({ deletedAt: z.string().max(40).optional() })).max(50)

@@ -22,6 +22,7 @@ export const createEnquiryBody = z.object({
   checkIn: stayDate('check-in'), checkOut: stayDate('check-out'),
   guests: z.string().trim().regex(/^(?=.*[1-9])\d{1,4}(\s*-\s*\d{1,4}|\+)?$/, 'Choose the number of guests').optional().or(z.string().trim().length(0).transform(() => undefined)), message: opt(3000),
   source: z.enum(['property', 'contact', 'search', 'other']).default('other'),
+  visit: z.string().optional().catch(undefined).transform(v => (isId(v) ? v : undefined)), // this visit to the website (lead_visits): tells which ad the guest came from
   website: z.unknown().optional(), // honeypot: real people leave it empty (handled in the route: bots get a fake "thank you")
 })
   .refine(b => b.phone || b.email, { message: 'Please give a phone number or email', path: ['phone'] })

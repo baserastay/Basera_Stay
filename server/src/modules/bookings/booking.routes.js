@@ -9,6 +9,8 @@ import { ok } from '../../utils/response.js'
 import { ApiError } from '../../utils/ApiError.js'
 import { bookingService as s } from './booking.service.js'
 import { activeBookings, noShowBody, dieselBody, setDiesel } from './booking.dates.js'
+import { markDetailsSent, markSent, sentBody } from './platform.js'
+import { addMessage, listMessages, messageBody, messageId, removeMessage, saveMessage } from './guest.messages.js'
 import { usedRefs } from './booking.ref.js'
 import * as v from './booking.validation.js'
 
@@ -22,6 +24,15 @@ adminBookingRouter.get('/', validate({ query: v.listQuery }), h(async (req, res)
 adminBookingRouter.post('/', validate({ body: v.bookingBody }), h(async (req, res) => ok(res, await s.create(req.body, req.user.name), 201)))
 adminBookingRouter.get('/dates', h(async (_req, res) => ok(res, await activeBookings()))) // before /:id
 adminBookingRouter.get('/refs', h(async (_req, res) => ok(res, await usedRefs())))
+adminBookingRouter.get('/due', h(async (_req, res) => ok(res, await s.due())))
+adminBookingRouter.get('/arrivals', validate({ query: v.fromQuery }), h(async (req, res) => ok(res, await s.arrivals(req.query.from))))
+adminBookingRouter.put('/stay-details/:property', validate({ params: v.propertyParam, body: v.stayDetailsBody }), h(async (req, res) => ok(res, await s.saveStayDetails(req.params.property, req.body))))
+adminBookingRouter.post('/:id/details-sent', validate({ params: v.idParam }), h(async (req, res) => ok(res, await markDetailsSent('bookings', req.params.id))))
+adminBookingRouter.patch('/:id/sent', validate({ params: v.idParam, body: sentBody }), h(async (req, res) => ok(res, await markSent('bookings', req.params.id, req.body))))
+adminBookingRouter.get('/messages', h(async (_req, res) => ok(res, await listMessages())))
+adminBookingRouter.post('/messages', validate({ body: messageBody }), h(async (req, res) => ok(res, await addMessage(req.body), 201)))
+adminBookingRouter.put('/messages/:id', validate({ params: messageId, body: messageBody }), h(async (req, res) => ok(res, await saveMessage(req.params.id, req.body))))
+adminBookingRouter.delete('/messages/:id', validate({ params: messageId }), h(async (req, res) => { await removeMessage(req.params.id); res.status(204).end() }))
 adminBookingRouter.post('/open-dates', validate({ body: v.openDatesBody }), h(async (req, res) => ok(res, await s.openDates(req.body))))
 adminBookingRouter.patch('/:id/status', validate({ params: v.idParam, body: v.statusBody }), h(async (req, res) => ok(res, await s.setStatus(req.params.id, req.body))))
 adminBookingRouter.patch('/:id/no-show', validate({ params: v.idParam, body: noShowBody }), h(async (req, res) => ok(res, await s.noShow(req.params.id, req.body))))
@@ -32,8 +43,10 @@ adminBookingRouter.get('/:id', validate({ params: v.idParam }), h(async (req, re
 adminBookingRouter.put('/:id', validate({ params: v.idParam, body: v.bookingBody }), h(async (req, res) => ok(res, await s.update(req.params.id, req.body, req.user.name))))
 adminBookingRouter.delete('/:id', validate({ params: v.idParam }), h(async (req, res) => { await s.remove(req.params.id); res.status(204).end() }))
 adminBookingRouter.get('/:id/pdf', validate({ params: v.idParam }), h(async (req, res) => sendPdf(res, await s.pdf(req.params.id))))
-adminBookingRouter.get('/:id/message/:kind', validate({ params: v.messageParam }), h(async (req, res) => res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'").type('html').send(await s.preview(req.params.id, req.params.kind))))
+adminBookingRouter.get('/:id/message/:kind', validate({ params: v.messageParam }), h(async (req, res) => res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; frame-ancestors 'none'").type('html').send(await s.preview(req.params.id, req.params.kind))))
 adminBookingRouter.post('/:id/email', emailLimiter, validate({ params: v.idParam }), h(async (req, res) => ok(res, await s.email(req.params.id))))
+// only emails count for the limit: a WhatsApp reminder is sent by the admin's own phone and only noted here
+adminBookingRouter.post('/:id/reminder/:via', validate({ params: v.reminderParam }), (req, res, next) => (req.params.via === 'email' ? emailLimiter(req, res, next) : next()), h(async (req, res) => ok(res, await s.remind(req.params.id, req.params.via))))
 adminBookingRouter.get('/:id/ids/:guestId/:side', validate({ params: v.photoParam }), h(async (req, res) => res.type('jpeg').send(await s.photo(req.params.id, req.params.guestId, req.params.side))))
 adminBookingRouter.delete('/:id/ids/:guestId', validate({ params: v.guestIdParam }), h(async (req, res) => { await s.removeGuestId(req.params.id, req.params.guestId); res.status(204).end() }))
 
@@ -48,6 +61,7 @@ const readPhotos = (req, res, next) => photos(req, res, err => {
 })
 publicBookingRouter.get('/pdf/:token', validate({ params: v.tokenParam }), h(async (req, res) => sendPdf(res, await s.publicPdf(req.params.token))))
 publicBookingRouter.get('/pay/:token', validate({ params: v.tokenParam }), h(async (req, res) => ok(res, await s.payPage(req.params.token))))
+publicBookingRouter.get('/pay/:token/qr.png', validate({ params: v.tokenParam }), h(async (req, res) => { const q = await s.payQr(req.params.token); if (q.url) res.redirect(302, q.url); else res.type('png').send(q.png) }))
 publicBookingRouter.get('/ids/:token', validate({ params: v.tokenParam }), h(async (req, res) => ok(res, await s.guestPage(req.params.token))))
 publicBookingRouter.post('/ids/:token', guestIdLimiter, validate({ params: v.tokenParam }),
   h(async (req, _res, next) => { await s.guestPage(req.params.token); next() }), // dead link: refused before reading any photo

@@ -1,6 +1,6 @@
 'use client'
 // Admin → Bookings: enter a confirmed booking, get its PDF and links, see the IDs guests uploaded. Uses /api/v1/admin/bookings.
-import { CARETAKER_WRONG, isMobile, isName, isPhoneText, MOBILE_WRONG, NAME_WRONG, phoneChars } from '@/lib/phones'
+import { CARETAKER_WRONG, isMobile, isName, isPhoneText, MOBILE_WRONG, NAME_WRONG, phoneChars, waLink } from '@/lib/phones'
 import { amountProblem, countProblem, numberOf, typedNumber } from '@/lib/amounts'
 import { cleanId, ID_LATER, ID_TYPES, idProblem } from '@/lib/guestId'
 import { limitProblem } from '@/lib/bookingLimits'
@@ -12,11 +12,13 @@ import { codeLetters } from '@/lib/propertyCodes'
 import { commonStrictRules, ruleKey, DEMO_DETAILS, hasDemo } from '@/lib/strictRules'
 import { amountOf, extraCost, extrasTotal, MAX_QTY, type BookingExtra } from '@/lib/extras'
 import { addDays, adminDateError, CLEARED, isDate, liveDateError, localToday, MAX_DATE, MIN_DATE, nightsBetween, outdated, stayProblems } from '@/lib/stayDates'
+import { quote, rupees } from '@/lib/pricing'
+import { CopyQr } from './CheckIns'
 import { cleanUpi, isUpi, UPI_WRONG } from '@/lib/upi'
 import { mayLeave, useLeaveGuard } from './leaveGuard'
 import { ask, tell } from './askDialog'
 import BookingIdInput, { idPrefix, useBookingId } from './BookingIdInput'
-import type { BookingJump } from './OverviewBookings'
+import type { BookingJump, BookingStart } from './OverviewBookings'
 import { thisMonth } from './BookingCalendar'
 import BookingsHome from './BookingsHome'
 import { canBeNoShow, markNoShow, undoNoShow } from './noShow'
@@ -41,9 +43,9 @@ type Booking = Omit<Form, 'rooms' | 'payments' | 'visitors' | 'staying' | 'final
   idCount: number; openDates: string[]; noShowKept?: number | null; emailedAt?: string | null; createdBy: string; createdAt: string; updatedAt: string; links: { pdf: string; ids: string; pay: string }
 }
 type GuestId = { id: string; name: string; phone: string; email: string; idType: string; hasPhotos: boolean; hasBack: boolean; front: string; back: string; createdAt: string }
-type Detail = Booking & { guestIds: GuestId[]; drive: { folder: string; name: string; problem: string } | null; photosDeleteOn: string; messages: { whatsapp: string; subject: string; emailText: string; emailHtml: string }; map: { url: string; exact: boolean }; payTo: { upiId: string; upiName: string } }
+type Detail = Booking & { guestIds: GuestId[]; drive: { folder: string; name: string; problem: string } | null; photosDeleteOn: string; messages: { whatsapp: string; subject: string; emailText: string; emailHtml: string }; map: { url: string; exact: boolean }; payTo: { qr?: string; upiId: string; upiName: string } }
 /** Wi-Fi / caretaker entered in a booking were saved in its property too (content version from → version) */
-export type PropertyUpdate = { id: string; fields: Partial<PropertyItem>; strictRules?: Partial<StrictRules> /* fixed rules changed in a booking */; version: string; from: string } | null
+export type PropertyUpdate = { id: string; fields: Partial<PropertyItem>; unblocked?: string[] /* blocked by hand until this booking took them */; strictRules?: Partial<StrictRules> /* fixed rules changed in a booking */; version: string; from: string } | null
 type EmailResult = { sent: boolean; reason?: string; to?: string; cc?: string[]; refused?: string[] /* addresses the mail server did not take */ } | null
 
 const rs = (n: number) => `₹${n.toLocaleString('en-IN')}`
@@ -59,7 +61,7 @@ const formOf = (b: Detail, c: SiteContent): Form => {
   // a booking from before there were two lists: the property's own rules go to their section
   const own = new Set((p?.strictRules ?? []).map(ruleKey)), split = !b.propertyRules, mine = split ? b.rules.filter(r => own.has(ruleKey(r)) && !fixed.has(ruleKey(r))) : b.propertyRules
   const v = Object.fromEntries(FIELDS.map(k => [k, b[k] ?? ''])) as unknown as Form
-  return { ...v, ...b.payTo, idType: b.idType || 'Aadhaar', moreEmails: b.moreEmails ?? [], morePhones: b.morePhones ?? [], rules: split ? b.rules.filter(r => !mine.includes(r)) : b.rules, propertyRules: mine, rooms: String(b.rooms || 1), visitors: b.visitors ? String(b.visitors) : '', staying: String(b.staying), finalAmount: String(b.finalAmount), tokenAmount: String(b.tokenAmount), payments: b.payments.map(p => ({ ...p, amount: String(p.amount) })) }
+  return { ...v, upiId: b.payTo.upiId, upiName: b.payTo.upiName, idType: b.idType || 'Aadhaar', moreEmails: b.moreEmails ?? [], morePhones: b.morePhones ?? [], rules: split ? b.rules.filter(r => !mine.includes(r)) : b.rules, propertyRules: mine, rooms: String(b.rooms || 1), visitors: b.visitors ? String(b.visitors) : '', staying: String(b.staying), finalAmount: String(b.finalAmount), tokenAmount: String(b.tokenAmount), payments: b.payments.map(p => ({ ...p, amount: String(p.amount) })) }
 }
 
 // Rules in the form. "Fixed" = also in the next bookings; ✕ = not in this booking. A saved rule stays visible after ✕, so its tick can still be changed.
@@ -119,7 +121,8 @@ async function saveWithWarning<T>(send: (extra: { allowOverlap?: true }) => Prom
 }
 /** Confirmed bookings, reloaded each time `active` turns true (empty while loading or without the backend) */
 export const loadBookingDates = () => api<BookingDates[]>(`${BASE}/dates`)
-export function useBookingDates(active: boolean): [BookingDates[], (v: BookingDates[]) => void] {
+/** active: false = not needed now; another value (e.g. the next tab) loads again */
+export function useBookingDates(active: boolean | string): [BookingDates[], (v: BookingDates[]) => void] {
   const [list, setList] = useState<BookingDates[]>([])
   useEffect(() => {
     if (!active) return
@@ -202,6 +205,8 @@ const FORM_CSS = `
 .bf-qty button:focus-visible{outline:2px solid #1f3d2b;outline-offset:-2px}
 .bf-qty output{min-width:28px;text-align:center;font-weight:700}
 .bf-extot{margin:14px 0 0;background:#eef5f0;color:#1f5f35;padding:10px 14px;border-radius:10px;font-size:14px}
+.bf-price{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:16px;padding:12px 16px;border-radius:12px;background:#eef5f0;color:#1f5f35;font-size:14px}
+.bf-price>div{display:grid;gap:3px}.bf-price b{font-size:15px}
 .bf-side{position:sticky;top:190px;max-height:calc(100vh - 206px);overflow-y:auto;background:#fff;border:1px solid #ece4d6;border-radius:16px;box-shadow:0 1px 3px rgba(60,45,20,.06)}
 .bf-photo{height:120px;background:#eee6d8 center/cover}
 .bf-in{padding:16px 18px 6px}
@@ -242,11 +247,11 @@ const FORM_CSS = `
 @media (max-width:380px){.bf-box{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){.bf *{transition:none!important}}
 `
-function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: { onProperty: (u: PropertyUpdate) => void; content: SiteContent; start?: { propertyId: string; checkIn: string } /* clicked in the calendar */; booking?: Detail; onDone: (id: string) => void; onCancel: () => void }) {
+function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: { onProperty: (u: PropertyUpdate) => void; content: SiteContent; start?: BookingStart /* clicked in a calendar */; booking?: Detail; onDone: (id: string) => void; onCancel: () => void }) {
   const [f, setF] = useState<Form>(() => {
     if (booking) return formOf(booking, content)
     const e = emptyForm(), p = start && content.properties.find(x => x.id === start.propertyId)
-    return { ...e, ...(p && fromProperty(p, content)), ...(start && { checkIn: start.checkIn, bookingDate: start.checkIn && start.checkIn < e.bookingDate ? start.checkIn : e.bookingDate }) }
+    return { ...e, ...(p && fromProperty(p, content)), ...(start && { checkIn: start.checkIn, checkOut: start.checkOut ?? '', room: start.room ?? '', bookingDate: start.checkIn && start.checkIn < e.bookingDate ? start.checkIn : e.bookingDate }) }
   })
   const [lists, setLists] = useState<RuleLists>(() => { const s = savedRules(content.properties.find(p => p.id === f.propertyId), content); return { rules: ruleRows(s.rules, booking && f.rules), propertyRules: ruleRows(s.propertyRules, booking && f.propertyRules) } })
   // typed = other than at the start. Choosing the property only fills in what is saved in it: that is a start too, not typing
@@ -254,7 +259,7 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
   if (restart.current) { restart.current = false; first.current = now }
   const typed = now !== first.current
   useLeaveGuard(typed)
-  const cancel = async () => { if (await mayLeave()) onCancel() }
+  const cancel = async () => { if (await mayLeave(true)) onCancel() }
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const uid = useId()
@@ -282,12 +287,13 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
   const hotel = !!prop && codeLetters(prop) === 'HL', cats = Array.from(new Set([...(prop?.roomTypes ?? []).map(r => r.name), f.room].filter(Boolean)))
   const bid = useBookingId(idPrefix(prop?.code ?? booking?.propertyCode, f.checkIn), booking)
   // only a warning: e.g. a day visit and a night stay on one date can both be right
+  const replaces = !booking && !!start?.replacesBlock && start.propertyId === f.propertyId
   const clash = (() => {
     if (!prop || hotel || !f.checkIn || !f.checkOut || f.checkOut < f.checkIn) return ''
     const mine = new Set(nightsOf(f.checkIn, f.checkOut))
     const other = taken.find(b => b.id !== booking?.id && b.propertyId === prop.id && nightsOf(b.checkIn, b.checkOut).some(n => mine.has(n)))
     if (other) return `Already booked: ${other.ref}, ${other.guestName}, ${fmtDay(other.checkIn)} to ${fmtDay(other.checkOut)}.`
-    return prop.bookedDates.some(n => mine.has(n)) ? 'Some of these dates are already blocked in this property’s calendar.' : ''
+    return !replaces && prop.bookedDates.some(n => mine.has(n)) ? 'Some of these dates are already blocked in this property’s calendar.' : ''
   })()
   const [cleared, setCleared] = useState(false) // check-out emptied by a later check-in
   const dateErr = cleared && !f.checkOut ? CLEARED : liveDateError(f.checkIn, f.checkOut), bookedLate = !!f.bookingDate && isDate(f.checkIn) && !dateErr && f.bookingDate > f.checkIn
@@ -304,6 +310,7 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
   const setExtra = (i: number, p: Partial<BookingExtra>) => set({ extras: f.extras.map((y, k) => (k === i ? { ...y, ...p } : y)) })
   const unclear = f.extras.find(x => x.qty && amountOf(x.price) === null) // taken, but no amount to add
   const setPay = (i: number, p: Partial<Form['payments'][number]>) => set({ payments: f.payments.map((y, k) => (k === i ? { ...y, ...p } : y)) })
+  const priced = tooMany ? null : quote(prop, { checkIn: f.checkIn, checkOut: f.checkOut, people, room: f.room, rooms: numberOf(f.rooms) || 1 }) // Admin → Pricing
   const idWrong = idProblem(f.idType, f.aadhaar)
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -325,7 +332,7 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
     if (f.bookingDate > f.checkIn) return setErr('The booking date cannot be after the check-in date.')
     if (!used.rules.length && !used.propertyRules.length) return setErr('Add at least one rule.')
     setBusy(true)
-    const body = (extra: object) => JSON.stringify({ ...f, room: hotel ? f.room : '', rooms: hotel && cats.length ? Number(f.rooms) : 1, ref: bid.send, ...(hotel && { staying: f.visitors }), ...used, keepRules: { common: change('rules'), own: change('propertyRules') }, ...(prop && { keepUpi: upiFixed }), ...(booking && { seenAt: booking.updatedAt }), ...extra })
+    const body = (extra: object) => JSON.stringify({ ...f, room: hotel ? f.room : '', rooms: hotel && cats.length ? Number(f.rooms) : 1, ref: bid.send, ...(hotel && { staying: f.visitors }), ...used, keepRules: { common: change('rules'), own: change('propertyRules') }, ...(prop && { keepUpi: upiFixed }), ...(booking && { seenAt: booking.updatedAt }), ...(replaces && { replacesBlock: true }), ...extra })
     if (booking) {
       const r = await saveWithWarning(x => api<Detail & { propertyUpdate: PropertyUpdate }>(`${BASE}/${booking.id}`, { method: 'PUT', body: body(x) }))
       setBusy(false)
@@ -446,6 +453,10 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
       </Section>
 
       <Section {...part('Payment')}>
+        {priced && <div role="group" aria-label="Price from Pricing" className="bf-price">
+          <div>{priced.lines.map(l => <span key={l.text}>{l.text} = {rupees(l.amount)}</span>)}<b>Price from Pricing: {rupees(priced.total)}</b></div>
+          {numberOf(f.finalAmount) === priced.total ? <span>✓ Used as final amount</span> : <button type="button" className="ab" onClick={() => set({ finalAmount: String(priced.total) })}>Use {rupees(priced.total)}</button>}
+        </div>}
         <div className={extra > 0 ? 'bf-two' : undefined} style={extra > 0 ? undefined : grid}>
           <F label="Final amount (₹)" required inputMode="numeric" value={f.finalAmount} bad={amountProblem(f.finalAmount)} onChange={v => set({ finalAmount: typedNumber(v) })} />
           {extra > 0 && <div className="bf-bal"><span style={{ ...lbl, margin: 0 }}>Extra amenities</span><b style={{ display: 'block', padding: '4px 0 0', fontSize: 20 }}>+ {rs(extra)}</b><span style={{ fontSize: 13, color: '#6b5e4b' }}>Total to pay {rs(toPay)}</span></div>}
@@ -681,6 +692,7 @@ function BookingDetail({ id, created, onBack, onEdit }: { id: string; created: b
   const [mail, setMail] = useState<EmailResult>(null)
   const [busy, setBusy] = useState(false)
   const [pdf, setPdf] = useState('') // address of the loaded PDF file, ready to be saved on this device
+  const [qrNews, setQrNews] = useState('')
   const [pdfTo, setPdfTo] = useState('') // number whose chat was opened for the PDF
   const load = useCallback(() => { api<Detail>(`${BASE}/${id}`).then(setRes) }, [id])
   useEffect(() => { load() }, [load])
@@ -698,7 +710,7 @@ function BookingDetail({ id, created, onBack, onEdit }: { id: string; created: b
   const b = res.data
   const off = b.status === 'cancelled', gone = b.noShowKept != null, dead = off || gone // dead: the guests' ID link does not work
   const m = b.messages
-  const wa = (phone: string, text = m.whatsapp) => `https://wa.me/${digits(phone).replace(/^0?(\d{10})$/, '91$1')}?text=${encodeURIComponent(text)}`, cc = b.moreEmails ?? [], phones = b.morePhones ?? []
+  const wa = (phone: string, text = m.whatsapp) => waLink(phone, text), cc = b.moreEmails ?? [], phones = b.morePhones ?? []
   // WhatsApp lets no website attach a file: the guest's chat opens with the PDF link written, and the file is saved here to be added
   const pdfName = `Basera-Booking-${b.ref}.pdf`, pdfText = `📄 *Booking PDF*\nBooking ID: *${b.ref}*\n👉 ${b.links.pdf}`
   const savePdf = (phone: string) => { setPdfTo(phone); if (pdf) Object.assign(document.createElement('a'), { href: pdf, download: pdfName }).click() }
@@ -770,7 +782,7 @@ function BookingDetail({ id, created, onBack, onEdit }: { id: string; created: b
         {pdfTo && <p role="status" style={{ margin: '10px 0 0', padding: '10px 12px', borderRadius: 10, background: '#e8f3ec', color: '#1f5f35', fontSize: 14, lineHeight: 1.5 }}>The chat with <b>{pdfTo}</b> is open with the PDF link.{pdf && <> To send the file itself: press + in the chat, choose Document, and pick <b style={{ overflowWrap: 'anywhere' }}>{pdfName}</b> from Downloads.</>}</p>}
         {cc.length > 0 && <p style={{ margin: '10px 0 0', fontSize: 13, color: '#6b5e4b', overflowWrap: 'anywhere' }}>Email goes to {b.email}, CC {cc.join(', ')}</p>}
         {!dead && !b.map.exact && <p style={{ ...warn, margin: '12px 0 0' }}>📍 {b.propertyCode || 'This property'} has no exact Google Maps link. {b.map.url ? <>Guests get <a href={b.map.url} target="_blank" rel="noreferrer" style={{ color: 'inherit', textDecoration: 'underline' }}>directions to its address</a>, which can be some way off.</> : 'Guests get no location.'} Add the link in Properties &amp; Availability → Edit → Google Maps link.</p>}
-        {!dead && b.balance > 0 && !b.payTo.upiId && <p style={{ ...warn, margin: '12px 0 0' }}>💳 No UPI in this booking, so the messages have no Make Payment link. Click Edit and add it under UPI for payment.</p>}
+        {!dead && b.balance > 0 && !b.payTo.upiId && !b.payTo.qr && <p style={{ ...warn, margin: '12px 0 0' }}>💳 No UPI in this booking, so the messages have no Make Payment link. Click Edit and add it under UPI for payment.</p>}
         <div className="bd-see" role="group" aria-label="See it before you send">
           <span>See it before you send</span>
           <a className="ab" href={`${BASE}/${id}/message/whatsapp`} target="_blank" rel="noreferrer">WhatsApp</a>
@@ -783,7 +795,8 @@ function BookingDetail({ id, created, onBack, onEdit }: { id: string; created: b
           <CopyRow label="WhatsApp message" value={m.whatsapp} button="Copy message" />
           <CopyRow label="Booking PDF link" value={b.links.pdf} button="Copy link" />
           {!dead && b.map.url && <CopyRow label="Location link" value={b.map.url} button="Copy link" />}
-          {!dead && b.balance > 0 && b.payTo.upiId && <CopyRow label="Make Payment link" value={b.links.pay} button="Copy link" />}
+          {!dead && b.balance > 0 && (b.payTo.upiId || b.payTo.qr) && <CopyRow label="Make Payment link" value={b.links.pay} button="Copy link" />}
+          {!dead && b.balance > 0 && b.payTo.qr && <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '10px 0' }}><span style={{ flex: '1 1 180px', fontSize: 14 }}>QR code to pay {rupees(b.balance)}{qrNews && <span role="status" style={{ display: 'block', fontSize: 13, color: '#1f5f35' }}>{qrNews}</span>}</span><CopyQr src={b.payTo.qr} onDone={(_ok, text) => setQrNews(text)} /></div>}
           {b.email && <CopyRow label="Guest’s email address" value={b.email} button="Copy address" />}
           {cc.length > 0 && <CopyRow label="CC emails" value={cc.join(', ')} button="Copy addresses" />}
           <CopyRow label="Email subject" value={m.subject} button="Copy subject" />
@@ -826,9 +839,10 @@ function BookingDetail({ id, created, onBack, onEdit }: { id: string; created: b
 }
 
 export function BookingsPanel({ content, onProperty, jump, onJumped }: { jump?: BookingJump | null; onJumped?: () => void; content: SiteContent; onProperty: (u: PropertyUpdate) => void }) {
-  const [view, setView] = useState<{ v: 'list' } | { v: 'form'; booking?: Detail; start?: { propertyId: string; checkIn: string } } | { v: 'detail'; id: string; created: boolean }>(!jump ? { v: 'list' } : 'id' in jump ? { v: 'detail', id: jump.id, created: false } : { v: 'form', start: jump.start })
+  const [view, setView] = useState<{ v: 'list' } | { v: 'form'; booking?: Detail; start?: BookingStart } | { v: 'detail'; id: string; created: boolean }>(!jump ? { v: 'list' } : 'id' in jump ? { v: 'detail', id: jump.id, created: false } : { v: 'form', start: jump.start })
   useEffect(() => { onJumped?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps -- used once, the next visit starts with the list
   const [month, setMonth] = useState(thisMonth) // kept while a booking is open
+  useLeaveGuard([month.msgDrafts, month.stayDrafts].some(d => d && Object.keys(d).length > 0)) // typed in "Details", also while a booking is open
   const [q, setQ] = useState('')
   const search = useDebounced(q)
   const [page, setPage] = useState(1)
@@ -856,7 +870,7 @@ export function BookingsPanel({ content, onProperty, jump, onJumped }: { jump?: 
         <p style={{ flexBasis: '100%', margin: 0, fontSize: 14, color: '#6b5e4b' }}>Offline bookings and bookings from Airbnb, MakeMyTrip and other sites, for all your properties.</p>
       </div>
       <input style={{ ...inp, marginBottom: 16 }} type="search" aria-label="Search bookings" placeholder="Search offline bookings: guest, phone, email, property, booking number…" value={q} onChange={e => setQ(e.target.value)} />
-      {!q.trim() ? <BookingsHome content={content} view={month} setView={setMonth} onOpen={id => setView({ v: 'detail', id, created: false })} onNew={start => setView({ v: 'form', start })} /> : <>
+      {!q.trim() ? <BookingsHome onProperty={onProperty} content={content} view={month} setView={setMonth} onOpen={id => setView({ v: 'detail', id, created: false })} onNew={start => setView({ v: 'form', start })} /> : <>
       {!res ? <Skeleton />
         : !res.ok ? <Notice {...res} onRetry={load} />
         : !res.data.length ? <EmptyState icon="🔎" title="No bookings match your search.">Try part of the name, the phone number or the booking ID.</EmptyState>

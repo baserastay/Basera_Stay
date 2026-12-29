@@ -1,4 +1,5 @@
 "use client";
+import { Estimate } from '@/app/components/RateCard'
 import { img, imgSet } from '@/lib/img'
 import { propertyPath } from '@/lib/urls'
 import { photoAlt } from '@/lib/altText'
@@ -58,6 +59,13 @@ export function bookedSet(dates?: unknown): Set<string> {
   return out
 }
 
+/** Nights of a stay on which this property is closed. Hotel: the guest needs one room category that is free all the time and big enough; when there is none, the nights of the best one */
+export function closedNights(p: { bookedDates?: string[]; roomTypes?: { guests?: number; bookedDates?: string[] }[] }, nights: string[], people = 0): string[] {
+  const whole = bookedSet(p.bookedDates), rooms = p.roomTypes ?? [], fits = rooms.filter(r => !r.guests || r.guests >= people)
+  const each = (fits.length ? fits : rooms).map(r => { const own = bookedSet(r.bookedDates); return nights.filter(n => whole.has(n) || own.has(n)) })
+  return each.length ? each.reduce((a, b) => (b.length < a.length ? b : a)) : nights.filter(n => whole.has(n))
+}
+
 /** Max guests a property takes, read from its "12-25 Guests" text (largest number). null = unknown */
 export function capacityOf(guests?: string): number | null {
   const nums = (guests ?? '').match(/\d+/g)?.map(Number) ?? []
@@ -87,11 +95,10 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
   const properties = (Array.isArray(content?.properties) ? content.properties : [])
     .filter(p => !ids || ids.includes(p.id))
     .map(p => {
-      const booked = bookedSet(p.bookedDates)
-      const clash = nights.filter(n => booked.has(n))
+      const clash = closedNights(p, nights, stay?.guestsMin)
       const cap = capacityOf(p.guests)
       const tooSmall = !!stay?.guestsMin && cap !== null && stay.guestsMin > cap
-      return { tooSmall, cap, id: p.id, title: p.cardTitle || p.title, location: p.cardLocation || p.location, price: p.cardPrice || p.price, bedrooms: p.bedrooms, bathrooms: p.bathrooms, beds: p.beds ?? 0, image: p.coverImage || p.images?.[0] || NO_PHOTO, imageAlt: photoAlt(p, p.coverImage || p.images?.[0], 1, true), noPhoto: !(p.coverImage || p.images?.[0]), raw: p, unavailable: (nights.length > 0 && clash.length > 0) || tooSmall, clash }
+      return { tooSmall, cap, id: p.id, title: p.cardTitle || p.title, location: p.cardLocation || p.location, price: (p.cardPrice || p.price).trim().replace(/^(?=₹)/, 'Starting From ') /* a card shows only the starting price */, bedrooms: p.bedrooms, bathrooms: p.bathrooms, beds: p.beds ?? 0, image: p.coverImage || p.images?.[0] || NO_PHOTO, imageAlt: photoAlt(p, p.coverImage || p.images?.[0], 1, true), noPhoto: !(p.coverImage || p.images?.[0]), raw: p, unavailable: (nights.length > 0 && clash.length > 0) || tooSmall, clash }
     })
     // when searching, show available farmhouses first
     .sort((a, b) => Number(a.unavailable) - Number(b.unavailable))
@@ -227,7 +234,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
                   </>}
                 </div>
               )}
-              <div 
+              {property.price.trim() && <div 
                 style={{
                   position: 'absolute',
                   bottom: '12px',
@@ -244,7 +251,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
                 }}
               >
                 {property.price}
-              </div>
+              </div>}
             </div>
 
             {/* Details */}
@@ -277,6 +284,8 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
               >
                 {property.location}
               </p>
+              {/* searched with dates and guests: what this stay costs */}
+              {stay?.guests && nights.length > 0 && !property.unavailable && <div style={{ marginBottom: '0.75rem' }}><Estimate p={property.raw} checkIn={stay.checkIn} checkOut={stay.checkOut} guests={stay.guests} /></div>}
 
               <div 
                 style={{

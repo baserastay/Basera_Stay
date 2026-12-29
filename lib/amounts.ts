@@ -2,7 +2,8 @@
 // So a dot or a minus stays in the box and gets a message; only ₹, commas, spaces and letters are left out. Money is whole rupees everywhere (server: .int()).
 /** The text to keep in the box. digits = most digits before the dot */
 export function typedNumber(v: string, digits = 8): string {
-  const t = v.replace(/rs\.?|inr/gi, '').replace(/[−–—]/g, '-').replace(/[^\d.-]/g, ''), m = /^(-?)(\d*)(.*)$/.exec(t)!
+  // "10,000/-" is how prices are written here: the "/-" is not a minus. १५०० = 1500
+  const t = v.replace(/[०-९]/g, c => String(c.charCodeAt(0) - 0x966)).replace(/\/\s*[-−–—=]*\s*$/, '').replace(/rs\.?|inr/gi, '').replace(/[−–—]/g, '-').replace(/[^\d.-]/g, ''), m = /^(-?)(\d*)(.*)$/.exec(t)!
   return m[1] + m[2].slice(0, digits) + m[3].slice(0, 4)
 }
 /** "1500" and "1500.00" are whole; '' is empty, not wrong */
