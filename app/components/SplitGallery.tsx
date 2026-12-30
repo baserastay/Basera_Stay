@@ -56,7 +56,7 @@ export default function SplitGallery({ stay, view: viewProp, onViewChange }: { s
             <div className="sg-head">
               <span className="sg-icon" aria-hidden="true">{K.icon}</span>
               <div style={{ minWidth: 0 }}>
-                <h2>{K.label} <small>{t('gallery.sectionCount', { n: groups[k].length })}</small></h2>
+                <h2>{K.label} <small>{groups[k].length === 1 ? `1 ${t('gallery.wordProperty')}` : t('gallery.sectionCount', { n: groups[k].length })}</small></h2>
                 {K.points && <ul className="sg-pts">{K.points.split('·').map(x => x.trim()).filter(Boolean).map(x => <li key={x}><span aria-hidden="true">✓</span>{x}</li>)}</ul>}
               </div>
             </div>
@@ -103,7 +103,7 @@ const CSS = `
   .sg-head h2{font-size:1.2rem;gap:4px 8px}
   .sg-head h2 small{font-size:11.5px;padding:1px 9px}
   .sg-pts{gap:6px;margin-top:8px}
-  .sg-pts li{font-size:11.5px;padding:4px 9px}
+  .sg-pts li{font-size:12px;padding:4px 9px}
 }
 @media (max-width:380px){
   .sg-tabs-wrap{padding:10px 8px}

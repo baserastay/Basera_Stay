@@ -47,6 +47,6 @@ test('revenue: October by type and property, diesel apart, other months', async 
   // another property from the row of properties, then back
   const pick = page.getByRole('group', { name: 'Choose property', exact: true }), other = props.find(p => p.code?.startsWith('FM') && p.id !== farm.id)
   if (other) { await pick.getByRole('button', { name: new RegExp(other.code) }).click(); await page.getByText('No bookings with check-in in this month.').waitFor(); assert.match(await total.innerText(), /₹0/) }
-  await pick.getByRole('button', { name: new RegExp(farm.code) }).click(); await stays.getByRole('button', { name: 'Guest 7', exact: true }).click(); await page.getByText('Send to guest').waitFor()
+  await pick.getByRole('button', { name: new RegExp(farm.code) }).click(); await stays.getByRole('button', { name: /^(Offline )?Guest 7$/ }).click(); await page.getByText('Send to guest').waitFor()
   assert.deepEqual(page.errors, [])
 })

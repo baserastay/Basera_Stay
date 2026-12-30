@@ -23,6 +23,11 @@ export const settingsRepository = {
     if (!row) { await ensureRow(); row = (await query('SELECT * FROM settings WHERE key = $1', [KEY])).rows[0] }
     return toSettings(row)
   },
+  // Inside a transaction: the same, and nobody else can save the content until it ends
+  async lock() {
+    await ensureRow()
+    return toSettings((await query('SELECT * FROM settings WHERE key = $1 FOR UPDATE', [KEY])).rows[0])
+  },
   // Partial update: only the fields that were sent change. Counts as a content change (version bump).
   async update(patch) {
     const sections = Object.keys(patch).filter(k => SECTIONS.includes(k) && patch[k] !== undefined)

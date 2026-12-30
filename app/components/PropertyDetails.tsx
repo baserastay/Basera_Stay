@@ -1483,7 +1483,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   <>
                     {place && <iframe title={t('property.mapTitle')} src={`https://www.google.com/maps?q=${encodeURIComponent(place)}&output=embed`}
                       style={{ width: '100%', flex: 1, minHeight: 260, border: 0, borderRadius: 10 }} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />}
-                    <a href={directionsTo(property)} target="_blank" rel="noopener noreferrer"
+                    <a className="map-link" href={directionsTo(property)} target="_blank" rel="noopener noreferrer"
                       style={{ marginTop: 12, fontSize: '0.9rem', color: '#1a73e8', textDecoration: 'none', fontWeight: 500 }}>{t('property.openMaps')}</a>
                   </>
                 )
@@ -1699,6 +1699,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                   id="enquiry-fullName"
                   type="text"
                   name="fullName"
+                  autoComplete="name"
                   aria-invalid={!!fieldErrors.fullName}
                   aria-describedby={fieldErrors.fullName ? 'enquiry-fullName-error' : undefined}
                   value={inquiryForm.fullName}
@@ -1767,6 +1768,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                 <input
                   id="enquiry-email"
                   type="email"
+                  autoComplete="email"
                   name="email"
                   aria-invalid={!!fieldErrors.email}
                   aria-describedby={fieldErrors.email ? 'enquiry-email-error' : undefined}
@@ -1809,6 +1811,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
                     borderRadius: '6px',
                     fontSize: '0.9rem',
                     color: inquiryForm.numberOfGuests ? '#333' : '#6b7280',
+                    background: 'white', // Firefox makes it grey otherwise
                     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
                   }}
                 >

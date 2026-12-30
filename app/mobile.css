@@ -3,7 +3,7 @@
    (Many components use inline styles, hence the !important overrides.)
    ========================================================================== */
 
-/* Carousel dots (videos, reviews, photos): keep the small dot, give it a 28px+ tap area */
+/* Carousel dots (videos, reviews, photos): keep the small dot, give it a 28px+ tap area (40px high on phones, below) */
 button[aria-label^="Go to reel"], button[aria-label^="Go to review"], button[aria-label^="Go to photo"] {
   padding: 10px !important;
   box-sizing: content-box !important;
@@ -26,6 +26,20 @@ img, video, iframe { max-width: 100%; }
   /* property card button: proper touch height */
   .pg-cta { min-height: 44px !important; font-size: 0.95rem !important; border-radius: 10px !important; }
 
+  /* iPhone zooms into fields smaller than 16px and stays zoomed in */
+  input:not([type=checkbox]):not([type=radio]), select, textarea { font-size: 16px !important; }
+
+  /* taller tap areas; the negative margin keeps the layout as it is */
+  button[aria-label^="Go to reel"], button[aria-label^="Go to review"] { padding: 16px 10px !important; margin-block: -6px !important; border-radius: 15px / 21px !important; /* padding + 5px: keeps the dot round */ }
+  .slideshow-explore-link { min-height: 44px; display: inline-flex !important; align-items: center; justify-content: center; }
+  .pg-card-title { display: inline-block; padding-block: 8px; margin-block: -8px; }
+  .map-link { display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px !important; }
+  .cal-nav { min-width: 44px; min-height: 44px; }
+  .cal-day { min-height: 36px; }
+
+  /* contact form: the space goes to the fields, not to the frame */
+  .contact-form-card { padding: 1.5rem 1.1rem !important; }
+
   /* footer links: comfortable 44px rows */
   .ft-link { display: inline-flex !important; align-items: center; justify-content: center; min-height: 44px; padding: 0 12px; }
   /* room for the floating WhatsApp button and the chat robot (82px + 8px offset) so they never cover the copyright line */
@@ -34,7 +48,7 @@ img, video, iframe { max-width: 100%; }
   /* contact page: the full form below is used on phones (no second mini-form in the hero) */
   .contact-hero-form-container { display: none !important; }
   .contact-hero-section { min-height: auto !important; }
-  .contact-hero-container a[href="/farmhouses-in-gurgaon"] { min-height: 38px !important; height: 38px !important; display: inline-flex !important; align-items: center; padding: 0 18px !important; font-size: 0.9rem !important; margin-bottom: 28px !important; }
+  .contact-hero-container a[href="/farmhouses-in-gurgaon"] { min-height: 44px !important; height: 44px !important; display: inline-flex !important; align-items: center; padding: 0 18px !important; font-size: 0.9rem !important; margin-bottom: 28px !important; }
   .contact-hero-container { padding-bottom: 48px !important; }
 
   /* contact "Why Basera" cards: compact 2-column grid */

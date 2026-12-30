@@ -1,5 +1,8 @@
 // Shared helpers for the browser tests (see run.mjs).
-import { chromium } from 'playwright-core'
+import { afterEach } from 'node:test'
+import fs from 'node:fs'
+import path from 'node:path'
+import { chromium, firefox, webkit } from 'playwright-core'
 
 export const BASE = process.env.E2E_BASE
 export const API = process.env.E2E_API
@@ -7,7 +10,8 @@ export const ADMIN = { username: process.env.E2E_ADMIN_USER, password: process.e
 if (!BASE) throw new Error('Run these tests with: npm run test:e2e')
 
 let browserPromise
-export const browser = () => (browserPromise ??= chromium.launch({
+const ENGINE = process.env.PW_BROWSER || 'chrome' // chrome | firefox | webkit
+export const browser = () => (browserPromise ??= ENGINE !== 'chrome' ? { firefox, webkit }[ENGINE].launch() : chromium.launch({
   headless: true,
   ...(process.env.PW_EXECUTABLE ? { executablePath: process.env.PW_EXECUTABLE } : { channel: process.env.PW_CHANNEL || 'chrome' }),
 }))
@@ -17,11 +21,29 @@ export const closeBrowser = async () => { if (browserPromise) await Promise.race
 export const MOBILE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }
 export const DESKTOP = { viewport: { width: 1366, height: 768 } }
 
+// A test that fails leaves a screenshot of every open page in test-results/, and on its second try (E2E_TRACE) a trace:
+// npx playwright show-trace test-results/<name>.zip
+const open = new Set()
+afterEach(async t => {
+  const name = `${path.basename(process.argv[1] ?? 'test', '.test.mjs')}-${t.name}`.replace(/[^\w]+/g, '-').slice(0, 100)
+  let n = 0
+  for (const ctx of open) {
+    open.delete(ctx)
+    if (t.passed) { if (process.env.E2E_TRACE) await ctx.tracing.stop().catch(() => {}); continue }
+    fs.mkdirSync('test-results', { recursive: true }); n++
+    for (const [i, p] of ctx.pages().entries()) await p.screenshot({ path: `test-results/${name}-${n}-${i + 1}.png`, timeout: 5000 }).catch(() => {})
+    if (process.env.E2E_TRACE) await ctx.tracing.stop({ path: `test-results/${name}-${n}.zip` }).catch(() => {})
+  }
+})
+
 /** New isolated browser context + page. Nothing ever leaves localhost: external requests are blocked
  *  (the email service is answered locally: opts.email = 'ok' | 'fail'). Collects page errors in page.errors. */
 export async function newPage(opts = {}) {
   const { email = 'ok', ...ctxOpts } = opts
+  if (ENGINE === 'firefox') delete ctxOpts.isMobile // Firefox knows only the size and the touch screen
   const ctx = await (await browser()).newContext({ ...DESKTOP, ...ctxOpts })
+  open.add(ctx); ctx.on('close', () => open.delete(ctx))
+  if (process.env.E2E_TRACE) await ctx.tracing.start({ screenshots: true, snapshots: true })
   await ctx.route(u => !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(u.href), route => {
     const url = route.request().url()
     if (url.includes('web3forms.com')) {

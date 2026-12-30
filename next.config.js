@@ -1,7 +1,7 @@
 /** @type {import('next').NextConfig} */
 
 // When BACKEND_URL is set (e.g. http://localhost:5000), every /api/* and /uploads/* request is
-// forwarded to the Express + MongoDB backend in /server. The browser still talks only to this
+// forwarded to the Express + PostgreSQL backend in /server. The browser still talks only to this
 // website, so login cookies work without any CORS setup.
 // When it is NOT set, the built-in Next.js API routes (JSON file storage) keep working as before.
 // NOTE: rewrites are fixed at BUILD time — BACKEND_URL must be set when running `next build`, not only at start.

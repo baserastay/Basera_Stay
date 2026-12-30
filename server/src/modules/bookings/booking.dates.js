@@ -35,7 +35,7 @@ export const activeBookings = async () => (await query(
      FROM bookings WHERE status = 'confirmed' AND "noShowKept" IS NULL AND ${RECENT}
    UNION ALL
    SELECT 'platform', id, platform, "propertyId", "guestName", "checkIn", "checkOut", "openDates", "createdBy", "createdAt", amount, amount - commission, room, rooms, "extProvider", "extId",
-          jsonb_build_object('platform', platform, 'reference', reference, 'phone', phone, 'email', email, 'guests', guests, 'amount', amount, 'commission', commission, 'notes', notes, 'room', room, 'rooms', rooms, 'paymentStatus', "paymentStatus", 'bookedAt', "bookedAt", 'synced', "extProvider")
+          jsonb_build_object('platform', platform, 'reference', reference, 'phone', phone, 'email', email, 'guests', guests, 'amount', amount, 'commission', commission, 'notes', notes, 'room', room, 'rooms', rooms, 'paymentStatus', "paymentStatus", 'bookedAt', "bookedAt", 'updatedAt', "updatedAt", 'synced', "extProvider")
      FROM platform_bookings WHERE status = 'confirmed' AND "noShowKept" IS NULL AND ${RECENT}
    ORDER BY "checkIn", "createdAt"`)).rows
 

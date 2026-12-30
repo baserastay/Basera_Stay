@@ -27,7 +27,7 @@ test('booking calendar: all properties, one property, double booking, add by cli
   await sec(/^Future bookings/).click(); await ul(`Future bookings of ${p1.code}`).waitFor({ state: 'detached' }); await sec(/^Future bookings/).click(); await sec(/^Completed bookings/).click()
   // kinds of property like in the Overview
   await types.getByRole('button', { name: /\(1\)$/ }).click(); assert.equal(await tiles.getByRole('button').count(), 1); await page.getByText('No future bookings yet.').waitFor()
-  await types.getByRole('button', { name: /\(2\)$/ }).click(); assert.equal(await tiles.getByRole('button').count(), 2); await types.getByRole('button', { name: 'All properties (3)' }).click(); await ul(`Future bookings of ${p1.code}`).waitFor(); assert.equal(await cal.count(), 0, 'the calendar comes with a property')
+  await types.getByRole('button', { name: /\(2\)$/ }).click(); assert.equal(await tiles.getByRole('button').count(), 2); await types.getByRole('button', { name: 'All properties (3)' }).click(); await ul(`Future bookings of ${p1.code}`).waitFor(); assert.equal(await cal.count(), 1, 'the calendar of all properties is on the first page')
   assert.match(await ul(`Future bookings of ${p1.code}`).getByRole('listitem').first().innerText(), /Offline[\s\S]*2 nights[\s\S]*₹20,000[\s\S]*₹15,000 left/)
   if (process.env.STRICT_SHOT) await page.screenshot({ path: path.join(process.env.STRICT_SHOT, 'home-all.png'), fullPage: true })
   // date wise: all properties together in months, and only the bookings of chosen dates
@@ -42,7 +42,7 @@ test('booking calendar: all properties, one property, double booking, add by cli
   // one property: its calendar, then all its bookings
   await tiles.getByRole('button', { name: new RegExp(p2.code) }).click(); for (let i = (2036 - new Date().getFullYear()) * 12 + 11 - new Date().getMonth(); i > 0; i--) await cal.getByRole('button', { name: 'Month after' }).evaluate(b => b.click())
   await cal.getByRole('heading', { name: 'December 2036' }).waitFor(); await cal.getByText('3 bookings · 3 sources').waitFor(); assert.deepEqual(await names(ul(`Future bookings of ${p2.code}`)), ['Siddharth', 'Meera', 'Kabir'])
-  await cal.getByRole('button', { name: /20 Dec 2036, blocked by hand/ }).waitFor(); assert.equal(await cal.locator('.bkc-bar', { hasText: 'Siddharth' }).count(), 2, 'a stay over a weekend goes on in the next week')
+  await cal.getByRole('button', { name: /20 Dec 2036, Blocked by E2E Admin/ }).waitFor(); assert.equal(await cal.locator('.bkc-bar', { hasText: 'Blocked by E2E Admin' }).count(), 1, 'the calendar says who blocked the date'); assert.equal(await cal.locator('.bkc-bar', { hasText: 'Siddharth' }).count(), 2, 'a stay over a weekend goes on in the next week')
   if (process.env.STRICT_SHOT) await page.screenshot({ path: path.join(process.env.STRICT_SHOT, 'home-one.png'), fullPage: true })
   await page.locator('.bh-stats').getByText('₹30,000').waitFor({ state: 'detached' }); assert.match(await page.locator('.bh-stats').innerText(), /Completed bookings[\s\S]*1[\s\S]*₹15,000[\s\S]*₹10,000/); await sec(/^Completed bookings/).click(); await ul(`Completed bookings of ${p2.code}`).getByText('Old Agoda').waitFor()
   // click a date → form with date and property; back → same property and month
@@ -54,14 +54,13 @@ test('booking calendar: all properties, one property, double booking, add by cli
   await page.getByRole('button', { name: '+ New booking' }).click(); assert.equal(await page.getByLabel('Property name and code *').inputValue(), p2.id); await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await ul(`Future bookings of ${p2.code}`).getByRole('button', { name: /Kabir/ }).click(); const d = page.getByRole('dialog', { name: 'Edit platform booking' }); assert.equal(await d.getByLabel('Platform *').inputValue(), 'Agoda'); await d.getByRole('button', { name: 'Cancel' }).click()
   await cal.locator('.bkc-bar', { hasText: 'Siddharth' }).first().click(); await page.getByRole('heading', { name: /Siddharth/ }).waitFor(); await page.getByRole('button', { name: '← All bookings' }).click(); await cal.getByRole('heading', { name: 'December 2036' }).waitFor()
-  // the property list has the same calendar and can hide it; a click on a date opens the booking form
+  // the property list has the same calendar and can hide it; it is only for looking
   const days = cal.locator('.bkc-day'), all = cal.getByRole('button', { name: 'All properties' }), fold = cal.getByRole('button', { name: 'Booking calendar', exact: true })
   await tab(page, 'Properties').click(); await cal.getByText('Click a property to see its calendar.').waitFor(); assert.equal(await days.count(), 0, 'closed at first')
   if (process.env.STRICT_SHOT) await page.screenshot({ path: path.join(process.env.STRICT_SHOT, 'cal-props.png'), fullPage: true })
   const one = cal.getByRole('button', { name: p1.code, exact: true }); await one.click(); await days.first().waitFor(); assert.equal(await one.getAttribute('aria-pressed'), 'true'); if (process.env.STRICT_SHOT) await cal.screenshot({ path: path.join(process.env.STRICT_SHOT, 'cal-one.png') })
   await one.click(); await days.first().waitFor({ state: 'detached' }); await fold.click(); await days.first().waitFor(); await fold.click(); await days.first().waitFor({ state: 'detached' }); await one.click()
-  await cal.getByRole('button', { name: 'Month after' }).click(); await cal.getByRole('button', { name: /^Add booking on 5 / }).click()
-  assert.equal(await page.getByLabel('Property name and code *').inputValue(), p1.id); await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await page.getByRole('heading', { name: 'Bookings', exact: true }).waitFor()
+  await cal.getByText('Only for viewing.').waitFor(); assert.equal(await cal.getByRole('button', { name: /^Add booking on / }).count(), 0, 'nothing is added from here')
   // Overview: calendar and report share the month; a click on a booking opens it; the next visit to Bookings starts with the list
   await tab(page, 'Overview').click(); const rep = page.getByRole('region', { name: 'Monthly report' })
   await all.waitFor(); assert.equal(await days.count(), 0); await all.click(); await days.first().waitFor()
@@ -80,15 +79,18 @@ test('booking calendar: all properties, one property, double booking, add by cli
   if (process.env.STRICT_SHOT) await rep.screenshot({ path: path.join(process.env.STRICT_SHOT, 'rep.png') })
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))) // the numbers on top load again
   // balance to collect: Rohan 15,000, Siddharth 11,000; no add / edit buttons here
-  const due = page.getByRole('button', { name: /^Balance to collect/ }); await due.getByText('₹41,000').waitFor(); assert.match(await due.innerText(), /from 3 offline bookings/); assert.equal(await page.getByText('Occupancy · next 30 days').count(), 0); assert.equal(await page.getByRole('button', { name: /platform booking$/i }).count(), 0)
+  const due = page.getByText('Balance to collect', { exact: true }).locator('xpath=..'); await due.getByText('₹41,000').waitFor(); assert.match(await due.innerText(), /from 3 offline bookings/); assert.equal(await page.getByText('Occupancy · next 30 days').count(), 0); assert.equal(await page.getByRole('button', { name: /platform booking$/i }).count(), 0)
   await page.evaluate(() => scrollTo(0, 0))
   if (process.env.STRICT_SHOT) await page.screenshot({ path: path.join(process.env.STRICT_SHOT, 'cal-over.png'), fullPage: true })
+  // the Overview is only for looking; a booking is changed on the Bookings page
+  assert.equal(await cal.locator('button.bkc-bar').count(), 0); await tab(page, 'Bookings').click(); if (!(await days.count())) await all.click(); await days.first().waitFor()
+  for (let i = 0; i < 130 && !(await cal.getByRole('heading', { name: 'December 2036' }).count()); i++) await cal.getByRole('button', { name: 'Month after' }).evaluate(b => b.click())
   await cal.locator('.bkc-bar', { hasText: 'Meera' }).first().click(); const ed = page.getByRole('dialog', { name: 'Edit platform booking' }); await ed.getByLabel('Guest name *').fill('Meera K'); await ed.getByRole('button', { name: 'Save booking' }).click()
   await cal.locator('.bkc-bar', { hasText: 'Meera K' }).waitFor()
   await cal.locator('.bkc-bar', { hasText: 'Rohan' }).click(); await page.getByRole('heading', { name: /Rohan/ }).waitFor()
-  await tab(page, 'Overview').click(); await page.getByRole('region', { name: 'Property performance table' }).getByText(p1.title).click(); await page.getByRole('link', { name: 'View on site' }).waitFor()
+  await tab(page, 'Overview').click(); await page.getByRole('region', { name: 'Property performance table' }).getByText(p1.title).click(); await due.getByText('₹30,000').waitFor()
   assert.match(await due.innerText(), /₹30,000[\s\S]*from 2 offline bookings/); assert.equal(await page.getByRole('button', { name: 'Edit property' }).count(), 0); await page.evaluate(() => scrollTo(0, 0)); if (process.env.STRICT_SHOT) await page.screenshot({ path: path.join(process.env.STRICT_SHOT, 'over-one.png'), fullPage: true })
-  await due.click(); await page.getByRole('heading', { name: 'Bookings', exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: /^Balance to collect/ }).count(), 0, 'only a number')
   // phone
   const phone = await newPage(MOBILE); await uiLogin(phone); await tab(phone, 'Bookings').click(); await phone.locator('.bh-list').first().waitFor(); assert.ok(await phone.evaluate(() => innerWidth <= screen.width && document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll'); await phone.locator('.bh-tile', { hasText: p1.code }).click(); await phone.locator('.bh-stats').waitFor(); assert.ok(await phone.evaluate(() => innerWidth <= screen.width && document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll on the page of a property'); if (process.env.STRICT_SHOT) await phone.screenshot({ path: path.join(process.env.STRICT_SHOT, 'home-one-m.png'), fullPage: true })
   await phone.getByRole('button', { name: '← All properties' }).click(); await phone.getByRole('button', { name: 'Next month' }).click(); await phone.getByText('No future bookings in these dates.').waitFor(); assert.ok(await phone.evaluate(() => innerWidth <= screen.width), 'date filter fits a phone'); if (process.env.STRICT_SHOT) await phone.screenshot({ path: path.join(process.env.STRICT_SHOT, 'home-m.png'), fullPage: true })

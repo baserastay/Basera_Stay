@@ -44,13 +44,14 @@ export const platformBody = z.object({
   paymentStatus: z.enum(PAYMENT_STATUS).optional(),
   allowOverlap: z.boolean().default(false), // the admin saw the warning that the dates are taken
   replacesBlock: z.boolean().default(false), // the dates were blocked by hand for this very booking
+  seenAt: z.iso.datetime({ offset: true }).optional(), // "updatedAt" of the booking when the form was opened
 }).strict()
   .superRefine(checkStay)
   .refine(b => b.commission <= b.amount, { message: 'The commission cannot be more than the booking amount', path: ['commission'] })
 
 const asStay = b => ({ ...b, ref: b.reference, source: b.platform })
 const find = async id => (await query('SELECT * FROM platform_bookings WHERE id = $1', [id])).rows[0]
-async function ready({ allowOverlap, replacesBlock, ...data }, old) {
+async function ready({ allowOverlap, replacesBlock, seenAt: _checked, ...data }, old) {
   const p = await propertyRepository.findByPublicId(data.propertyId)
   if (!p && old?.propertyId !== data.propertyId) throw ApiError.badRequest('This property is not saved on the website yet, or does not exist any more. Save changes, then try again.')
   data.rooms ??= old?.rooms ?? 1; data.paymentStatus ??= old?.paymentStatus ?? ''
@@ -75,8 +76,10 @@ export const platformService = {
   }).then(tellSites),
   update: (id, data) => tx(async () => {
     await lockDates(data.propertyId)
-    const old = await find(id)
+    const old = (await query('SELECT * FROM platform_bookings WHERE id = $1 FOR UPDATE', [id])).rows[0]
     if (!old) throw ApiError.notFound('Booking not found')
+    // the form holds the whole booking: saving an old copy would undo what somebody else (or the site itself) has changed since
+    if (data.seenAt && +new Date(data.seenAt) !== +old.updatedAt) throw ApiError.badRequest('This booking was changed by someone else after you opened it. Nothing was saved. Close this form, open the booking again and repeat your change.')
     const v = await ready(data, old)
     const same = old.propertyId === v.propertyId && old.checkIn === v.checkIn && old.checkOut === v.checkOut // other dates: nights opened by hand are closed again
     await query(`UPDATE platform_bookings SET ${COLUMNS.map((k, i) => `${q(k)} = $${i + 2}`).join(', ')}${same ? `, "noShowKept" = CASE WHEN "noShowKept" IS NOT NULL THEN least("noShowKept", $${COLUMNS.indexOf('amount') + 2}) END` : `, "openDates" = '[]', "noShowKept" = NULL`}, "updatedAt" = now() WHERE id = $1`, [id, ...COLUMNS.map(k => v[k])])
@@ -131,7 +134,7 @@ const bookingRows = async (where, params, day = '%') => (await query(
           ${TOTAL} AS amount, 0 AS commission, status, "noShowKept", ${RECEIVED} AS received, "tokenAmount" AS token, "extrasAmount" AS extras, diesel, "dieselMode", details->>'checkOutTime' AS "checkOutTime", "createdBy", "createdAt", coalesce(nullif(details->>'bookingDate', ''), ${DAY('"createdAt"')}) AS "bookedOn", NULL::jsonb AS details FROM bookings WHERE ${where}
    UNION ALL
    SELECT 'platform', id, reference, platform, "propertyId", "propertyCode", "propertyTitle", room, "guestName", "checkIn", "checkOut", amount, commission, status, "noShowKept", amount - commission, NULL, 0, diesel, "dieselMode", NULL, "createdBy", "createdAt", ${DAY('coalesce("bookedAt", "createdAt")')},
-          jsonb_build_object('phone', phone, 'email', email, 'guests', guests, 'notes', notes, 'rooms', rooms, 'paymentStatus', "paymentStatus", 'bookedAt', "bookedAt", 'synced', "extProvider") FROM platform_bookings WHERE ${where}) b
+          jsonb_build_object('phone', phone, 'email', email, 'guests', guests, 'notes', notes, 'rooms', rooms, 'paymentStatus', "paymentStatus", 'bookedAt', "bookedAt", 'updatedAt', "updatedAt", 'synced', "extProvider") FROM platform_bookings WHERE ${where}) b
    WHERE "bookedOn" LIKE $${params.length + 1} ORDER BY "checkIn", "createdAt"`, [...params, day])).rows
 /** Every booking with check-in in this year, own and from other sites (monthly report in the Overview) */
 export const reportOfYear = year => bookingRows('"checkIn" LIKE $1', [`${year}-%`])

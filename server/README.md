@@ -1,8 +1,8 @@
-# FarmStay Backend (Express + MongoDB)
+# FarmStay Backend (Express + PostgreSQL)
 
 Central REST API for the FarmStay website (user side) and the admin panel (`/admin`).
 
-- **Stack:** Node.js ≥ 20, Express 4, MongoDB (Atlas) with Mongoose 8, JWT auth, Zod validation.
+- **Stack:** Node.js ≥ 20, Express 4, PostgreSQL (`pg`, plain SQL), JWT auth, Zod validation.
 - **Architecture:** modular MVC. Each feature lives in `src/modules/<feature>`, split into
   **routes → controller → service → repository → model**.
 - The existing Next.js frontend works on top of it **without being rebuilt**, through a small compatibility layer (`modules/legacy`).
@@ -20,7 +20,7 @@ server/
 │   ├── app.js              # builds the Express app: security middleware, routes, error handler
 │   ├── config/
 │   │   ├── env.js          # loads + validates env vars (refuses to start if something is wrong)
-│   │   └── db.js           # MongoDB connection
+│   │   └── db.js           # PostgreSQL connection, tables (created at start), transactions
 │   ├── middlewares/
 │   │   ├── auth.js         # authenticate (JWT cookie / Bearer), optionalAuth, authorize(...roles)
 │   │   ├── validate.js     # Zod validation for body / query / params
@@ -38,10 +38,10 @@ server/
 │   │   ├── uploads/        # photo/video upload API
 │   │   └── legacy/         # /api/content, /api/upload, /api/admin/login (what the current frontend calls)
 │   └── scripts/
-│       ├── seed.js         # import ../data/content.json into MongoDB + create admin
+│       ├── seed.js         # import ../data/content.json into PostgreSQL + create admin
 │       ├── createAdmin.js  # create/reset the admin account from .env
 │       └── ensureAdmin.js
-└── tests/                  # end-to-end API tests on an in-memory MongoDB (api, transaction, regression)
+└── tests/                  # end-to-end API tests on a PostgreSQL test database that is emptied each time
 ```
 
 ### What each layer does
@@ -52,21 +52,20 @@ server/
 | **controller** | Read the request, call the service, send the response. No business rules. | `userController.block` |
 | **service** | Business rules | "an admin cannot block themselves", "never remove the last admin" |
 | **repository** | Database queries only | `userRepository.list({ search, page })` |
-| **model** | Mongoose schema + what is safe to send (`toJSON` hides password etc.) | `User`, `Property` |
+| **model** | Columns + what is safe to send (hides password etc.) | `User`, `Property` |
 | **validation** | Zod schemas for input | `registerBody`, `availabilityBody` |
 
 ---
 
 ## 2. Setup
 
-1. **MongoDB Atlas**: create a free cluster → *Database Access*: add a user → *Network Access*: allow your IP
-   → *Connect → Drivers*: copy the connection string.
+1. **PostgreSQL**: install it and create an empty database, e.g. `createdb basera`. The tables are created at the first start.
 2. ```bash
    cd server
    npm install
-   cp .env.example .env      # already created for you, just fill MONGODB_URI
+   cp .env.example .env      # then fill in DATABASE_URL and JWT_SECRET
    ```
-   Put the Atlas string in `MONGODB_URI` (add `/farmstay` as the database name before the `?`).
+   `DATABASE_URL` looks like `postgres://user:password@localhost:5432/basera`.
 3. Import your current website content and create the admin:
    ```bash
    npm run seed
@@ -83,7 +82,7 @@ server/
    and restart the website (`npm run dev` in the project root).
    Every `/api/*` and `/uploads/*` request is now forwarded to this backend. Remove the line to go back to the old JSON-file mode.
 
-Run the tests any time with `npm test` (downloads a temporary MongoDB the first time).
+Run the tests any time with `npm test` (PostgreSQL must be running; only databases with "test" in their name are used).
 
 ---
 
@@ -98,14 +97,14 @@ Run the tests any time with `npm test` (downloads a temporary MongoDB the first 
 - Same "Wrong email or password" message and timing whether the email exists or not.
 - Rate limits: login 5 failed / 15 min per IP, register 10 / hour, enquiries 20 / 15 min, API 600 / 15 min.
   `GET /api/content` is not counted (the website's own server reads it for every page, all from one address).
-- **Zod** validates every input. Objects like `{"$gt":""}` are rejected (blocks NoSQL injection). Search text is regex-escaped.
+- **Zod** validates every input. Every SQL query uses parameters, never text put together from input.
 - `helmet` security headers, CORS allow-list, `x-powered-by` off. JSON bodies max 200 kB (5 MB only for the admin panel's full save).
 - **Origin check**: a `POST/PUT/PATCH/DELETE` that carries a browser `Origin` header is only accepted when that origin is in `CORS_ORIGINS`
   or is the same host the request came in on (`X-Forwarded-Host` from the website's proxy, else `Host`). Other websites get 403.
   If you put another proxy (nginx…) in front of the website and it does not pass the original `Host` on, add your domain to `CORS_ORIGINS`.
 - Links and media URLs (button link, photos, videos, logos) must be a site path (`/…`) or `http(s)://…`. `javascript:`, `data:` etc. are refused.
 - Public sign-up can be switched off with `ALLOW_REGISTRATION=false` (**recommended**: the website has no sign-up page; admins can still create users).
-- Full-site saves run in a **transaction** (on Atlas) and use a **version check**: a stale tab or a second admin can't silently overwrite newer changes (409 → refresh and save again).
+- Full-site saves run in a **transaction**, one at a time, and use a **version check**: a stale tab or a second admin can't silently overwrite newer changes (409 → refresh and save again).
   The version is required, and every content change through `/api/v1` (properties, availability, settings…) bumps it too.
 - A full-site save can never destroy live properties: one that is missing from the save is moved to **Recovery**. Only properties already in Recovery are deleted for good.
 - **Automatic backups**: the complete content is stored before every full save (newest 20 kept) and can be restored (see *Backups* below).
@@ -181,11 +180,11 @@ Errors: `{ "success": false, "error": "message", "details"?: [{field, message}] 
 ## 5. How the panels use it
 
 **Admin panel (`/admin`)**: no rewrite needed:
-- Login, Save, Upload, Hide, Delete/Recovery, Availability keep using the compatibility endpoints, now stored in MongoDB.
+- Login, Save, Upload, Hide, Delete/Recovery, Availability keep using the compatibility endpoints, now stored in PostgreSQL.
 - New tabs **Overview**, **Enquiries**, **Users** call `/api/v1/admin/*` directly.
 
 **User side (website)**:
-- Pages read `/api/content` as before (now from MongoDB).
+- Pages read `/api/content` as before (now from PostgreSQL).
 - The property, contact and event forms still email you through web3forms **and** save a copy via `POST /api/v1/enquiries` (`lib/saveEnquiry.ts`).
 - User accounts: the APIs are ready (`/api/v1/auth/*`, `/api/v1/users/me`). There are no login/register screens on the website yet. Example for a future page:
   ```ts
@@ -202,7 +201,7 @@ Errors: `{ "success": false, "error": "message", "details"?: [{field, message}] 
 - `CORS_ORIGINS` = your real domain. Set `BACKEND_URL` on the website host.
 - `ALLOW_REGISTRATION=false` (no sign-up page on the website).
 - `HOST=127.0.0.1` when the API runs on the same machine as the website, so only the website can reach it.
-- Atlas: restrict Network Access to your server's IP.
+- PostgreSQL: reachable only from the server itself.
 - `TRUST_PROXY`: number of proxies in front of the API. Default `1` (= the Next.js website forwards to it). Keep it at `1`.
   **Important:** rate limits (login, enquiries, sign-up) are counted per visitor IP, taken from the `X-Forwarded-For` header.
   Next.js passes a header sent by the visitor through unchanged, so the website must sit behind a reverse proxy / hosting platform

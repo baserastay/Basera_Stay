@@ -168,7 +168,7 @@ export const bookingService = {
   },
   async setStatus(id, { status, allowOverlap }) {
     const old = await get(id)
-    if (old.status !== status) { await tx(async () => { await lockDates(old.propertyId); await checkFree({ ...old, status }, id, allowOverlap); await repo.setStatus(id, status); await noteBooking(status === 'cancelled' ? 'Booking cancelled' : 'Booking confirmed again', old, await get(id)) }); queueDrive(); tellSites() }
+    if (old.status !== status) { await tx(async () => { await lockDates(old.propertyId); const now = await get(id) /* its dates may just have been changed */; await checkFree({ ...now, status }, id, allowOverlap); await repo.setStatus(id, status); await noteBooking(status === 'cancelled' ? 'Booking cancelled' : 'Booking confirmed again', now, await get(id)) }); queueDrive(); tellSites() }
     return this.detail(id)
   },
   async addPayment(id, p, by) {

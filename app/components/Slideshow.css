@@ -103,7 +103,7 @@
   }
 
   .slideshow-hero-title {
-    font-size: clamp(2.75rem, 15vw, 4.5rem) !important;
+    font-size: clamp(2.75rem, 13.5vw, 4.5rem) !important; /* the longest word keeps a margin at both sides */
   }
 
   .slideshow-overlay-content {

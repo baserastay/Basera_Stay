@@ -73,8 +73,9 @@ export const legacyService = {
     // only the sections that were sent are written
     const sections = Object.fromEntries(['hero', 'trustedBy', 'reviews', 'contact', 'stayTypes', 'texts', 'strictRules'].filter(k => c[k] !== undefined).map(k => [k, c[k]]))
     const result = await inTransaction(async session => {
-      // Optimistic lock: refuse to overwrite changes saved from another tab/device in the meantime
-      const current = await settingsRepository.get()
+      // Optimistic lock: refuse to overwrite changes saved from another tab/device in the meantime.
+      // The row is locked while it is compared: of two saves at the same moment the second one waits, and then sees the new version
+      const current = await settingsRepository.lock()
       const cur = current.contentVersion ?? 0
       if (!force && c.version !== String(cur))
         throw new ApiError(409, 'The content was changed in another tab or by another admin. Copy your edits, click the Basera logo to refresh, then save again.')

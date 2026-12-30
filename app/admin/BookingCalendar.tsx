@@ -28,6 +28,7 @@ export const propertyColor = (all: PropertyItem[], id: string) => COLORS[[...all
 const SITES: [string, string, string][] = [['airbnb', '#f0787c', '#10160f'], ['makemytrip', '#b8322a', '#fff'], ['mmt', '#b8322a', '#fff'], ['booking', '#2f6bd0', '#fff'], ['agoda', '#7955dc', '#fff'], ['goibibo', '#ee8d3f', '#10160f'], ['mytravaly', '#3fb0a0', '#10160f'], ['oyo', '#e58cc0', '#10160f'], ['website', '#5dbb74', '#10160f']]
 const siteLook = (b: Pick<Stay, 'kind' | 'source'>) => { const n = b.source.toLowerCase().replace(/[^a-z]/g, ''), hit = SITES.find(([k]) => n.includes(k)); return b.kind === 'direct' ? { color: '#f3efe4', ink: '#10160f' } : hit ? { color: hit[1], ink: hit[2] } : { color: REST, ink: '#10160f' } }
 const LIST_FIRST = 6
+type BlockedBy = { room: string; day: string; by: string }
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 const range = (b: Stay) => { const [a, z] = [b.checkIn, b.checkOut].map(k => new Date(k + 'T00:00:00')), mon = (d: Date) => d.toLocaleDateString('en-IN', { month: 'short' }); return `${a.getDate()}${a.getMonth() === z.getMonth() ? '' : ` ${mon(a)}`} to ${z.getDate()} ${mon(z)}` }
 
@@ -128,7 +129,20 @@ export default function BookingCalendar({ content, view, setView, onOpen, onNew,
     key: b.id, nights: nightsOf(b.checkIn, b.checkOut), ...siteLook(b), logo: bookingLogo(b), name: b.guestName, tag: chosen ? '' : b.propertyCode, onClick: viewOnly ? undefined : () => openStay(b),
     label: `${b.guestName}, ${b.propertyCode}, ${range(b)}, ${b.kind === 'direct' ? 'Offline' : b.source}`,
   }))
-  const blocked = new Set(chosen?.bookedDates ?? [])
+  // dates blocked by hand: a grey bar with the name of who blocked them, like in the property's Availability. A booking on the same night wins
+  const blocked = new Set(chosen?.bookedDates ?? []), blockedKey = Array.from(blocked).join(), chosenId = chosen?.id ?? ''
+  const [who, setWho] = useState<{ id: string; list: BlockedBy[] }>({ id: '', list: [] })
+  useEffect(() => {
+    if (!chosenId || !blockedKey) return
+    let on = true
+    api<BlockedBy[]>(`/api/v1/admin/platform-bookings/blocked-by/${encodeURIComponent(chosenId)}`).then(r => { if (on) setWho({ id: chosenId, list: r.ok ? r.data : [] }) })
+    return () => { on = false }
+  }, [chosenId, blockedKey, version])
+  const booked = new Set(bars.flatMap(b => b.nights)), names = new Map<string, string>(), byHand = new Map<string, string[]>()
+  if (who.id === chosenId) for (const w of who.list) if (!w.room && w.by) names.set(w.day, `Blocked by ${w.by}`)
+  const blockName = (d: string) => names.get(d) ?? 'Blocked by hand'
+  for (const d of Array.from(blocked)) if (!booked.has(d)) byHand.set(blockName(d), [...(byHand.get(blockName(d)) ?? []), d])
+  byHand.forEach((nights, name) => bars.push({ key: name, nights, color: '#9aa5a0', name })) // no onClick: a click goes to the day below
   const [allRows, setAllRows] = useState(''), listKey = `${month} ${prop} ${kind?.key ?? ''}`, rows = allRows === listKey ? list : list.slice(0, LIST_FIRST)
   const sources = new Set(list.map(b => (b.kind === 'direct' ? 'Offline' : b.source)))
   const openStay = (b: Stay) => (b.kind === 'direct' ? onOpen?.(b.id) : setForm(asPlatform(b)))
@@ -160,8 +174,8 @@ export default function BookingCalendar({ content, view, setView, onOpen, onNew,
       {!open && <p className="bkc-tip">Click a property to see its calendar.</p>}
       {open && <div id={uid}>
       <MonthWeeks y={y} m={m} bars={bars} busy={!ready} day={d => ({
-        label: `${viewOnly ? '' : 'Add booking on '}${fmtDay(d)}${clashDays.has(d) ? ', double booking' : ''}${blocked.has(d) ? ', blocked by hand' : ''}`,
-        clash: clashDays.has(d), cls: blocked.has(d) ? 'off' : '', note: blocked.has(d) ? 'Blocked' : '', onClick: viewOnly ? undefined : () => onNew?.({ propertyId: prop, checkIn: d }),
+        label: `${viewOnly ? '' : 'Add booking on '}${fmtDay(d)}${clashDays.has(d) ? ', double booking' : ''}${blocked.has(d) ? `, ${blockName(d)}` : ''}`,
+        clash: clashDays.has(d), cls: blocked.has(d) ? 'off' : '', note: blocked.has(d) && booked.has(d) ? 'Blocked' : '', onClick: viewOnly ? undefined : () => onNew?.({ propertyId: prop, checkIn: d }),
       })} />
       <p className="bkc-tip">{viewOnly ? 'Only for viewing. To add or change a booking, open the Bookings section.' : <>Click a booked date to see the booking details or add an offline booking.<br />Click an empty date to add an offline booking.</>}{!chosen && <><br />Choose one property to see its blocked dates.</>}</p>
       </div>}

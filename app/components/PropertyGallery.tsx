@@ -269,7 +269,7 @@ export default function PropertyGallery({ stay, ids }: { stay?: { checkIn: strin
                 }}
               >
                 {/* real link (Google follows it); a click anywhere else on the card still opens the property */}
-                <Link href={propertyPath(property, content?.properties ?? [])} onClick={e => { e.stopPropagation(); e.preventDefault(); handleCheckAvailability(property.id) }} style={{ color: 'inherit', textDecoration: 'none' }}>
+                <Link href={propertyPath(property, content?.properties ?? [])} className="pg-card-title" onClick={e => { e.stopPropagation(); e.preventDefault(); handleCheckAvailability(property.id) }} style={{ color: 'inherit', textDecoration: 'none' }}>
                   {property.title}
                 </Link>
               </h3>{(() => { const k = stayTypesOf(content?.stayTypes).get(stayKind(property.raw, content?.stayTypes ?? null)); return k.showTag && (k.icon || k.one) ? <span style={{ display: 'inline-block', marginLeft: '0.45em', padding: '0.12em 0.6em', fontSize: '0.72em', fontWeight: 600, lineHeight: 1.5, color: k.color, background: k.soft, border: `1px solid ${k.color}33`, borderRadius: 999, whiteSpace: 'nowrap', verticalAlign: '0.12em' }}>{k.icon}{k.icon && k.one ? ' ' : ''}{k.one}</span> : null })()}

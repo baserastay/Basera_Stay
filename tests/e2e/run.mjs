@@ -8,6 +8,11 @@
 // Needs Google Chrome installed (or set PW_CHANNEL=msedge / PW_EXECUTABLE=/path/to/chromium).
 // Options:  E2E_WEB_PORT / E2E_API_PORT · E2E_DATABASE_URL (default postgres://<you>@localhost:5432/basera_e2e_test;
 //           the name must contain "test": it is wiped) · E2E_KEEP=1 keeps the servers running afterwards
+//           PW_BROWSER=firefox | webkit: another browser (once: npx playwright-core install firefox webkit). For the sweep of all pages:
+//           PW_BROWSER=webkit node tests/e2e/run.mjs audit
+//           E2E_PROD=1: the production build (next build + next start) instead of next dev
+// Results: test-results/report.html, with a screenshot of what failed. A file that fails runs once more with a trace; it counts as failed
+// even when it passes then ("unsteady"), so nothing is hidden.
 //           node tests/e2e/run.mjs admin      → only test files whose name contains "admin"
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -68,6 +73,14 @@ function fixture() {
   }
 }
 
+function writeReport(to, results) {
+  const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), n = f => results.filter(f).length
+  const shots = fs.readdirSync(path.dirname(to)).filter(f => /\.(png|zip)$/.test(f))
+  fs.writeFileSync(to, `<!doctype html><html lang="en"><meta charset="utf-8"><title>Browser tests</title><style>body{font:15px system-ui;margin:24px;color:#222}td{padding:6px 10px;border-top:1px solid #ddd;vertical-align:top}pre{white-space:pre-wrap;margin:6px 0;font-size:13px}.bad{background:#fde8e6}img{max-width:320px}</style>
+<h1>Browser tests</h1><p>${n(r => r.ok && !r.skip)} passed, ${n(r => !r.ok)} failed, ${n(r => r.skip)} skipped. ${new Date().toLocaleString('en-IN')}</p><table>${results.map(r => `<tr${r.ok ? '' : ' class="bad"'}><td>${r.skip ? 'skipped' : r.ok ? 'passed' : 'FAILED'}</td><td>${esc(r.file)}</td><td>${esc(r.name)}${r.ok ? '' : `<pre>${esc(r.error)}</pre>`}</td><td>${(r.ms / 1000).toFixed(1)} s</td></tr>`).join('')}</table>
+${shots.length ? `<h2>What was on the screen</h2>${shots.map(f => (f.endsWith('.png') ? `<p><a href="${esc(f)}"><img src="${esc(f)}" alt=""></a><br>${esc(f)}</p>` : `<p><a href="${esc(f)}">${esc(f)}</a> (npx playwright show-trace)</p>`)).join('')}` : ''}</html>`)
+}
+
 async function stop() {
   for (const c of children) { try { c.kill('SIGTERM') } catch {} }
   await new Promise(r => setTimeout(r, 800))
@@ -112,9 +125,10 @@ try {
     api = await run(process.execPath, ['src/server.js'], { cwd: SERVER, env: path.basename(file).startsWith('s3') ? { ...apiEnv, ...s3Env } : apiEnv }, { name: 'api', waitFor: /PostgreSQL connected/ })
   }
   await freshApi()
-  await run(process.execPath, [path.join(ROOT, 'node_modules/next/dist/bin/next'), 'dev', '-p', String(WEB_PORT)],
-    { cwd: ROOT, env: { ...process.env, BACKEND_URL: `http://127.0.0.1:${API_PORT}`, AI_URL: '', NEXT_DIST_DIR: DIST, NEXT_TELEMETRY_DISABLED: '1' } },
-    { name: 'web', waitFor: /Ready in/ })
+  const next = path.join(ROOT, 'node_modules/next/dist/bin/next'), prod = !!process.env.E2E_PROD
+  const web = { cwd: ROOT, env: { ...process.env, BACKEND_URL: `http://127.0.0.1:${API_PORT}`, AI_URL: '', MEDIA_URL: '' /* .env.local may point it at the live website */, NEXT_DIST_DIR: DIST, NEXT_TELEMETRY_DISABLED: '1' } }
+  if (prod) await run(process.execPath, [next, 'build'], web, { name: 'build' })
+  await run(process.execPath, [next, prod ? 'start' : 'dev', '-p', String(WEB_PORT)], web, { name: 'web', waitFor: /Ready in/ })
 
   const base = `http://localhost:${WEB_PORT}`
   // compile the pages once so the first test doesn't time out
@@ -122,15 +136,26 @@ try {
 
   const only = process.argv[2]
   const files = fs.readdirSync(path.join(ROOT, 'tests/e2e')).filter(f => f.endsWith('.test.mjs') && (!only || f.includes(only))).map(f => path.join('tests/e2e', f))
-  const failed = []
+  const failed = [], results = [], RESULTS = path.join(ROOT, 'test-results')
+  fs.rmSync(RESULTS, { recursive: true, force: true }); fs.mkdirSync(RESULTS, { recursive: true })
+  const runFile = async (file, again) => {
+    const out = path.join(tmp, 'results.jsonl'); fs.rmSync(out, { force: true })
+    const test = spawn(process.execPath, ['--test', '--test-concurrency=1', '--test-force-exit', '--test-reporter=spec', '--test-reporter-destination=stdout', '--test-reporter=./tests/e2e/reporter.mjs', `--test-reporter-destination=${out}`, file], {
+      cwd: ROOT, stdio: 'inherit',
+      env: { ...process.env, ...(again && { E2E_TRACE: '1' }), E2E_BASE: base, E2E_API: `http://127.0.0.1:${API_PORT}`, E2E_ADMIN_USER: ADMIN.username, E2E_ADMIN_PASS: ADMIN.password, E2E_TMP: tmp, E2E_S3: s3.url, E2E_DATABASE_URL: DB_URL },
+    })
+    const bad = await new Promise(r => test.on('exit', c => r(c ?? 1)))
+    for (const l of fs.existsSync(out) ? fs.readFileSync(out, 'utf8').split('\n').filter(Boolean) : []) results.push({ file: path.basename(file) + (again ? ' (second try)' : ''), ...JSON.parse(l) })
+    return bad
+  }
   for (const [i, file] of files.entries()) {
     if (i || path.basename(file).startsWith('s3')) await freshApi(file)
-    const test = spawn(process.execPath, ['--test', '--test-concurrency=1', '--test-force-exit', file], {
-      cwd: ROOT, stdio: 'inherit',
-      env: { ...process.env, E2E_BASE: base, E2E_API: `http://127.0.0.1:${API_PORT}`, E2E_ADMIN_USER: ADMIN.username, E2E_ADMIN_PASS: ADMIN.password, E2E_TMP: tmp, E2E_S3: s3.url },
-    })
-    if (await new Promise(r => test.on('exit', c => r(c ?? 1)))) failed.push(file)
+    if (await runFile(file)) {
+      await freshApi(file)
+      failed.push(await runFile(file, true) ? file : `${file} (unsteady: passed the second time)`)
+    }
   }
+  writeReport(path.join(RESULTS, 'report.html'), results)
   code = failed.length || !files.length ? 1 : 0
   console.log(!files.length ? `\n❌ no test file matches "${only}"` : failed.length ? `\n❌ ${failed.length} of ${files.length} test files failed:\n  ${failed.join('\n  ')}` : `\n✅ all ${files.length} test files passed`)
   if (process.env.E2E_KEEP) { console.log(`\nServers kept running: ${base} (admin: ${ADMIN.username} / ${ADMIN.password}). Ctrl+C to stop.`); await new Promise(r => process.on('SIGINT', r)) }

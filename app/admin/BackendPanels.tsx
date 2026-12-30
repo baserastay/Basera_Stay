@@ -403,7 +403,7 @@ export function DashboardPanel({ report, unsaved = false, stayTypes }: { report:
                       <td className="all" style={{ padding: '10px 6px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                           <span style={{ width: 40, height: 30, borderRadius: 6, background: `#eee6d8 center/cover url("${p.coverImage}")`, flexShrink: 0 }} />
-                          <span style={{ fontWeight: 500, lineHeight: 1.3 }}>{p.title}{p.kind && <span style={{ marginLeft: 6, verticalAlign: 'middle' }}>{chip(p.kind, true)}</span>}</span>
+                          <span style={{ fontWeight: 500, lineHeight: 1.3 }}><button type="button" /* the row opens it too; this is for the keyboard */ style={{ padding: 0, border: 'none', background: 'none', font: 'inherit', color: 'inherit', textAlign: 'left', cursor: 'pointer' }}>{p.title}</button>{p.kind && <span style={{ marginLeft: 6, verticalAlign: 'middle' }}>{chip(p.kind, true)}</span>}</span>
                         </div>
                       </td>
                       <td data-l="Occupancy, 30 days" style={{ padding: '10px 6px' }}>

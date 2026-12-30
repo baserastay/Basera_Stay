@@ -1,6 +1,7 @@
  'use client'
  
- import { useEffect, useState } from 'react'
+ import { useEffect, useRef, useState } from 'react'
+ import { useNear, useSwipe } from './useCarousel'
  
  type Reel = {
    id: number
@@ -32,6 +33,9 @@ export default function TrustedBySection() {
   const [index, setCurrentIndex] = useState(0)
   const reelsCount = Math.max(reels.length, 1)
   const currentIndex = index % reelsCount
+  // nothing plays, changes or downloads while the visitor is somewhere else on the page (mobile data)
+  const rootRef = useRef<HTMLElement>(null)
+  const near = useNear(rootRef)
   // phones show only the centre reel, so the two side videos are only created on wider screens
   // (decided after mount: three videos must not download and autoplay at once on a phone)
   const [showSides, setShowSides] = useState(false)
@@ -44,13 +48,13 @@ export default function TrustedBySection() {
   }, [])
  
    useEffect(() => {
-     if (reelsCount < 2) return
+     if (reelsCount < 2 || !near) return
      const interval = setInterval(() => {
        setCurrentIndex(prev => (prev + 1) % reelsCount)
      }, 7000)
  
      return () => clearInterval(interval)
-   }, [reelsCount])
+   }, [reelsCount, near])
  
    const goTo = (index: number) => {
      const safeIndex = (index + reelsCount) % reelsCount
@@ -59,11 +63,13 @@ export default function TrustedBySection() {
  
    const next = () => goTo(currentIndex + 1)
    const prev = () => goTo(currentIndex - 1)
+   const swipe = useSwipe(next, prev)
  
    if (!reels.length || content?.trustedBy?.hidden) return null
 
    return (
      <section
+       ref={rootRef}
        id="trusted-by"
        aria-label={t('reviews.reelsSectionLabel')}
        style={{
@@ -108,6 +114,7 @@ export default function TrustedBySection() {
          {/* Carousel */}
          <div
            className="trusted-carousel-wrapper"
+           {...swipe}
            style={{
              position: 'relative',
              padding: '0 1.5rem'
@@ -167,7 +174,7 @@ export default function TrustedBySection() {
                          <img src={img(reel.image, 640)} srcSet={imgSet(reel.image, 828)} sizes="320px" alt={reel.title || t('reviews.reelLabel', { number: reelIndex + 1 })} loading="lazy" decoding="async"
                            onError={() => markFailed(reel.image!)} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
                        )}
-                       {(isCenter || showSides) && !reel.image && (
+                       {near && (isCenter || showSides) && !reel.image && (
                        <video
                          src={reel.videoUrl}
                          muted

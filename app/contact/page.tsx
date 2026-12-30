@@ -1167,7 +1167,7 @@ export default function ContactPage() {
             </p>
           </div>
 
-          <div style={{
+          <div className="contact-form-card" style={{
             background: '#ffffff',
             borderRadius: '16px',
             padding: '3rem',
@@ -1216,6 +1216,7 @@ export default function ContactPage() {
                   }}>{t('contact.formNameLabel')}</label>
                   <input
                     id="contact-name"
+                    autoComplete="name"
                     name="name"
                     aria-required="true"
                     aria-invalid={!!errors.name}
@@ -1321,6 +1322,7 @@ export default function ContactPage() {
                   }}>{t('contact.formEmailLabel')}</label>
                   <input
                     id="contact-email"
+                    autoComplete="email"
                     name="email"
                     aria-required="true"
                     aria-invalid={!!errors.email}

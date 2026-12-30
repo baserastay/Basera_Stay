@@ -5,6 +5,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useContent } from '@/lib/useContent'
 import { useT } from '@/lib/texts'
 import { sourceLogo } from '@/lib/platforms'
+import { useSwipe } from './useCarousel'
 
 // Top of a card without guest photos: the big logo of the site the review came from. The site is named below, so it is not read out twice
 const LogoBanner = ({ src, isCenter }: { src: string; isCenter: boolean }) => (
@@ -221,6 +222,7 @@ const ClientReview = () => {
     setIsAutoPlay(false)
     setTimeout(() => setIsAutoPlay(true), 10000)
   }
+  const swipe = useSwipe(nextSlide, prevSlide)
 
   if (!reviews.length || content?.reviews?.hidden) return null
 
@@ -391,7 +393,7 @@ const ClientReview = () => {
           </button>
 
           {/* Carousel Container */}
-          <div className="carousel-container" style={{
+          <div className="carousel-container" {...swipe} style={{
             overflow: 'visible',
             position: 'relative',
             minHeight: '720px',
@@ -436,7 +438,7 @@ const ClientReview = () => {
                         : '0 10px 25px -5px rgba(0, 0, 0, 0.1)',
                       textAlign: 'center',
                       transform: isCenter ? 'scale(1)' : 'scale(0.88)',
-                      opacity: isCenter ? 1 : 0.6,
+                      opacity: isCenter ? 1 : 0.85, // still easy to read (contrast 4.5:1)
                       transition: 'all 0.5s cubic-bezier(0.4, 0, 0.2, 1)',
                       width: '100%',
                       position: 'relative',
@@ -446,13 +448,13 @@ const ClientReview = () => {
                     }}
                     onMouseEnter={(e) => {
                       if (!isCenter) {
-                        e.currentTarget.style.opacity = '0.8'
+                        e.currentTarget.style.opacity = '1'
                         e.currentTarget.style.transform = 'scale(0.92)'
                       }
                     }}
                     onMouseLeave={(e) => {
                       if (!isCenter) {
-                        e.currentTarget.style.opacity = '0.6'
+                        e.currentTarget.style.opacity = '0.85'
                         e.currentTarget.style.transform = 'scale(0.88)'
                       }
                     }}
@@ -565,7 +567,7 @@ const ClientReview = () => {
                         className="review-source"
                         style={{
                           fontSize: isCenter ? '0.8rem' : '0.75rem',
-                          color: '#6b6560',
+                          color: '#57524d',
                           margin: '0.5rem 0 0',
                           fontWeight: '400',
                           transition: 'all 0.5s ease',

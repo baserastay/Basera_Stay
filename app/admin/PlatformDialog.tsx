@@ -14,7 +14,7 @@ import { markNoShow, platformKept, removePlatformBooking, undoCancel, undoNoShow
 const BASE = '/api/v1/admin/platform-bookings'
 const PLATFORMS = ['Airbnb', 'MakeMyTrip', 'Goibibo', 'Booking.com', 'Agoda', 'MyTravaly', 'OYO', 'Website']
 const PAYMENT = ['Paid to the platform', 'Pay at the property', 'Partly paid'] // same as server platform.js
-export type PlatformBooking = { id?: string; propertyId: string; room: string; platform: string; reference: string; guestName: string; phone: string; email?: string; guests: number; checkIn: string; checkOut: string; amount: number | string; commission: number; notes: string; rooms?: number; paymentStatus?: string; bookedAt?: string | null; status?: string; noShowKept?: number | null; synced?: string /* came in by itself through the Channel Manager */ }
+export type PlatformBooking = { id?: string; propertyId: string; room: string; platform: string; reference: string; guestName: string; phone: string; email?: string; guests: number; checkIn: string; checkOut: string; amount: number | string; commission: number; notes: string; rooms?: number; paymentStatus?: string; bookedAt?: string | null; updatedAt?: string; status?: string; noShowKept?: number | null; synced?: string /* came in by itself through the Channel Manager */ }
 /** Came in from a calendar link, which gives only the dates, and nobody has filled in the guest yet (names given in server channel.sync.js) */
 export const detailsMissing = (b: { synced?: string; platform: string; guestName: string }) => !!b.synced && (b.guestName === `${b.platform} guest` || b.guestName.startsWith(`${b.platform} (dates `))
 export const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`
@@ -107,7 +107,7 @@ export default function PlatformDialog({ start, properties, replacesBlock, onSav
     const { otherName, rooms: many, ...rest } = f
     const body = { ...rest, ...(waiting && { guestName: f.guestName.trim() || start.guestName!, amount: f.amount || '0' }), platform: f.platform === 'Other' ? otherName : f.platform, room: rooms.includes(f.room) ? f.room : '', rooms: rooms.length ? Number(many) : 1 }
     const send = (extra: object) => api<PlatformBooking>(start.id ? `${BASE}/${start.id}` : BASE, { method: start.id ? 'PUT' : 'POST', body: JSON.stringify({ ...body, ...extra }) })
-    const own = replacesBlock ? { replacesBlock: true } : {}
+    const own = { ...(replacesBlock && { replacesBlock: true }), ...(start.id && start.updatedAt && { seenAt: start.updatedAt }) }
     setBusy(true)
     let r = await send(own)
     if (!r.ok && r.status === 409) {

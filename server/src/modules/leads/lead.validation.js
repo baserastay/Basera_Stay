@@ -22,7 +22,8 @@ const phone = label => z.string().trim().max(30).default('').transform((v, ctx) 
   if (v && !c) { ctx.addIssue({ code: 'custom', message: `Enter a valid ${label} (10 digits, or + and the country code)` }); return z.NEVER }
   return c
 })
-const day = label => z.string().trim().default('').refine(v => v === '' || isStayDate(v), `The ${label} is not valid`)
+const dayText = label => z.string().trim().refine(v => v === '' || isStayDate(v), `The ${label} is not valid`)
+const day = label => dayText(label).default('')
 const key = z.string().trim().max(40)
 const waitingFor = z.enum(['', 'customer', 'decision'])
 
@@ -41,7 +42,7 @@ export const createBody = lead.extend({ source: z.enum(SOURCES), priority: z.enu
 export const patchBody = patchOf(lead).strict()
 export const followUpBody = z.object({
   channel: z.enum(CHANNELS), note: z.string({ error: says('Write what was said') }).trim().min(1, 'Write what was said').max(3000, 'The note is too long (at most 3000 characters)'),
-  category: key.optional(), priority: z.enum(PRIORITIES).optional(), nextFollowUp: day('next follow-up date'), visitDate: day('site visit date').optional(),
+  category: key.optional(), priority: z.enum(PRIORITIES).optional(), nextFollowUp: day('next follow-up date'), visitDate: dayText('site visit date').optional(), // not day(): its default '' would erase the saved date
   waitingFor: waitingFor.default(''), lostReason: text(300, 'reason'),
 }).strict()
 

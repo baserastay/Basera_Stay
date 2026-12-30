@@ -97,7 +97,7 @@ const CSS = `
 .pp-btn.bad{border-color:#ef4444}
 .pp-val{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
 .pp-val span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
-.pp-ph-text{flex:1;color:#9ca3af}
+.pp-ph-text{flex:1;color:#6b7280}
 .pp-chev{flex-shrink:0;color:#6b7280;transition:transform .2s}
 .pp-btn.open .pp-chev{transform:rotate(180deg);color:${GREEN}}
 .pp-list{position:absolute;z-index:50;left:0;right:0;top:calc(100% + 6px);max-height:360px;overflow-y:auto;margin:0;padding:6px;list-style:none;background:#fff;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.14)}

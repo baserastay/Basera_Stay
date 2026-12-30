@@ -732,7 +732,7 @@ export default function AddPropertyWizard({ newId, draftId, draft, onDraft, onCa
               <div className="wz-card">
                 <div className="img">{allImages[0] && <img src={small(allImages[0], 640)} alt="" />}<span>Set the price in Pricing</span></div>
                 <div className="body">
-                  <h3 style={d.cardTitle.trim() || d.title.trim() ? undefined : { color: '#9ca3af' }}>{d.cardTitle.trim() || d.title.trim() || 'Property name'}</h3>
+                  <h3 style={d.cardTitle.trim() || d.title.trim() ? undefined : { color: '#6b7280' }}>{d.cardTitle.trim() || d.title.trim() || 'Property name'}</h3>
                   <p>{d.location.trim() || 'Location'}</p>
                   <div className="tags">{isHotel
                     ? <><span>{d.rooms.length} room type{d.rooms.length === 1 ? '' : 's'}</span><span>{totalRooms} room{totalRooms === 1 ? '' : 's'}</span>{guestsText && <span>{sameForAll(d.rooms) ? guestsText.toLowerCase() : `up to ${guestsText.toLowerCase()}`} / room</span>}</>

@@ -27,7 +27,7 @@ export function MonthGrid({ year, month, booked, onToggle, compact = false }: { 
           const past = new Date(year, month, d) < today
           const isBooked = booked.has(k)
           return (
-            <button key={i} type="button" disabled={!onToggle || past} onClick={() => onToggle?.(k)}
+            <button key={i} className="cal-day" type="button" disabled={!onToggle || past} onClick={() => onToggle?.(k)}
               title={past ? t('property.calPast') : isBooked ? t('property.calBooked') : t('property.calAvailable')}
               style={{ padding: '6px 0', borderRadius: 6, border: 'none', cursor: onToggle && !past ? 'pointer' : 'default',
                 background: past ? '#f3f4f6' : isBooked ? '#fee2e2' : '#dcfce7',
@@ -52,8 +52,8 @@ export default function AvailabilityCalendar({ bookedDates, onToggle, months = 2
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 8, flexWrap: 'wrap' }}>
         <h2 style={{ margin: 0, fontSize: '1.8rem', fontWeight: 600, color: '#333', fontFamily: FONT }}>{t('property.calTitle')}</h2>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button type="button" style={btn} disabled={offset <= 0} aria-label={t('property.calPrevAria')} onClick={() => setOffset(o => Math.max(0, o - 1))}><span aria-hidden="true">‹</span></button>
-          <button type="button" style={btn} aria-label={t('property.calNextAria')} onClick={() => setOffset(o => o + 1)}><span aria-hidden="true">›</span></button>
+          <button type="button" className="cal-nav" style={btn} disabled={offset <= 0} aria-label={t('property.calPrevAria')} onClick={() => setOffset(o => Math.max(0, o - 1))}><span aria-hidden="true">‹</span></button>
+          <button type="button" className="cal-nav" style={btn} aria-label={t('property.calNextAria')} onClick={() => setOffset(o => o + 1)}><span aria-hidden="true">›</span></button>
         </div>
       </div>
       {header}
