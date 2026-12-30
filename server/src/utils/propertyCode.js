@@ -28,6 +28,7 @@ export function codeError(p) {
 export function detailsError(p, old) {
   const name = (p.title || p.cardTitle || 'this property').trim(), tel = p.caretakerPhone ?? '', rooms = l => (l ?? []).map(r => (r.name ?? '').trim().toLowerCase())
   if (tel && tel !== old?.caretakerPhone && !isPhoneText(tel)) return `Caretaker number of “${name}”: enter a number with at least 10 digits, without letters`
+  if (old?.mapUrl?.trim() && !p.mapUrl?.trim()) return `“${name}” needs its Google Maps link: guests get it in the WhatsApp message, email and PDF`
   const now = rooms(p.roomTypes), twice = p.roomTypes?.find((_, i) => now.indexOf(now[i]) !== i)
   return twice && now.join('\n') !== rooms(old?.roomTypes).join('\n') ? `“${name}” has two room categories called “${twice.name.trim()}”. Give each a different name` : ''
 }

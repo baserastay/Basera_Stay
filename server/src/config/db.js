@@ -458,8 +458,6 @@ ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "driveFolderId" text;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "driveFolderName" text;
 -- "updatedAt" of the booking when its PDF was put in Drive: another value = the PDF there is old
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "drivePdfFor" timestamptz;
--- which place a pasted Google Maps link is about (utils/directions.js)
-CREATE TABLE IF NOT EXISTS map_places (url text PRIMARY KEY, place text NOT NULL, "nameOnly" boolean NOT NULL DEFAULT false, at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS drive_deletes (id text PRIMARY KEY, kind text NOT NULL, at timestamptz NOT NULL DEFAULT now());
 
 -- ---- leads (Admin → Leads, modules/leads). category = step inside its section, stage = the same for all sections (lead.catalog.js) ----

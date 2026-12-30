@@ -46,7 +46,7 @@ test('Viewer: full look around, nothing saved or sent', async () => {
     await tab(v, 'Properties'); await b(/add (new )?property/i).click(); const step = n => v.locator('.wz-steps button').nth(n).click()
     await step(1); await v.locator('input[type=file][multiple]').first().setInputFiles(PHOTO); await v.waitForFunction(() => [...document.querySelectorAll('.wz img, img')].some(i => i.src.startsWith('blob:') && i.naturalWidth > 0)); await shot(v, 'v-wizard.png')
     await step(0); for (const i of await v.locator('input[aria-invalid], .wz input[type=text], .wz input:not([type])').all()) if (await i.isVisible() && !(await i.inputValue()) && !/map|link|code/i.test(await i.evaluate(e => (e.labels?.[0]?.innerText ?? '') + e.placeholder))) await i.fill('120').catch(() => {})
-    await v.getByLabel(/^Card name/).fill(''); await v.getByLabel(/^Location shown/).fill('Noida')
+    await v.getByLabel(/^Card name/).fill(''); await v.getByLabel(/^Location shown/).fill('Noida'); await v.getByLabel(/^Google Maps link/).fill('https://maps.app.goo.gl/e2e')
     await v.getByLabel(/^(Property )?(name|title)/i).first().fill('Try Farm').catch(() => {}); await step(2); await v.locator('textarea').first().fill('A long enough description of a farm to try out.'); await step(5)
     process.env.STRICT_SHOT && await v.screenshot({ path: path.join(process.env.STRICT_SHOT, 'v-review.png'), fullPage: true })
     await v.locator('.wz-btn.primary').last().click(); if (await dlg.isVisible().catch(() => false) || await dlg.waitFor({ timeout: 4000 }).then(() => true, () => false)) await stopped('new property'); else { await shot(v, 'v-wizard-stuck.png'); assert.fail('wizard: ' + (await v.locator('.wz-err').allInnerTexts()).join('; ')) }

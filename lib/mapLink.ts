@@ -3,11 +3,11 @@
 // so for those the map uses the address/location and only the "Open in Google Maps" button uses the link.
 export const isMapLink = (u?: string) => !!u && /^https:\/\/\S+$/i.test(u.trim())
 
-/** "Open in Google Maps": directions. The server knows which place a short link is about (directionsUrl); without it, the best the content allows */
+/** "Open in Google Maps": the link the admin pasted, exactly as it is; a property without one gets directions to its address (same as server/src/utils/directions.js) */
 export const directionsTo = (p: { directionsUrl?: string; mapUrl?: string; mapQuery?: string; location?: string }) => {
-  if (p.directionsUrl) return p.directionsUrl
-  const place = isMapLink(p.mapUrl) ? placeFromMapLink(p.mapUrl) : p.mapQuery || p.location
-  return place ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place)}` : isMapLink(p.mapUrl) ? p.mapUrl!.trim() : ''
+  if (isMapLink(p.mapUrl)) return p.mapUrl!.trim()
+  const place = p.mapQuery || p.location
+  return p.directionsUrl || (place ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place)}` : '')
 }
 
 export function placeFromMapLink(u?: string): string {

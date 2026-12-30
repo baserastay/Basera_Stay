@@ -28,7 +28,7 @@ test('farm: all six steps, field by field', async () => {
   assert.equal(await w.getByText('Guests (min – max)').count(), 0)
   await refuse(code, [['0', 'cannot be 0'], ['1', 'already used']]); await code.fill('77')
   await refuse(addr, [['https://maps.app.goo.gl/x', 'This is a link']]); await addr.fill('')
-  await refuse(map, [['hello', 'not a complete link'], ['https://', 'not a complete link']]); await map.fill('https://example.com/x'); await w.getByText('does not look like a Google Maps link').waitFor()
+  await refuse(map, [['', 'Paste the Google Maps link'], ['hello', 'not a complete link'], ['https://', 'not a complete link']]); await map.fill('https://example.com/x'); await w.getByText('does not look like a Google Maps link').waitFor()
   await map.fill('maps.app.goo.gl/abc'); await map.blur(); assert.equal(await map.inputValue(), 'https://maps.app.goo.gl/abc'); await map.fill('My farm\nhttps://maps.app.goo.gl/abc see you'); assert.equal(await map.inputValue(), 'https://maps.app.goo.gl/abc')
   await next(); await next(); await w.locator('.wz-err', { hasText: 'at least one photo' }).waitFor(); await w.locator('input[type=file]').first().setInputFiles(PNG); await w.locator('.wz-ph').first().waitFor()
   await next(); const about = w.locator('textarea').first(); await refuse(about, [['short', 'at least 30'], [' '.repeat(40), 'at least 30'], ['1'.repeat(40), 'in words']])
@@ -53,7 +53,7 @@ test('farm: all six steps, field by field', async () => {
 
 test('hotel: room categories; photos on their way never land in another category', async () => {
   const { page, w, next, step, refuse, saved } = await start(/Hotel/)
-  await w.getByLabel(/^Property name/).fill('Edge Case Hotel'); await w.getByLabel(/^Location shown/).fill('Noida')
+  await w.getByLabel(/^Property name/).fill('Edge Case Hotel'); await w.getByLabel(/^Location shown/).fill('Noida'); await w.getByLabel(/^Google Maps link/).fill('https://maps.app.goo.gl/e2e')
   const f = (c, what) => w.getByLabel(`${c} ${what}`, { exact: true })
   await refuse(f('Deluxe', 'number of rooms'), [['', 'at least 1 room'], ['20.5', 'whole numbers only'], ['1000', 'At most 999']]); await f('Deluxe', 'number of rooms').fill('2')
   await refuse(f('Deluxe', 'number of people'), [['100', '1 to 50'], ['', '1 to 50']]); await f('Deluxe', 'number of people').fill('3')

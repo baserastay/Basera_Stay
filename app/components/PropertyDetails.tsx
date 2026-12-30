@@ -14,6 +14,7 @@ import { PlatformBadges } from '@/lib/platforms'
 import { kindLabel, stayKind, stayTypesOf } from '@/lib/propertyTypes'
 import { useToday } from '@/lib/useToday'
 import { addDays, outdated, stayProblems } from '@/lib/stayDates'
+import { cleanEmail } from '@/lib/email'
 import { saveEnquiry, sendEnquiryEmail, validPhone, latestDate } from '@/lib/saveEnquiry'
 import { bookedSet, stayNights, NO_PHOTO } from '@/app/components/PropertyGallery'
 import { maxGuestsOf } from '@/lib/guestOptions'
@@ -506,7 +507,7 @@ export default function PropertyDetails({ propertyId }: PropertyDetailsProps) {
   }, [property])
 
   const handleInquiryChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
-    const { name, value } = e.target
+    const { name } = e.target, value = name === 'email' ? cleanEmail(e.target.value) : e.target.value
     const emptied = name === 'checkInDate' && outdated(value, inquiryForm.checkOutDate)
     setInquiryForm(prev => {
       const next = { ...prev, [name]: value }

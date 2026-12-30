@@ -23,7 +23,7 @@ const move = (m: string, n: number) => { const [y, k] = m.split('-').map(Number)
 const monthName = (m: string) => new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
 const isOff = (b: Stay) => b.status === 'cancelled' || b.noShowKept != null
 
-type Props = { content: SiteContent; view: CalendarView; setView: (f: (v: CalendarView) => CalendarView) => void; version: number; open: (b: Stay) => void; onOpen: (id: string) => void; messages: GuestMessage[] }
+type Props = { content: SiteContent; view: CalendarView; setView: (f: (v: CalendarView) => CalendarView) => void; version: number; reload: () => void; open: (b: Stay) => void; onOpen: (id: string) => void; messages: GuestMessage[] }
 export default function BookedByDate(p: Props) {
   const tab = (p.view.booked ?? 'in') as BookedTab, now = today(), month = tab === 'today' ? now.slice(0, 7) : p.view.bookedMonth ?? now.slice(0, 7)
   const go = (booked: BookedTab) => p.setView(v => ({ ...v, booked }))
@@ -37,7 +37,7 @@ export default function BookedByDate(p: Props) {
 }
 
 /** Bookings made in one month, or on one day of it */
-function Made({ content, setView, version, open, month, day }: Props & { month: string; day: string }) {
+function Made({ content, setView, version, reload, open, month, day }: Props & { month: string; day: string }) {
   const [res, setRes] = useState<ApiResult<Booked[]> | null>(null), [again, setAgain] = useState(0)
   useEffect(() => { let on = true; api<Booked[]>(`/api/v1/admin/platform-bookings/booked?month=${month}`).then(r => { if (on) setRes(r) }); return () => { on = false } }, [month, version, again])
   const rows = res?.ok ? res.data.filter(b => !day || b.bookedOn === day) : [], live = rows.filter(b => !isOff(b)), off = rows.length - live.length
@@ -60,7 +60,7 @@ function Made({ content, setView, version, open, month, day }: Props & { month: 
         : Array.from(new Set(rows.map(b => b.bookedOn))).map(d => { const list = rows.filter(b => b.bookedOn === d); return (
           <div key={d} className="bh-group">
             {!day && <h3>Booked on {fmtDay(d)}<em>{count(list.length, 'booking')}</em></h3>}
-            <Rows rows={list} label={`Booked on ${fmtDay(d)}`} onOpen={open} colorOf={id => propertyColor(content.properties, id)} />
+            <Rows rows={list} label={`Booked on ${fmtDay(d)}`} onOpen={open} onChanged={reload} colorOf={id => propertyColor(content.properties, id)} />
           </div>) })}
     </>}
   </>

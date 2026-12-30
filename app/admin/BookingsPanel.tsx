@@ -1,5 +1,6 @@
 'use client'
 // Admin → Bookings: enter a confirmed booking, get its PDF and links, see the IDs guests uploaded. Uses /api/v1/admin/bookings.
+import { cleanEmail } from '@/lib/email'
 import { CARETAKER_WRONG, isMobile, isName, isPhoneText, MOBILE_WRONG, NAME_WRONG, phoneChars, waLink } from '@/lib/phones'
 import { amountProblem, countProblem, numberOf, typedNumber } from '@/lib/amounts'
 import { cleanId, ID_LATER, ID_TYPES, idProblem } from '@/lib/guestId'
@@ -21,7 +22,7 @@ import BookingIdInput, { idPrefix, useBookingId } from './BookingIdInput'
 import type { BookingJump, BookingStart } from './OverviewBookings'
 import { thisMonth } from './BookingCalendar'
 import BookingsHome from './BookingsHome'
-import { canBeNoShow, markNoShow, undoNoShow } from './noShow'
+import { cancelBooking, markNoShow, undoCancel, undoNoShow } from './noShow'
 import type { PlatformBooking } from './PlatformDialog'
 import { api, card, input, fmt, fmtDay, Notice, Pager, Badge, useDebounced, type ApiResult } from './BackendPanels'
 
@@ -45,7 +46,7 @@ type Booking = Omit<Form, 'rooms' | 'payments' | 'visitors' | 'staying' | 'final
 type GuestId = { id: string; name: string; phone: string; email: string; idType: string; hasPhotos: boolean; hasBack: boolean; front: string; back: string; createdAt: string }
 type Detail = Booking & { guestIds: GuestId[]; drive: { folder: string; name: string; problem: string } | null; photosDeleteOn: string; messages: { whatsapp: string; subject: string; emailText: string; emailHtml: string }; map: { url: string; exact: boolean }; payTo: { qr?: string; upiId: string; upiName: string } }
 /** Wi-Fi / caretaker entered in a booking were saved in its property too (content version from → version) */
-export type PropertyUpdate = { id: string; fields: Partial<PropertyItem>; unblocked?: string[] /* blocked by hand until this booking took them */; strictRules?: Partial<StrictRules> /* fixed rules changed in a booking */; version: string; from: string } | null
+export type PropertyUpdate = { id: string; fields: Partial<PropertyItem>; unblocked?: string[] /* no longer blocked by hand */; room?: string /* … in this room category, not in the whole property */; strictRules?: Partial<StrictRules> /* fixed rules changed in a booking */; version: string; from: string } | null
 type EmailResult = { sent: boolean; reason?: string; to?: string; cc?: string[]; refused?: string[] /* addresses the mail server did not take */ } | null
 
 const rs = (n: number) => `₹${n.toLocaleString('en-IN')}`
@@ -110,9 +111,6 @@ export function nightsOf(checkIn: string, checkOut: string): string[] {
     out.push(k)
   }
 }
-/** Shows nights of confirmed bookings as available on the website (open) or booked again; the bookings stay. Returns the new list. */
-export const setOpenDates = (propertyId: string, dates: string[], open: boolean) =>
-  api<BookingDates[]>(`${BASE}/open-dates`, { method: 'POST', body: JSON.stringify({ propertyId, dates, open }) })
 /** Runs a save; when the dates are already taken (409) the admin is warned and decides */
 async function saveWithWarning<T>(send: (extra: { allowOverlap?: true }) => Promise<ApiResult<T>>): Promise<ApiResult<T> | null> {
   const r = await send({})
@@ -120,7 +118,7 @@ async function saveWithWarning<T>(send: (extra: { allowOverlap?: true }) => Prom
   return (await ask({ title: 'Possible double booking', text: <><p style={{ margin: '0 0 10px' }}>{r.error}</p><p style={{ margin: 0 }}>Save this booking anyway?</p></>, yes: 'Save anyway', no: 'Go back' })) ? send({ allowOverlap: true }) : null
 }
 /** Confirmed bookings, reloaded each time `active` turns true (empty while loading or without the backend) */
-export const loadBookingDates = () => api<BookingDates[]>(`${BASE}/dates`)
+const loadBookingDates = () => api<BookingDates[]>(`${BASE}/dates`)
 /** active: false = not needed now; another value (e.g. the next tab) loads again */
 export function useBookingDates(active: boolean | string): [BookingDates[], (v: BookingDates[]) => void] {
   const [list, setList] = useState<BookingDates[]>([])
@@ -396,8 +394,8 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
             <More list={f.morePhones} onChange={morePhones => set({ morePhones })} name="Another mobile number" add="+ Add number" clean={tel} inputMode="tel" maxLength={20} />
           </div>
           <div>
-            <F label="Email" type="email" required maxLength={254} value={f.email} onChange={v => set({ email: v })} />
-            <More list={f.moreEmails} onChange={moreEmails => set({ moreEmails })} name="CC email" add="+ Add email (CC)" type="email" maxLength={254} />
+            <F label="Email" type="email" required maxLength={254} value={f.email} onChange={v => set({ email: cleanEmail(v) })} />
+            <More list={f.moreEmails} onChange={moreEmails => set({ moreEmails })} name="CC email" add="+ Add email (CC)" clean={cleanEmail} type="email" maxLength={254} />
           </div>
         </div>
         <p style={{ margin: '12px 0 0', fontSize: 13, color: '#6b5e4b' }}>The first email is the “To” of the mail, all others get it in CC. Every number gets its own WhatsApp button after you save.</p>
@@ -727,12 +725,7 @@ function BookingDetail({ id, created, onBack, onEdit }: { id: string; created: b
     if (!(await ask({ title: 'Delete this booking?', rows: [['Booking', b.ref], ['Guest', b.guestName], ['Guest IDs', `${b.guestIds.length} (deleted too)`]], text: 'This cannot be undone.', yes: 'Delete booking', no: 'Keep', danger: true }))) return
     const r = await api(`${BASE}/${id}`, { method: 'DELETE' }); if (!r.ok) tell('That did not work', r.error); else onBack()
   }
-  const setStatus = async (status: Form['status']) => {
-    if (status === 'cancelled' && !(await ask({ title: 'Cancel this booking?', rows: [['Booking', b.ref], ['Guest', b.guestName], ['Stay', `${fmtDay(b.checkIn)} to ${fmtDay(b.checkOut)}`]], text: 'Its dates become available on the website and the guests’ ID link stops working. You can confirm it again later.', yes: 'Cancel booking', no: 'Keep booking', danger: true }))) return
-    setBusy(true)
-    const r = await saveWithWarning(x => api(`${BASE}/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status, ...x }) }))
-    setBusy(false); if (r && !r.ok) tell('That did not work', r.error); load()
-  }
+  const setCancelled = async () => { setBusy(true); await (off ? undoCancel : cancelBooking)({ ...b, kind: 'direct' }); setBusy(false); load() }
   const hotel = b.propertyCode.startsWith('HL')
   // dates, money and property are on top of the page
   const rows: [string, React.ReactNode][] = [
@@ -761,8 +754,8 @@ function BookingDetail({ id, created, onBack, onEdit }: { id: string; created: b
         </div>
         <div className="bd-acts">
           <button className="ab" onClick={() => onEdit(b)}>Edit</button>
-          <button className="ab" disabled={busy} onClick={() => setStatus(off ? 'confirmed' : 'cancelled')}>{off ? 'Confirm again' : 'Cancel booking'}</button>
-          {!off && (gone || canBeNoShow(b.checkIn)) && <button className="ab" disabled={busy} onClick={async () => { if (await (gone ? undoNoShow({ ...b, kind: 'direct' }) : markNoShow({ ...b, kind: 'direct', suggested: b.paid, max: b.total }))) load() }}>{gone ? 'Undo no-show' : 'Guest did not come'}</button>}
+          <button className="ab" disabled={busy} onClick={setCancelled}>{off ? 'Undo cancellation' : 'Cancel booking'}</button>
+          {!off && <button className="ab" disabled={busy} onClick={async () => { await (gone ? undoNoShow({ ...b, kind: 'direct' }) : markNoShow({ ...b, kind: 'direct', suggested: b.paid, max: b.total })); load() }}>{gone ? 'Undo no-show' : 'Guest did not come'}</button>}
           <button className="ab ab-del" onClick={remove}>Delete</button>
         </div>
       </div>
@@ -839,9 +832,10 @@ function BookingDetail({ id, created, onBack, onEdit }: { id: string; created: b
 }
 
 export function BookingsPanel({ content, onProperty, jump, onJumped }: { jump?: BookingJump | null; onJumped?: () => void; content: SiteContent; onProperty: (u: PropertyUpdate) => void }) {
-  const [view, setView] = useState<{ v: 'list' } | { v: 'form'; booking?: Detail; start?: BookingStart } | { v: 'detail'; id: string; created: boolean }>(!jump ? { v: 'list' } : 'id' in jump ? { v: 'detail', id: jump.id, created: false } : { v: 'form', start: jump.start })
+  const [view, setView] = useState<{ v: 'list' } | { v: 'form'; booking?: Detail; start?: BookingStart } | { v: 'detail'; id: string; created: boolean }>(!jump || 'property' in jump ? { v: 'list' } : 'id' in jump ? { v: 'detail', id: jump.id, created: false } : { v: 'form', start: jump.start })
   useEffect(() => { onJumped?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps -- used once, the next visit starts with the list
-  const [month, setMonth] = useState(thisMonth) // kept while a booking is open
+  const [target, setTarget] = useState(jump && 'property' in jump ? jump : null), reached = useCallback(() => setTarget(null), [])
+  const [month, setMonth] = useState(() => ({ ...thisMonth(), ...(target && { prop: target.property, y: Number(target.day.slice(0, 4)), m: Number(target.day.slice(5, 7)) - 1 }) })) // kept while a booking is open
   useLeaveGuard([month.msgDrafts, month.stayDrafts].some(d => d && Object.keys(d).length > 0)) // typed in "Details", also while a booking is open
   const [q, setQ] = useState('')
   const search = useDebounced(q)
@@ -870,7 +864,7 @@ export function BookingsPanel({ content, onProperty, jump, onJumped }: { jump?: 
         <p style={{ flexBasis: '100%', margin: 0, fontSize: 14, color: '#6b5e4b' }}>Offline bookings and bookings from Airbnb, MakeMyTrip and other sites, for all your properties.</p>
       </div>
       <input style={{ ...inp, marginBottom: 16 }} type="search" aria-label="Search bookings" placeholder="Search offline bookings: guest, phone, email, property, booking number…" value={q} onChange={e => setQ(e.target.value)} />
-      {!q.trim() ? <BookingsHome onProperty={onProperty} content={content} view={month} setView={setMonth} onOpen={id => setView({ v: 'detail', id, created: false })} onNew={start => setView({ v: 'form', start })} /> : <>
+      {!q.trim() ? <BookingsHome target={target} onReached={reached} onProperty={onProperty} content={content} view={month} setView={setMonth} onOpen={id => setView({ v: 'detail', id, created: false })} onNew={start => setView({ v: 'form', start })} /> : <>
       {!res ? <Skeleton />
         : !res.ok ? <Notice {...res} onRetry={load} />
         : !res.data.length ? <EmptyState icon="🔎" title="No bookings match your search.">Try part of the name, the phone number or the booking ID.</EmptyState>

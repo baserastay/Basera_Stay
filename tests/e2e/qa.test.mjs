@@ -32,14 +32,13 @@ test('new booking: decimals and minus signs, blank names, short numbers, too man
 test('platform booking, expense and diesel: the same rules; a date far away asks first', async () => {
   const api = await adminApi(), farm = (await api.content()).properties.find(p => p.code?.startsWith('FM') && /15/.test(p.guests))
   const own = await api.post('/api/v1/admin/platform-bookings', { propertyId: farm.id, platform: 'Airbnb', guestName: 'Diesel Dev', checkIn: isoDay(0), checkOut: isoDay(1), amount: 5000, allowOverlap: true }); assert.equal(own.status, 201)
-  const page = await open('Properties'); await page.getByRole('button', { name: /^Edit/ }).first().click()
-  await page.getByRole('button', { name: '+ Add platform booking' }).click(); const d = page.getByRole('dialog'), f = l => d.getByLabel(l, { exact: true })
+  const page = await open('Bookings')
+  await page.getByRole('button', { name: '+ Platform booking' }).click(); const d = page.getByRole('dialog'), f = l => d.getByLabel(l, { exact: true })
   await f('Property *').selectOption(farm.id); await f('Platform *').selectOption('Airbnb'); await f('Check-in *').fill(isoDay(210)); await f('Check-out *').fill(isoDay(211)); await f('Guest name *').fill('Ravi'); await f('Booking amount (₹) *').fill('1500.50')
   assert.equal(await f('Booking amount (₹) *').inputValue(), '1500.50'); await d.getByRole('button', { name: 'Save booking' }).click(); await d.getByText(/whole rupees/).first().waitFor()
   await f('Booking amount (₹) *').fill('1500'); await f('Number of guests').fill('999'); await d.getByText(/at most 15 guests/).first().waitFor(); await d.getByRole('button', { name: 'Save booking' }).click(); assert.ok(await d.isVisible())
   await f('Number of guests').fill('2'); await f('Mobile number').fill('12'); await d.getByRole('button', { name: 'Save booking' }).click(); await d.getByText(/at least 10 digits, or leave it empty/).waitFor(); await f('Mobile number').fill('')
   await d.getByRole('button', { name: 'Save booking' }).click(); await d.waitFor({ state: 'detached' })
-  await page.getByRole('button', { name: 'All properties' }).click()
   // diesel beside a stay
   await tab(page, 'Revenue'); await page.locator('button.rv-card', { hasText: farm.code }).click(); const row = page.getByRole('listitem').filter({ hasText: 'Diesel Dev' }); await row.getByRole('button', { name: /add$/ }).click()
   await row.getByLabel('Diesel amount (₹)').fill('150.75'); await row.getByLabel('Diesel amount (₹)').press('Enter'); await row.getByText(/whole rupees/).waitFor(); assert.equal(await row.getByLabel('Diesel amount (₹)').inputValue(), '150.75')
@@ -52,7 +51,7 @@ test('platform booking, expense and diesel: the same rules; a date far away asks
   assert.deepEqual(page.errors, []); await page.context().close()
 })
 
-test('property editor: broken values stop the save; Undo all keeps the property open; past dates say so', async () => {
+test('property editor: broken values stop the save; Refresh keeps the property open', async () => {
   const api = await adminApi(); await api.saveContent(c => { const p = c.properties.find(x => x.code?.startsWith('FM')); Object.assign(p, { bedrooms: 1, bathrooms: 1 }) })
   const { version, properties } = await api.content(), farm = properties.find(x => x.bedrooms === 1 && x.code?.startsWith('FM'))
   const page = await open('Properties'), f = l => page.getByLabel(l, { exact: true })
@@ -60,11 +59,9 @@ test('property editor: broken values stop the save; Undo all keeps the property 
   await page.getByText(/1 Bedroom · 1 Bathroom/).waitFor()
   const price = f('Price (shown with /night)'), map = page.getByLabel(/^Google Maps link/), was = await price.inputValue()
   await price.fill('free!!'); await saveAll(page); await page.getByText(/Not saved — .*price needs a number/).first().waitFor(); await price.fill(was)
-  await map.fill('javascript:x'); await saveAll(page); await page.getByText(/Not saved — .*must start with https/).first().waitFor(); await map.fill('')
+  await map.fill('javascript:x'); await saveAll(page); await page.getByText(/Not saved — .*must start with https/).first().waitFor(); await map.fill(''); await saveAll(page); await page.getByText(/Not saved — .*add the Google Maps link/).first().waitFor(); await map.fill(farm.mapUrl)
   await f('Guests').fill('lots'); await saveAll(page); await page.getByText(/Not saved — .*maximum number of guests/).first().waitFor()
-  // past dates, then the button on top
-  await f('From').fill('2025-01-01'); await f('To').fill('2025-01-03'); await page.getByRole('button', { name: 'Block these dates' }).click(); await page.getByText('These dates are in the past. Choose today or a later date.').waitFor()
-  await f('From').fill(isoDay(220)); await f('To').fill(isoDay(221)); await page.getByRole('button', { name: 'Block these dates' }).click()
+  // the button on top drops what is not saved
   await page.locator('.adm-status-btn').click(); await page.getByText('Refreshed ✓').waitFor(); assert.equal(await price.inputValue(), was, 'the property is still open'); assert.equal(await f('Guests').inputValue(), farm.guests)
   assert.equal((await api.content()).version, version, 'nothing was saved'); assert.deepEqual(page.errors, []); await page.context().close()
 })

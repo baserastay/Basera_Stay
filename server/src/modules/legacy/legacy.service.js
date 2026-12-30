@@ -7,7 +7,7 @@ import { propertyRepository } from '../properties/property.repository.js'
 import { settingsRepository } from '../settings/settings.repository.js'
 import { ApiError } from '../../utils/ApiError.js'
 import { duplicateCodeMessage, assignCodes, codeError, detailsError } from '../../utils/propertyCode.js'
-import { directionsTo, learnPlaces } from '../../utils/directions.js'
+import { directionsTo } from '../../utils/directions.js'
 import { commonStrictRules, publicProperty, ADMIN_ONLY_FIELDS } from '../../utils/strictRules.js'
 import { withBookingDates } from '../bookings/booking.dates.js'
 import { snapshotRepository } from './snapshot.model.js'
@@ -70,7 +70,6 @@ export const legacyService = {
       const dup = duplicateCodeMessage(kept, prefix)
       if (dup) throw ApiError.badRequest(dup)
     }
-    await learnPlaces(docs.filter(d => !d.deletedAt).map(d => d.mapUrl)) // new map links: the website shows directions at once
     // only the sections that were sent are written
     const sections = Object.fromEntries(['hero', 'trustedBy', 'reviews', 'contact', 'stayTypes', 'texts', 'strictRules'].filter(k => c[k] !== undefined).map(k => [k, c[k]]))
     const result = await inTransaction(async session => {

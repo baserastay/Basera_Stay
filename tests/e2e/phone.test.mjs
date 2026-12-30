@@ -59,6 +59,7 @@ test('every admin page and dialog on a small phone', async () => {
   await step('booking-new', async () => { await tab('Bookings'); await btn('+ New booking').click(); await page.getByLabel('Property name and code *').selectOption(farm.id) })
   await step('booking-back', () => btn('Cancel').click())
   await step('booking-one', async () => { await tab('Bookings'); await page.getByLabel('Search bookings').fill('Phone Asha'); await page.getByRole('button', { name: /Phone Asha/ }).first().click() })
+  await step('platform', async () => { await tab('Overview'); await tab('Bookings'); await btn('+ Platform booking').click() }); await esc()
   await step('edit', async () => { await tab('Properties'); await btn(/^Edit/).click() })
   // a finger on the handle moves the row
   await step('edit-drag', async () => {
@@ -69,7 +70,6 @@ test('every admin page and dialog on a small phone', async () => {
     const want = [was[1], was[0], ...was.slice(2)]; for (let k = 0; k < 30 && String(await words()) !== String(want); k++) await page.waitForTimeout(100) // drawn a moment after the finger is lifted
     assert.deepEqual(await words(), want)
   })
-  await step('platform', () => btn('+ Add platform booking').click()); await esc()
   await step('edit-leave', () => btn(/All properties/).click()) // the moved row is not saved: asked first
   await step('edit-back', () => btn('Continue without saving').click())
   await step('copy', () => btn(/^Duplicate|^Copy/).click()); await esc()

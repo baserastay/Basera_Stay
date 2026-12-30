@@ -14,7 +14,7 @@ test('hotel: number of people per category reaches the rules, FAQs, saved proper
   await page.locator('nav.adm-tabs button', { hasText: 'Properties & Availability' }).click(); await page.getByRole('button', { name: /add (new )?property/i }).first().click()
   const w = page.getByRole('dialog', { name: 'Add new property' }), n = c => w.getByLabel(`${c} number of people`), step = s => w.locator('.wz-steps button', { hasText: s }).click()
   await w.locator('.wz-type', { hasText: 'Hotel' }).click(); assert.equal(await n('Standard').inputValue(), '2')
-  await w.getByPlaceholder(/Raj Residency/).fill('E2E People Hotel'); await w.getByLabel(/^Location shown to guests/).fill('Sector 62, Noida')
+  await w.getByPlaceholder(/Raj Residency/).fill('E2E People Hotel'); await w.getByLabel(/^Location shown to guests/).fill('Sector 62, Noida'); await w.getByLabel(/^Google Maps link/).fill('https://maps.app.goo.gl/e2e')
   await w.getByRole('button', { name: 'Remove Super Deluxe' }).click()
   await n('Deluxe').fill('0'); await w.getByRole('button', { name: 'Next →' }).click(); await w.getByText('Enter the number of people (1 to 50) for every category').waitFor()
   await n('Deluxe').fill('3'); await w.getByRole('button', { name: 'One person more' }).nth(1).click(); assert.equal(await n('Deluxe').inputValue(), '4')

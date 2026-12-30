@@ -41,8 +41,6 @@ async function dataFixes() {
   await step('Wi-Fi / caretaker update', () => bookingService.fillPropertiesOnce())
   await step('Booking ID update', () => import('./modules/bookings/booking.ref.js').then(m => m.giveOldRefs()))
   await step('Demo details update', () => rules.fillDemoDetails())
-  // map links pasted before this was known: read once, so guests get directions
-  await step('Reading map links', async () => { const [d, r] = await Promise.all([import('./utils/directions.js'), import('./modules/properties/property.repository.js')]); await d.learnPlaces((await r.propertyRepository.listLive()).map(p => p.mapUrl)) })
   await step('Blocked dates', () => import('./modules/bookings/platform.js').then(m => m.noteBlocks(''))) // dates blocked before names were kept: not known
   await step('Farm PDFs', () => renewFarmPdfs())
 }

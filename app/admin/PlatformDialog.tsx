@@ -9,7 +9,7 @@ import { limitProblem } from '@/lib/bookingLimits'
 import { isMobile, isName, MOBILE_WRONG, NAME_WRONG } from '@/lib/phones'
 import { api } from './BackendPanels'
 import { ask } from './askDialog'
-import { undoNoShow } from './noShow'
+import { markNoShow, platformKept, removePlatformBooking, undoCancel, undoNoShow } from './noShow'
 
 const BASE = '/api/v1/admin/platform-bookings'
 const PLATFORMS = ['Airbnb', 'MakeMyTrip', 'Goibibo', 'Booking.com', 'Agoda', 'MyTravaly', 'OYO', 'Website']
@@ -18,14 +18,6 @@ export type PlatformBooking = { id?: string; propertyId: string; room: string; p
 /** Came in from a calendar link, which gives only the dates, and nobody has filled in the guest yet (names given in server channel.sync.js) */
 export const detailsMissing = (b: { synced?: string; platform: string; guestName: string }) => !!b.synced && (b.guestName === `${b.platform} guest` || b.guestName.startsWith(`${b.platform} (dates `))
 export const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`
-
-/** Asks, then deletes. true = deleted */
-export async function removePlatformBooking(b: { id: string; platform: string; guestName: string; synced?: string }, onError: (m: string) => void): Promise<boolean> {
-  if (!(await ask({ title: 'Remove this booking?', rows: [['Platform', b.platform], ['Guest', b.guestName]], text: b.synced ? 'Its dates become available on the website and the connected booking sites. It stays in the list as cancelled. It is not cancelled on the platform itself.' : 'Its dates become available on the website and it leaves the monthly report. This cannot be undone. It is not cancelled on the platform itself.', yes: 'Remove booking', no: 'Keep', danger: true }))) return false
-  const r = await api(`${BASE}/${b.id}`, { method: 'DELETE' })
-  if (!r.ok) onError(r.error)
-  return r.ok
-}
 
 export default function PlatformDialog({ start, properties, replacesBlock, onSaved, onClose }: { start: Partial<PlatformBooking>; properties: PropertyItem[]; replacesBlock?: boolean /* these dates were blocked by hand for this booking */; onSaved: (b: PlatformBooking) => void; onClose: () => void }) {
   const box = useRef<HTMLDialogElement>(null)
@@ -70,6 +62,29 @@ export default function PlatformDialog({ start, properties, replacesBlock, onSav
     setBusy(false)
     if (ok) onSaved({ ...start, noShowKept: null } as PlatformBooking)
   }
+  const undoCancelled = async () => {
+    if (JSON.stringify(f) !== first.current) return setErr('Save your changes first, then undo the cancellation.')
+    setBusy(true)
+    const ok = await undoCancel({ kind: 'platform', id: start.id!, ref: start.reference ?? '', source: start.platform, guestName: start.guestName!, checkIn: start.checkIn!, checkOut: start.checkOut! })
+    setBusy(false)
+    if (ok) onSaved(start as PlatformBooking)
+  }
+  /** saved at once, with the saved amounts: typed changes must be saved first */
+  const markGone = async () => {
+    if (JSON.stringify(f) !== first.current) return setErr('Save your changes first, then mark that the guest did not come.')
+    const amount = Number(start.amount) || 0
+    setBusy(true)
+    const ok = await markNoShow({ kind: 'platform', id: start.id!, guestName: start.guestName!, checkIn: start.checkIn!, checkOut: start.checkOut!, max: amount,
+      suggested: platformKept(amount, start.commission ?? 0, start.paymentStatus) })
+    setBusy(false)
+    if (ok) onSaved(start as PlatformBooking)
+  }
+  const remove = async () => {
+    setBusy(true)
+    const ok = await removePlatformBooking({ id: start.id!, platform: start.platform!, guestName: start.guestName!, synced: start.synced }, setErr)
+    setBusy(false)
+    if (ok) onSaved(start as PlatformBooking)
+  }
   const prop = properties.find(p => p.id === f.propertyId)
   const rooms = (prop?.roomTypes ?? []).map(r => r.name).filter(Boolean)
   const synced = !!start.synced, gone = start.status === 'cancelled' // synced: property, site, number and dates are decided there
@@ -111,7 +126,7 @@ export default function PlatformDialog({ start, properties, replacesBlock, onSav
       <form onSubmit={save}>
         <div className="pfd-head"><h2 id={uid + 't'}>{waiting && !gone ? 'Fill in the guest details' : start.id ? 'Edit platform booking' : 'Add platform booking'}</h2><button type="button" className="pfd-x" aria-label="Close" onClick={close}>✕</button></div>
         <div className="pfd-body">
-          {gone && <p className="wide pfd-bad">This booking is cancelled. It takes no dates.</p>}
+          {gone && <div className="wide pfd-gone"><span>This booking is cancelled. It takes no dates.</span><button type="button" disabled={busy} onClick={undoCancelled}>Undo cancellation</button></div>}
           {!gone && start.id && start.noShowKept != null && <div className="wide pfd-gone"><span>The guest did not come. You kept <b>{rupees(start.noShowKept)}</b> and the dates are free again.</span>
             <button type="button" disabled={busy} onClick={undoGone}>Undo no-show</button></div>}
           {synced && <p className="wide pfd-note">{waiting ? `The dates came from ${start.platform} by themselves and are already blocked. Fill in what you know now, the rest later.` : `This booking came in by itself. Its property${start.reference ? ', dates and number' : ' and dates'} can only be changed on ${start.platform}.`}{start.bookedAt ? ` Received: ${new Date(start.bookedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''}</p>}
@@ -153,6 +168,8 @@ export default function PlatformDialog({ start, properties, replacesBlock, onSav
         </div>
         <div className="pfd-foot">
           {err && <p role="alert">{err}</p>}
+          {start.id && !gone && start.noShowKept == null && <button type="button" disabled={busy} onClick={markGone}>Guest did not come</button>}
+          {start.id && !(gone && synced) && <button type="button" className="del" disabled={busy} onClick={remove}>Remove booking</button>}
           <button type="button" onClick={close}>Cancel</button><button className="go" disabled={busy}>{busy ? 'Saving…' : 'Save booking'}</button>
         </div>
       </form>
@@ -181,6 +198,9 @@ export const PFD_CSS = `
 .pfd-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;padding:16px 24px;border-top:1px solid #ece4d6}
 .pfd-foot p{flex-basis:100%;margin:0;color:#b42318;font-size:14px;font-weight:600}
 .pfd-foot button{min-height:44px;padding:0 18px;border-radius:10px;border:1px solid #d9cdb8;background:#fff;color:#3b3328;font:inherit;font-size:15px;font-weight:600;cursor:pointer}
+.pfd-foot .del{margin-right:auto;color:#b42318;border-color:#f3d1cc}
+.pfd-foot:has(.del) button{padding:0 12px;font-size:14.5px;white-space:nowrap}
+@media (max-width:640px){.pfd-foot:has(.del) button{flex:1 1 40%;margin:0;padding:0 8px}}
 .pfd-foot .go{background:#1f3d2b;border-color:#1f3d2b;color:#fff}
 .pfd-x{width:44px;height:44px;margin:-10px -10px -10px 0;border:none;background:none;font-size:17px;color:#6b5e4b;cursor:pointer;border-radius:10px}
 @media (max-width:480px){.pfd-body{grid-template-columns:1fr;padding:16px}.pfd-head,.pfd-foot{padding:14px 16px}.pfd-foot button{flex:1}}

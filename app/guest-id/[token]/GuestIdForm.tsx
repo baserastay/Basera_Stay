@@ -1,6 +1,7 @@
 'use client'
 import { useCallback, useEffect, useState } from 'react'
 import { Skeleton } from '../../components/Placeholder'
+import { cleanEmail } from '@/lib/email'
 import { validPhone } from '@/lib/saveEnquiry'
 
 const ID_TYPES = ['Aadhaar', 'Driving licence', 'Passport', 'Voter ID', 'Other government ID']
@@ -90,7 +91,7 @@ export default function GuestIdForm({ token }: { token: string }) {
               <p>Every guest uploads their own ID once.</p>
               <label className="gi-f">Full name (as on the ID) *<input value={name} onChange={e => setName(e.target.value)} required minLength={2} maxLength={100} autoComplete="name" /></label>
               <label className="gi-f">Mobile number *<input type="tel" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} required maxLength={20} autoComplete="tel" placeholder="10-digit number" /></label>
-              <label className="gi-f">Email (optional)<input type="email" value={email} onChange={e => setEmail(e.target.value)} maxLength={254} autoComplete="email" placeholder="name@example.com" /></label>
+              <label className="gi-f">Email (optional)<input type="email" value={email} onChange={e => setEmail(cleanEmail(e.target.value))} maxLength={254} autoComplete="email" placeholder="name@example.com" /></label>
               <label className="gi-f">ID type *<select value={idType} onChange={e => setIdType(e.target.value)}>{ID_TYPES.map(t => <option key={t}>{t}</option>)}</select></label>
               <div className="gi-photos"><Photo label="Front of ID" file={front} onFile={setFront} required /><Photo label="Back of ID" file={back} onFile={setBack} /></div>
               <label className="gi-c"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} required /><span>I agree that Basera Stay&apos;s may store this ID and my contact details to verify guests for this stay.</span></label>

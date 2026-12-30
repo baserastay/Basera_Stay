@@ -11,6 +11,7 @@ import { api, fmt, fmtDay, Badge, Notice, Tile, type ApiResult } from './Backend
 import { propertyColor, type CalendarView, type Stay } from './BookingCalendar'
 import { PAY_MODES } from './BookingsPanel'
 import { Bubble } from './GuestMessages'
+import { RowActions } from './noShow'
 import { detailsMissing, rupees } from './PlatformDialog'
 
 export type Arrival = Stay & MessageBooking & { phone: string; morePhones: string[]; people: number; checkInTime: string; checkOutTime: string; detailsSentAt: string | null; detailsDoneAt: string | null /* marked as sent */; paid: number; balance: number; remindedAt: string | null; remindedVia: string; remindedDoneAt: string | null }
@@ -105,6 +106,7 @@ function Guest({ messages, onEditText, b, content, today, reload, onOpen, onFill
         {b.balance > 0 && <button type="button" className="ab" aria-expanded={show === 'pay'} aria-controls={id} onClick={() => toggle('pay')}>Collect payment</button>}
         {phones[0] && can.filter(m => m.own).map(m => <a key={m.id} className="ab" href={waLink(phones[0], say(m))} target="_blank" rel="noreferrer" onClick={e => { if (isViewer()) e.preventDefault(); else setNews({ ok: true, text: `WhatsApp opened with “${m.name}”. Press send in the chat.` }) }}>{m.name}</a>)}
         {look && <button type="button" className="ab" aria-expanded={show === 'message'} aria-controls={id} onClick={() => toggle('message')}>{show === 'message' ? 'Hide messages' : 'See messages'}</button>}
+        <RowActions b={{ ...b, received: b.paid }} onDone={reload} />
       </div>
       {(b.detailsSentAt || b.remindedAt || missing.length > 0 || !phones.length) && <div className="bbd-foot">
         {b.detailsSentAt && <SentMark b={b} what="details" openedAt={b.detailsSentAt} doneAt={b.detailsDoneAt} onDone={marked} />}

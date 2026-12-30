@@ -143,7 +143,8 @@ export default function BookingCalendar({ content, view, setView, onOpen, onNew,
         {open && <>
         <MonthHead y={y} m={m} go={(y, m) => setView(v => ({ ...v, y, m }))} />
         {ready && <span className="bkc-count">{plural(list.length, 'booking')}{sources.size > 1 ? ` · ${sources.size} sources` : ''}</span>}
-        {!viewOnly && <button type="button" className="bkc-add" onClick={() => setForm({ propertyId: prop })}>+ Platform booking</button>}</>}
+        </>}
+        {!viewOnly && <button type="button" className="bkc-add" onClick={() => setForm({ propertyId: prop })}>+ Platform booking</button>}
       </div>
       {props.length > 1 && <>
         <div role="group" aria-label="Show kind of property" className="bkc-props">

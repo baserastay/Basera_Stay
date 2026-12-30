@@ -1,4 +1,3 @@
-import { learnPlaces } from '../../utils/directions.js'
 import { propertyRepository as repo, MAX_PROPERTIES, MAX_BOOKED_DATES } from './property.repository.js'
 import { settingsRepository } from '../settings/settings.repository.js'
 import { ApiError } from '../../utils/ApiError.js'
@@ -54,7 +53,6 @@ export const propertyService = {
   },
   async create(data) {
     checkDetails(data)
-    await learnPlaces([data.mapUrl])
     if ((await repo.count({ deletedAt: null })) >= MAX_PROPERTIES) throw tooMany()
     for (let attempt = 0; ; attempt++) {
       const [publicId, order] = await Promise.all([repo.nextPublicId(), repo.maxOrder()])
@@ -68,7 +66,6 @@ export const propertyService = {
   async update(id, patch) {
     const cur = await getLive(id)
     checkDetails({ ...cur, ...patch }, cur)
-    await learnPlaces([patch.mapUrl])
     if (['code', 'title', 'propertyType', 'roomTypes'].some(k => k in patch)) {
       const probe = { ...cur, ...patch, publicId: cur.publicId }
       if (!('code' in patch) && !codeFits(probe)) probe.code = '' // type changed, code not sent → next free code of the new type

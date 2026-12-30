@@ -12,7 +12,7 @@ const iso = d => new Date(Date.now() + d * 864e5).toLocaleDateString('en-CA', { 
 const B = '/api/v1/admin/bookings', P = '/api/v1/admin/platform-bookings', PR = '/api/v1/admin/properties'
 
 before(async () => {
-  Object.assign(process.env, { NODE_ENV: 'test', DATABASE_URL: await freshTestDb(), JWT_SECRET: 'v'.repeat(48), UPLOAD_DIR: uploadDir, CORS_ORIGINS: 'http://site.test', MAP_LOOKUP: 'off' })
+  Object.assign(process.env, { NODE_ENV: 'test', DATABASE_URL: await freshTestDb(), JWT_SECRET: 'v'.repeat(48), UPLOAD_DIR: uploadDir, CORS_ORIGINS: 'http://site.test' })
   ;({ default: request } = await import('supertest'))
   db = await import('../src/config/db.js')
   const { createApp } = await import('../src/app.js'), { ensureAdmin } = await import('../src/scripts/ensureAdmin.js')

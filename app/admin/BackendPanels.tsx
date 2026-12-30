@@ -3,6 +3,7 @@
 // Overview (dashboard), Users.
 import { stayTypesOf } from '@/lib/propertyTypes'
 import { ask, askText, tell, tellViewer } from './askDialog'
+import { cleanEmail } from '@/lib/email'
 import { VIEWER_MESSAGE, isViewer, setViewer } from '@/lib/viewer'
 import type { StayTypes } from '@/lib/types'
 import { useCallback, useEffect, useId, useState } from 'react'
@@ -571,7 +572,7 @@ function AddUserForm({ role, onDone, onCancel }: { role: 'admin' | 'viewer'; onD
       <p style={{ margin: '4px 0 0', fontSize: 13, color: '#6b5e4b' }}>{viewer ? 'This person logs in at /admin, sees everything (bookings, guest details and IDs, money) and can try every form. They cannot save, send or delete anything.' : 'This person will be able to log in at /admin and manage the website.'}</p>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0 16px' }}>
         <div><label style={lbl} htmlFor={uid + 'name'}>Full name *</label><input id={uid + 'name'} style={inp} value={f.name} onChange={e => set({ name: e.target.value })} autoFocus maxLength={80} /></div>
-        <div><label style={lbl} htmlFor={uid + 'email'}>Email {viewer ? <span style={{ fontWeight: 400, textTransform: 'none' }}>(optional)</span> : '*'}</label><input id={uid + 'email'} style={inp} type="email" value={f.email} onChange={e => set({ email: e.target.value })} maxLength={254} autoComplete="off" /></div>
+        <div><label style={lbl} htmlFor={uid + 'email'}>Email {viewer ? <span style={{ fontWeight: 400, textTransform: 'none' }}>(optional)</span> : '*'}</label><input id={uid + 'email'} style={inp} type="email" value={f.email} onChange={e => set({ email: cleanEmail(e.target.value) })} maxLength={254} autoComplete="off" /></div>
         <div><label style={lbl} htmlFor={uid + 'login'}>Login ID {viewer ? '*' : <span style={{ fontWeight: 400, textTransform: 'none' }}>(optional)</span>}</label><input id={uid + 'login'} style={inp} value={f.username} placeholder="e.g. rahul" onChange={e => set({ username: e.target.value.replace(/\s/g, '') })} maxLength={40} autoComplete="off" /></div>
         <div><label style={lbl} htmlFor={uid + 'phone'}>Phone <span style={{ fontWeight: 400, textTransform: 'none' }}>(optional)</span></label><input id={uid + 'phone'} style={inp} value={f.phone} inputMode="tel" onChange={e => set({ phone: e.target.value.replace(/[^\d+\s-]/g, '') })} maxLength={20} /></div>
         <div>

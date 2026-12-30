@@ -11,8 +11,10 @@ import { validate } from '../../middlewares/validate.js'
 import { ok } from '../../utils/response.js'
 import { checkStay, isStayDate, isValidDate } from '../../utils/dates.js'
 import { isName, NAME_WRONG, realNumber } from '../../utils/people.js'
+import { settingsRepository } from '../settings/settings.repository.js'
 import { propertyRepository } from '../properties/property.repository.js'
 import { bookable, takenMessage, setNoShow, noShowBody, dieselBody, setDiesel, RECEIVED, TOTAL } from './booking.dates.js'
+import { statusBody } from './booking.validation.js'
 import { REF } from './booking.ref.js'
 import { noteBlocked, noteBooking, tellSites } from '../channels/channel.log.js'
 
@@ -83,11 +85,33 @@ export const platformService = {
     return now
   }).then(tellSites),
   noShow: (id, body) => tx(async () => {
+    const first = await find(id)
+    if (!first) throw ApiError.notFound('Booking not found')
+    await lockDates(first.propertyId) // undoing takes the nights again: nobody may book them at this moment
     const b = await find(id)
     if (!b) throw ApiError.notFound('Booking not found')
     await setNoShow('platform_bookings', b, b.amount, body)
     const now = await find(id)
     await noteBooking(body.kept === null ? 'No-show undone' : 'Guest did not come', asStay(b), asStay(now))
+    return now
+  }).then(tellSites),
+  // cancelled: kept in the list, takes no dates, can be undone. Undoing takes the nights again
+  setStatus: (id, { status, allowOverlap }) => tx(async () => {
+    const first = await find(id)
+    if (!first) throw ApiError.notFound('Booking not found')
+    await lockDates(first.propertyId)
+    const b = await find(id)
+    if (!b) throw ApiError.notFound('Booking not found')
+    if (b.status === status) return b
+    if (status === 'confirmed') {
+      // cancelled by the site, not here: it would only be cancelled again
+      if (b.extId && !b.extFreed) throw ApiError.badRequest(`This booking was cancelled on ${b.platform} itself, so it cannot be undone here.`)
+      const p = await propertyRepository.findByPublicId(b.propertyId), m = p && !allowOverlap && await takenMessage(p, b, id)
+      if (m) throw ApiError.conflict(m)
+    }
+    await query('UPDATE platform_bookings SET status = $2, "extFreed" = $3, "updatedAt" = now() WHERE id = $1', [id, status, status === 'cancelled' && !!b.extId])
+    const now = await find(id)
+    await noteBooking(status === 'cancelled' ? 'Booking cancelled' : 'Booking confirmed again', asStay(b), asStay(now))
     return now
   }).then(tellSites),
   // one that came in by itself is only marked as cancelled: deleted, the next update of the site would bring it back
@@ -120,6 +144,8 @@ export const bookingsOfMonth = async month => (await bookingRows('"checkIn" <= $
 const real = rows => rows.filter(b => b.status !== 'cancelled' && b.noShowKept == null)
 export const upcomingBookings = async from => real(await bookingRows('"checkOut" >= $1', [from]))
 export const completedBookings = async to => real(await bookingRows('"checkOut" <= $1', [to])).reverse() // latest first
+/** Cancelled bookings and no-shows of all properties, latest check-in first */
+export const offBookings = async () => (await bookingRows(`(status = 'cancelled' OR "noShowKept" IS NOT NULL)`, [])).reverse()
 /** Bookings of other sites with check-in on this day or later, with everything about the guest */
 export const platformArrivals = async from => (await query(`SELECT * FROM platform_bookings WHERE status = 'confirmed' AND "noShowKept" IS NULL AND "checkIn" >= $1 ORDER BY "checkIn", "createdAt"`, [from])).rows
 /** The guest's chat was opened with the check-in details. "updatedAt" stays: that is no change of the booking */
@@ -155,13 +181,34 @@ export async function noteBlocks(by) {
 }
 export const blockedBy = async id => (await query('SELECT room, day, by, at FROM blocked_by WHERE "propertyId" = $1 ORDER BY day', [id])).rows
 
+// Dates blocked by hand become available; bookings on them stay. Only the dates sent, read under a lock: nothing else in the property changes.
+// → { id, fields, unblocked, room, version, from } for the open admin page
+export async function freeDates({ propertyId, room, dates }, by) {
+  const done = await tx(async () => {
+    await lockDates(propertyId)
+    const p = (await query('SELECT "bookedDates", "roomTypes" FROM properties WHERE "publicId" = $1 AND "deletedAt" IS NULL FOR UPDATE', [propertyId])).rows[0]
+    if (!p) throw ApiError.notFound('Property not found')
+    const had = (room ? (p.roomTypes ?? []).filter(r => r.name === room).flatMap(r => r.bookedDates ?? []) : p.bookedDates ?? []), unblocked = dates.filter(d => had.includes(d))
+    if (!unblocked.length) throw ApiError.badRequest('These dates are not blocked any more. Reload the page to see the dates as they are now.')
+    const rest = l => (l ?? []).filter(d => !unblocked.includes(d))
+    await propertyRepository.update(propertyId, room ? { roomTypes: p.roomTypes.map(r => (r.name === room ? { ...r, bookedDates: rest(r.bookedDates) } : r)) } : { bookedDates: rest(p.bookedDates) })
+    const version = await settingsRepository.bumpVersion()
+    return { id: propertyId, fields: {}, unblocked, ...(room && { room }), version: String(version), from: String(version - 1) }
+  })
+  await noteBlocks(by)
+  return done
+}
+const freeDatesBody = z.object({ propertyId: z.string().trim().min(1).max(20), room: z.string().max(200).default(''), dates: z.array(z.string().refine(isValidDate, 'Invalid date')).min(1).max(1000) }).strict()
+
 const NO_STORE = (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next() }
 const idParam = z.object({ id: z.string().refine(isId, 'Invalid id') })
 // /api/v1/admin/platform-bookings — admin only
 export const platformRouter = Router()
 platformRouter.use(authenticate, authorize('admin'), NO_STORE, idempotent)
 platformRouter.post('/', validate({ body: platformBody }), h(async (req, res) => ok(res, await platformService.create(req.body, req.user.name), 201)))
+platformRouter.post('/free-dates', validate({ body: freeDatesBody }), h(async (req, res) => ok(res, await freeDates(req.body, req.user.name))))
 platformRouter.put('/:id', validate({ params: idParam, body: platformBody }), h(async (req, res) => ok(res, await platformService.update(req.params.id, req.body))))
+platformRouter.patch('/:id/status', validate({ params: idParam, body: statusBody }), h(async (req, res) => ok(res, await platformService.setStatus(req.params.id, req.body))))
 platformRouter.patch('/:id/no-show', validate({ params: idParam, body: noShowBody }), h(async (req, res) => ok(res, await platformService.noShow(req.params.id, req.body))))
 platformRouter.patch('/:id/diesel', validate({ params: idParam, body: dieselBody }), h(async (req, res) => ok(res, await setDiesel('platform_bookings', req.params.id, req.body))))
 platformRouter.post('/:id/details-sent', validate({ params: idParam }), h(async (req, res) => ok(res, await markDetailsSent('platform_bookings', req.params.id))))
@@ -172,5 +219,6 @@ platformRouter.get('/calendar', validate({ query: z.object({ month: z.string().r
 platformRouter.get('/booked', validate({ query: z.object({ month: z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/, 'Invalid month') }) }), h(async (req, res) => ok(res, await bookedInMonth(req.query.month))))
 platformRouter.get('/upcoming', validate({ query: z.object({ from: z.string().refine(isValidDate, 'Invalid date') }) }), h(async (req, res) => ok(res, await upcomingBookings(req.query.from))))
 platformRouter.get('/completed', validate({ query: z.object({ to: z.string().refine(isValidDate, 'Invalid date') }) }), h(async (req, res) => ok(res, await completedBookings(req.query.to))))
+platformRouter.get('/off', h(async (_req, res) => ok(res, await offBookings())))
 platformRouter.get('/of/:property', validate({ params: z.object({ property: z.string().min(1).max(20) }) }), h(async (req, res) => ok(res, await bookingsOf(req.params.property))))
 platformRouter.get('/blocked-by/:property', validate({ params: z.object({ property: z.string().min(1).max(20) }) }), h(async (req, res) => ok(res, await blockedBy(req.params.property))))

@@ -52,7 +52,7 @@ function fixture() {
     amenities: ['Swimming Pool', 'Bonfire', 'Parking'], faqs: [{ question: 'Is food available?', answer: 'Yes, on request.' }],
     cardTitle: title, cardLocation: location, cardPrice: '₹10,000 / night', coverImage: images[0],
     propertyType: 'Farmhouse', guests: '10-15 Guests', showPool: true, poolLabel: 'Swimming Pool',
-    houseRules: ['No loud music after 10 PM'], mapQuery: location, bookedDates: [], hidden: false, ...extra,
+    houseRules: ['No loud music after 10 PM'], mapQuery: location, mapUrl: `https://maps.app.goo.gl/e2e${id}`, bookedDates: [], hidden: false, ...extra,
   })
   return {
     hero: { title: 'Private farmhouses for your next getaway', buttonText: 'Explore Farmhouse', buttonLink: '/Gallery', slides: [{ image: G + 'no-photo.jpg', alt: 'Pool' }, { image: G + 'no-photo.jpg', alt: 'Garden' }] },
@@ -93,7 +93,7 @@ try {
 
   // Only these variables reach the API: nothing from server/.env is loaded
   const apiEnv = {
-    PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: 'development', MAP_LOOKUP: 'off', PORT: String(API_PORT), HOST: '127.0.0.1',
+    PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: 'development', PORT: String(API_PORT), HOST: '127.0.0.1',
     DATABASE_URL: DB_URL, JWT_SECRET: 'e2e-only-secret-0123456789-0123456789-0123456789', JWT_EXPIRES_IN: '12h',
     COOKIE_NAME: 'fs_token', CORS_ORIGINS: `http://localhost:${WEB_PORT}`, UPLOAD_DIR: path.join(tmp, 'uploads'), MAX_UPLOAD_MB: '5', API_LIMIT: '100000', // all tests come from one address
     ADMIN_EMAIL: ADMIN.email, ADMIN_USERNAME: ADMIN.username, ADMIN_PASSWORD: ADMIN.password, ADMIN_NAME: 'E2E Admin',

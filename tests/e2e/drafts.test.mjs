@@ -18,7 +18,7 @@ const shot = (p, name) => process.env.DRAFT_SHOT && p.screenshot({ path: `${proc
 
 test('refresh in the middle, then again in a new browser: everything is there', async () => {
   const api = await clean(), page = await open()
-  let w = await add(page); await w.getByLabel(/^Property name/).fill('Draft Test Farm'); await w.getByLabel(/^Location shown/).fill('Sohna'); await w.locator('#wz-bedrooms').fill('4')
+  let w = await add(page); await w.getByLabel(/^Property name/).fill('Draft Test Farm'); await w.getByLabel(/^Location shown/).fill('Sohna'); await w.getByLabel(/^Google Maps link/).fill('https://maps.app.goo.gl/e2e'); await w.locator('#wz-bedrooms').fill('4')
   await w.locator('.wz-steps button', { hasText: 'Photos' }).click(); await w.locator('input[type=file]').first().setInputFiles(PNG); await w.locator('.wz-ph').first().waitFor(); await w.locator('.wz-phw textarea').fill('Pool at night')
   await w.locator('.wz-steps button', { hasText: 'Details' }).click(); await w.locator('.chip', { hasText: 'Gazebo' }).click(); await w.getByLabel('Add your own amenity').fill('Half typed am'); await w.locator('textarea').first().fill('A farm that was not finished yet, only a test')
   await page.reload() // at once: nothing had time to be sent
@@ -50,7 +50,7 @@ test('✕ keeps a draft, an untouched form leaves none, several drafts side by s
 
   // created from the draft. While the save fails the draft stays; it goes when the property is saved
   const step = t => w.locator('.wz-steps button', { hasText: t }).click(), id = (await drafts(api))[0].id
-  w = await resume(page, 'First Draft'); await w.getByLabel(/^Location shown/).fill('Noida');
+  w = await resume(page, 'First Draft'); await w.getByLabel(/^Location shown/).fill('Noida'); await w.getByLabel(/^Google Maps link/).fill('https://maps.app.goo.gl/e2e');
   await step('Photos'); for (const n of ['Standard', 'Garden Room', 'Super Deluxe']) { await w.getByRole('tab', { name: new RegExp(`^${n}`) }).click(); await w.locator('input[type=file]').first().setInputFiles(PNG); await w.locator('.wz-ph').first().waitFor() }
   await step('Details'); await w.locator('textarea').first().fill('A quiet hotel close to the metro, for a test only.'); await step('Review')
   await page.route('**/api/content', r => (r.request().method() === 'PUT' ? r.abort() : r.continue())); await w.getByRole('button', { name: /^Create/ }).click(); await w.waitFor({ state: 'detached' }); await page.getByText(/^Save failed/).first().waitFor()

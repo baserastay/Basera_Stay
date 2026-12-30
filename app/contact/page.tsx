@@ -8,6 +8,7 @@ import PropertyPicker from '../components/PropertyPicker'
 import { stayKind, stayTypesOf } from '@/lib/propertyTypes'
 import { useToday } from '@/lib/useToday'
 import { addDays, outdated, stayProblems } from '@/lib/stayDates'
+import { cleanEmail } from '@/lib/email'
 import { saveEnquiry, sendEnquiryEmail, validPhone, latestDate } from '@/lib/saveEnquiry'
 import { guestsLow, maxGuestsOf } from '@/lib/guestOptions'
 import { useGuestText } from '@/lib/guestText'
@@ -550,7 +551,7 @@ export default function ContactPage() {
   const handleHeroQuickChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target
     // phone: digits, spaces, dashes and a leading + (a pasted "+91 98765 43210" must survive)
-    setHeroQuick((prev) => ({ ...prev, [name]: name === 'phone' ? value.replace(/[^\d+\s-]/g, '').slice(0, 16) : value }))
+    setHeroQuick((prev) => ({ ...prev, [name]: name === 'phone' ? value.replace(/[^\d+\s-]/g, '').slice(0, 16) : name === 'email' ? cleanEmail(value) : value }))
   }
 
   const [heroError, setHeroError] = useState('')
@@ -588,7 +589,7 @@ export default function ContactPage() {
   }
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
-    const next = { ...formData, [e.target.name]: e.target.value }
+    const next = { ...formData, [e.target.name]: e.target.name === 'email' ? cleanEmail(e.target.value) : e.target.value }
     // switching to a smaller property: drop a guest choice it cannot take
     if (e.target.name === 'property' && G.limitError(next.numberOfGuests, properties.find(p => p.id === next.property)?.maxGuests ?? null)) next.numberOfGuests = ''
     const dates = e.target.name === 'checkInDate' || e.target.name === 'checkOutDate'

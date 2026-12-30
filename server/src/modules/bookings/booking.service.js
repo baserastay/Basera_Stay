@@ -11,7 +11,7 @@ import { indiaToday } from '../../utils/dates.js'
 import { activeBookings, bookable, nightsOf, setNoShow, takenMessage, wholePlace } from './booking.dates.js'
 import { noteBlocks } from './platform.js'
 import { commonStrictRules, mergeRules } from '../../utils/strictRules.js'
-import { directionsTo, learnPlaces } from '../../utils/directions.js'
+import { directionsTo } from '../../utils/directions.js'
 import { cleanPeople } from '../../utils/people.js'
 import { upiLink } from '../../utils/upi.js'
 import { extrasTotal } from '../../utils/extras.js'
@@ -40,8 +40,7 @@ const canPay = to => !!(to.upiId || to.qr)
 const qrOf = (b, p) => { const to = payTo(b, p); return b.status === 'cancelled' || b.noShowKept != null || b.balance <= 0 || ended(b) ? '' : to.qr || (to.upiId.includes('@') ? `/api/v1/bookings/pay/${b.pdfToken}/qr.png` : '') }
 const fullUrl = u => (u.startsWith('/') ? env.siteUrl + u : u)
 // the property as it is now: a map link added later also reaches old bookings
-const directionsFor = async p => { await learnPlaces([p?.mapUrl]); return directionsTo(p) }
-const messagesOf = async b => { const l = links(b), p = await propertyRepository.findByPublicId(b.propertyId), map = await directionsFor(p), to = payTo(b, p); return { ...bookingMessages(b, { pdf: l.pdf, ids: ended(b) ? '' : l.ids, map: map.url, pay: canPay(to) && !ended(b) ? l.pay : '', upi: to.upiId, qr: qrOf(b, p) && fullUrl(qrOf(b, p)) }), map, payTo: { ...to, qr: qrOf(b, p) } } }
+const messagesOf = async b => { const l = links(b), p = await propertyRepository.findByPublicId(b.propertyId), map = directionsTo(p), to = payTo(b, p); return { ...bookingMessages(b, { pdf: l.pdf, ids: ended(b) ? '' : l.ids, map: map.url, pay: canPay(to) && !ended(b) ? l.pay : '', upi: to.upiId, qr: qrOf(b, p) && fullUrl(qrOf(b, p)) }), map, payTo: { ...to, qr: qrOf(b, p) } } }
 /** Money of a booking for the WhatsApp messages (texts: lib/guestMessage.ts) */
 const moneyOf = (b, p) => { const to = payTo(b, p); return { total: b.total, token: b.tokenAmount, paid: b.paid, balance: Math.max(0, b.balance), price: priceLines(b), qr: qrOf(b, p), link: canPay(to) && !ended(b) ? links(b).pay : '', upi: to.upiId ? `${to.upiId}${to.upiName ? ` (${to.upiName})` : ''}` : '' } }
 const reminderOf = (b, p) => { const to = payTo(b, p); return reminderMessages(b, { ...to, qr: qrOf(b, p) && fullUrl(qrOf(b, p)), pay: canPay(to) && !ended(b) ? links(b).pay : '' }) }
@@ -60,7 +59,7 @@ async function openForIds(token) {
 }
 async function pdfOf(b) {
   const [{ contact }, p] = await Promise.all([settingsRepository.get(), propertyRepository.findByPublicId(b.propertyId)])
-  return { name: `Basera-Booking-${b.ref}.pdf`, data: await bookingPdf(b, { idLink: links(b).ids, place: p?.location ?? '', mapUrl: (await directionsFor(p)).url, pay: canPay(payTo(b, p)) && !ended(b) ? { link: links(b).pay, upi: payTo(b, p).upiId } : null, contact: { phone: contact.phones?.[0]?.number, email: contact.email } }) }
+  return { name: `Basera-Booking-${b.ref}.pdf`, data: await bookingPdf(b, { idLink: links(b).ids, place: p?.location ?? '', mapUrl: directionsTo(p).url, pay: canPay(payTo(b, p)) && !ended(b) ? { link: links(b).pay, upi: payTo(b, p).upiId } : null, contact: { phone: contact.phones?.[0]?.number, email: contact.email } }) }
 }
 // property name + code are copied into the booking, so an old booking never changes when the property does
 async function withProperty(data, old) {
@@ -182,9 +181,13 @@ export const bookingService = {
   },
   async removePayment(id, pid) { if (!(await repo.removePayment(id, pid))) throw ApiError.notFound('Payment not found'); queueDrive(); return this.detail(id) },
   async noShow(id, body) {
-    const b = await get(id)
-    if (b.status === 'cancelled') throw ApiError.badRequest('This booking is cancelled')
-    await tx(async () => { await setNoShow('bookings', b, b.total, body); await noteBooking(body.kept === null ? 'No-show undone' : 'Guest did not come', b, await get(id)) })
+    // locked like a new booking: undoing takes the nights again, and nobody may book them at that moment
+    await tx(async () => {
+      await lockDates((await get(id)).propertyId)
+      const b = await get(id)
+      if (b.status === 'cancelled') throw ApiError.badRequest('This booking is cancelled')
+      await setNoShow('bookings', b, b.total, body); await noteBooking(body.kept === null ? 'No-show undone' : 'Guest did not come', b, await get(id))
+    })
     queueDrive(); tellSites()
     return this.detail(id)
   },

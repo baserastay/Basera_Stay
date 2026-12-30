@@ -28,7 +28,7 @@ import PricingPanel from './PricingPanel'
 import { hasPricing, partKey, partProblem, pricingKey, pricingProblem, withPart, type PricePart } from '@/lib/pricing'
 import FinancePanel, { useDueNotes } from './FinancePanel'
 import ChannelPanel, { useChannelAlerts } from './ChannelPanel'
-import { BookingsPanel, loadBookingDates, useBookingDates, nightsOf, type BookingDates, type PropertyUpdate } from './BookingsPanel'
+import { BookingsPanel, useBookingDates, nightsOf, type BookingDates, type PropertyUpdate } from './BookingsPanel'
 import { DashboardPanel, UsersPanel, fmtDay, center } from './BackendPanels'
 import EnquiriesPanel from './EnquiriesPanel'
 import LeadsPanel, { useDueLeads } from './LeadsPanel'
@@ -913,7 +913,7 @@ function PaidExtrasEditor({ items, onChange, farm }: { farm: boolean; items: Pai
   )
 }
 
-function PropertyEditor({ p, set, change, onCopyAll, stayTypes, codePrefix, allProps, commonRules, onCommonRules, bookings, onBookings, liveProps, savedVersion, onNewBooking, onPricing }: { onPricing: () => void; onNewBooking: (start: BookingStart) => void; liveProps: PropertyItem[]; savedVersion?: string; bookings: BookingDates[]; onBookings: (v: BookingDates[]) => void; commonRules: string[]; onCommonRules: (v: string[]) => void; p: PropertyItem; set: (p: PropertyItem) => void; /** changes this property as it is by then, also when another one is open */ change: (fn: (p: PropertyItem) => PropertyItem) => void; onCopyAll?: (v: Listing[]) => void; stayTypes?: StayTypes; codePrefix?: string; allProps?: PropertyItem[] }) {
+function PropertyEditor({ p, set, change, onCopyAll, stayTypes, codePrefix, allProps, commonRules, onCommonRules, bookings, savedVersion, onPricing, onJump }: { onJump: (j: BookingJump) => void; onPricing: () => void; savedVersion?: string; bookings: BookingDates[]; commonRules: string[]; onCommonRules: (v: string[]) => void; p: PropertyItem; set: (p: PropertyItem) => void; /** changes this property as it is by then, also when another one is open */ change: (fn: (p: PropertyItem) => PropertyItem) => void; onCopyAll?: (v: Listing[]) => void; stayTypes?: StayTypes; codePrefix?: string; allProps?: PropertyItem[] }) {
   const f = <K extends keyof PropertyItem>(k: K, v: PropertyItem[K]) => set({ ...p, [k]: v })
   const priceLock = hasPricing(p) ? { readOnly: true, style: { background: '#f7f3ec' } } : undefined // the text follows Admin → Pricing
   // hotels: each room category has its own calendar (cal = its index); -1 = whole property (blocks every room)
@@ -922,7 +922,6 @@ function PropertyEditor({ p, set, change, onCopyAll, stayTypes, codePrefix, allP
   const uid = useId()
   const calIdx = cal < rooms.length ? cal : -1
   const dates = calIdx < 0 ? p.bookedDates : rooms[calIdx].bookedDates ?? []
-  const setDates = (v: string[]) => (calIdx < 0 ? f('bookedDates', v) : f('roomTypes', rooms.map((r, k) => (k === calIdx ? { ...r, bookedDates: v } : r))))
   const isHotelProp = isHotelStay(p) // the Room categories box is for hotels (or a property that already has rooms)
   const calName = calIdx < 0 ? (rooms.length ? 'the whole hotel (all rooms)' : 'this property') : `${rooms[calIdx].name || 'this room'}`
   return (
@@ -949,8 +948,8 @@ function PropertyEditor({ p, set, change, onCopyAll, stayTypes, codePrefix, allP
             </div>
           </div>
         )}
-        {rooms.length > 0 && <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 10px' }}>Editing the calendar of <b>{calName}</b>.{calIdx < 0 ? ' Dates blocked here are booked for every room.' : ' Guests see these dates as booked when they pick this room.'}</p>}
-        <AvailabilityPanel p={p} calName={calName} room={calIdx < 0 ? '' : rooms[calIdx].name} dates={dates} setDates={setDates} bookings={bookings} onBookings={onBookings} properties={liveProps} savedVersion={savedVersion} onNew={onNewBooking} />
+        {rooms.length > 0 && <p style={{ fontSize: 13, color: '#6b5e4b', margin: '0 0 10px' }}>Showing the calendar of <b>{calName}</b>.{calIdx < 0 ? ' Dates blocked for the whole hotel are booked for every room.' : ' Guests see these dates as booked when they pick this room.'}</p>}
+        <AvailabilityPanel p={p} room={calIdx < 0 ? '' : rooms[calIdx].name} dates={dates} bookings={bookings} savedVersion={savedVersion} onJump={onJump} />
       </div>
       {/* room categories: right under the calendar; a room tab shows only that room */}
       {(isHotelProp || rooms.length > 0) && <div style={{ ...S.card, ...(calIdx >= 0 ? { borderColor: G } : {}) }}><RoomTypesEditor items={p.roomTypes ?? []} property={p.id} meta={{ name: p.title, code: p.code }} only={calIdx} onShowAll={() => setCal(-1)} onChange={v => set(syncRooms(p, v))} onPhotos={(i, name, u) => change(x => addToRoom(x, i, name, u))} onPricing={onPricing} /></div>}
@@ -1050,7 +1049,8 @@ function PropertyEditor({ p, set, change, onCopyAll, stayTypes, codePrefix, allP
       <div style={S.card}>
         <h3 style={{ marginTop: 0 }}>Location map</h3>
         <Field label="Address / place for Google Map (if empty, the Location above is used)" value={p.mapQuery ?? ''} onChange={v => f('mapQuery', v)} />
-        <Field label="Google Maps link (optional, paste from Google Maps → Share → Copy link)" value={p.mapUrl ?? ''} onChange={v => f('mapUrl', v.trim())} inputProps={{ placeholder: 'https://maps.app.goo.gl/…', maxLength: 1000 }} />
+        <Field label="Google Maps link * (paste from Google Maps → Share → Copy link)" value={p.mapUrl ?? ''} onChange={v => f('mapUrl', v.trim())} inputProps={{ placeholder: 'https://maps.app.goo.gl/…', maxLength: 1000, required: true }} />
+        {!p.mapUrl?.trim() && <p style={{ color: '#b91c1c', fontSize: 13, margin: '8px 0 8px' }}>Required. Guests get exactly this link in the WhatsApp message, email and PDF.</p>}
         {!!p.mapUrl?.trim() && !isMapLink(p.mapUrl) && <p style={{ color: '#b91c1c', fontSize: 13, margin: '8px 0 8px' }}>Link must start with https://</p>}
         {isMapLink(p.mapUrl) && <a href={p.mapUrl!.trim()} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13, color: G }}>Test link ↗</a>}
         {p.mapQuery && <iframe title="map" src={`https://www.google.com/maps?q=${encodeURIComponent(p.mapQuery)}&output=embed`} style={{ width: '100%', height: 220, border: 0, borderRadius: 10, marginTop: 10 }} />}
@@ -1162,7 +1162,7 @@ export default function AdminPage() {
   const [jump, setJump] = useState<BookingJump | null>(null)
   const pickTab = (k: Tab) => { if (k === tab) return; void leaveTo(() => { setTab(k); if (k === 'drafts') void drafts.load() }) }
   const toBookings = (j: BookingJump) => { void leaveTo(() => { setJump(j); setSel(null); setTab('bookings') }) }
-  const [bookingDates, setBookingDates] = useBookingDates(!!authed && (tab === 'properties' || tab === 'pricing') && tab)
+  const [bookingDates] = useBookingDates(!!authed && (tab === 'properties' || tab === 'pricing') && tab)
   useTabFill()
   const [kindFilter, setKindFilter] = useState<'all' | StayKind>('all')
   const guestFilter: string = '' // the admin list has no guests filter: every property is shown
@@ -1322,7 +1322,7 @@ export default function AdminPage() {
   // The version moves on only if nobody else saved in between (else the usual "changed elsewhere" check still works).
   const fromBooking = (u: PropertyUpdate) => {
     if (!u) return
-    const fix = (x: SiteContent): SiteContent => ({ ...x, ...(x.version === u.from && { version: u.version }), ...(u.strictRules && { strictRules: { ...x.strictRules, ...u.strictRules } }), properties: x.properties.map(p => (p.id === u.id ? { ...p, ...u.fields, ...(u.unblocked && { bookedDates: p.bookedDates.filter(d => !u.unblocked!.includes(d)) }) } : p)) })
+    const fix = (x: SiteContent): SiteContent => ({ ...x, ...(x.version === u.from && { version: u.version }), ...(u.strictRules && { strictRules: { ...x.strictRules, ...u.strictRules } }), properties: x.properties.map(p => (p.id === u.id ? { ...p, ...u.fields, ...(u.unblocked && (u.room ? { roomTypes: p.roomTypes?.map(r => (r.name === u.room ? { ...r, bookedDates: r.bookedDates?.filter(d => !u.unblocked!.includes(d)) } : r)) } : { bookedDates: p.bookedDates.filter(d => !u.unblocked!.includes(d)) })) } : p)) })
     if (saved.current) saved.current = fix(saved.current)
     history.current = history.current.map(fix)
     setC(x => (x ? fix(x) : x))
@@ -1414,6 +1414,11 @@ export default function AdminPage() {
       setTab('properties'); setSel(p.id)
       return `Not saved — “${(p.cardTitle || p.title || `property #${g + 1}`).trim()}” needs the maximum number of guests (Guests field, e.g. “Up to 15 Guests”), or leave it empty.`
     }
+    // closing dates or hiding a property must never wait for its map link
+    const onlyClosed = (p: SiteContent['properties'][number], old?: SiteContent['properties'][number]) => {
+      const rest = (q: SiteContent['properties'][number]) => JSON.stringify({ ...q, hidden: false, bookedDates: [], roomTypes: q.roomTypes?.map(r => ({ ...r, bookedDates: [] })) })
+      return !!old && (p.hidden || !old.hidden) && rest(p) === rest(old)
+    }
     for (const p of x.properties.filter(edited)) {
       const old = saved.current?.properties.find(o => o.id === p.id), name = (p.cardTitle || p.title).trim(), rooms = (p.roomTypes ?? []).map(r => r.name.trim().toLowerCase())
       const wrong = p.caretakerPhone && p.caretakerPhone !== old?.caretakerPhone && !isPhoneText(p.caretakerPhone) ? `Caretaker number: ${CARETAKER_WRONG.toLowerCase()}`
@@ -1428,6 +1433,7 @@ export default function AdminPage() {
         : (hasPricing(p) || (old && hasPricing(old))) && (!old || partKey(p, 'default') !== partKey(old, 'default')) && partProblem(p, 'default') ? 'ROWS'
         : (!old || partKey(p, 'calendar') !== partKey(old, 'calendar')) && partProblem(p, 'calendar', old) ? 'NIGHTS'
         : (p.price !== old?.price && !okPrice(p.price)) || (p.cardPrice !== old?.cardPrice && !okPrice(p.cardPrice)) ? PRICE_WRONG
+        : !p.mapUrl?.trim() && !onlyClosed(p, old) ? 'add the Google Maps link (Location map). Guests get it in the WhatsApp message, email and PDF'
         : p.mapUrl?.trim() && p.mapUrl !== old?.mapUrl && !isMapLink(p.mapUrl) ? 'the Google Maps link must start with https://' : ''
       if (wrong === 'PRICING') { setSel(null); setTab('pricing'); return `Not saved — “${name}”: ${pricingProblem(p)}.` }
       if (wrong === 'NIGHTS') { setSel(null); setTab('pricing'); return `Not saved — “${name}”: ${partProblem(p, 'calendar', old)}.` }
@@ -2063,7 +2069,7 @@ export default function AdminPage() {
                 <button className="ab ab-primary" disabled={saving} onClick={() => save()}><Icon d={IC.save} />{saving ? 'Saving…' : 'Save changes'}</button>
               </div>
             )}
-            <PropertyEditor key={prop.id} p={prop} set={np => setProp(np, prop)} change={fn => update(c => ({ ...c, properties: c.properties.map(x => (x.id === prop.id ? fn(x) : x)) }))} bookings={bookingDates.filter(b => b.propertyId === prop.id && b.checkOut >= new Date().toLocaleDateString('en-CA'))} onBookings={setBookingDates} liveProps={c.properties} savedVersion={c.version} onPricing={() => { void leaveTo(() => { setSel(null); setPriceFirst(prop.id); setTab('pricing'); window.scrollTo({ top: 0 }) }) }} onNewBooking={start => toBookings({ start })} commonRules={commonStrictRules(c.strictRules)[codeLetters(prop)]}
+            <PropertyEditor key={prop.id} p={prop} set={np => setProp(np, prop)} change={fn => update(c => ({ ...c, properties: c.properties.map(x => (x.id === prop.id ? fn(x) : x)) }))} bookings={bookingDates.filter(b => b.propertyId === prop.id && b.checkOut >= new Date().toLocaleDateString('en-CA'))} savedVersion={c.version} onJump={toBookings} onPricing={() => { void leaveTo(() => { setSel(null); setPriceFirst(prop.id); setTab('pricing'); window.scrollTo({ top: 0 }) }) }} commonRules={commonStrictRules(c.strictRules)[codeLetters(prop)]}
               onCommonRules={v => { const k = codeLetters(prop); update(c => ({ ...c, strictRules: { ...commonStrictRules(c.strictRules), [k]: v } })) }} stayTypes={c.stayTypes} codePrefix={c.contact.codePrefix} allProps={[...c.properties, ...(c.trash ?? [])]} onCopyAll={v => update(c => ({ ...c, properties: c.properties.map(x => ({ ...x, listings: v.map(l => ({ ...l })) })) }))} />
             {dirty && <div style={{ height: 90 }} aria-hidden="true" />}{/* room so the floating bar never covers the last fields */}
           </div>

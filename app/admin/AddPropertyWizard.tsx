@@ -355,7 +355,8 @@ export default function AddPropertyWizard({ newId, draftId, draft, onDraft, onCa
         const sizes: [string, string][] = [['bedrooms', isAirbnb && d.bedrooms === '0' ? 'Enter at least 1. A studio counts as 1' : between(d.bedrooms, 0, 50)], ['bathrooms', between(d.bathrooms, 0, 50)], ['beds', d.beds ? between(d.beds, 0, 200) : '']]
         for (const [k, m] of sizes) if (m) e[k] = m
       }
-      if (d.mapUrl.trim() && !(isMapLink(d.mapUrl) && isFullLink(d.mapUrl))) e.mapUrl = 'This is not a complete link. Google Maps → Share → Copy link'
+      if (!d.mapUrl.trim()) e.mapUrl = 'Paste the Google Maps link. Google Maps → Share → Copy link'
+      else if (!(isMapLink(d.mapUrl) && isFullLink(d.mapUrl))) e.mapUrl = 'This is not a complete link. Google Maps → Share → Copy link'
       if (codeBad) e.code = codeBad
       else { const taken = codeTakenBy(codeShown, { id: newId }, existing, codePrefix); if (taken) e.code = `${codeShown} is already used by “${taken}”. Choose a different code.` }
     }
@@ -593,9 +594,9 @@ export default function AddPropertyWizard({ newId, draftId, draft, onDraft, onCa
                 <small>Leave empty to hide the map on the property page</small>
                 <Err k="mapQuery" />
               </label>
-              <label className="full">Google Maps link <span className="opt">optional</span>
+              <label className="full">Google Maps link *
                 <input value={d.mapUrl} placeholder="https://maps.app.goo.gl/… (Google Maps → Share → Copy link)" onChange={e => set({ mapUrl: linkIn(e.target.value) })} onBlur={() => { if (/^[\w-]+(\.[\w-]+)+(\/|$)/.test(d.mapUrl)) set({ mapUrl: 'https://' + d.mapUrl }) }} className={errors.mapUrl ? 'bad' : ''} autoCapitalize="none" spellCheck={false} maxLength={2000} />
-                <small>Guests who open the map get directions to this exact spot.{isMapLink(d.mapUrl) && <> <a href={d.mapUrl} target="_blank" rel="noopener noreferrer">Test link ↗</a></>}</small>
+                <small>Guests get exactly this link in the WhatsApp message, email and PDF.{isMapLink(d.mapUrl) && <> <a href={d.mapUrl} target="_blank" rel="noopener noreferrer">Test link ↗</a></>}</small>
                 {isFullLink(d.mapUrl) && (!isGoogle(d.mapUrl) || /\/maps\/embed/.test(d.mapUrl)) && <small className="wz-warn">{isGoogle(d.mapUrl) ? 'This is an embed code. In Google Maps use Share → Copy link instead.' : 'This does not look like a Google Maps link. Check it with “Test link”.'}</small>}
                 <Err k="mapUrl" />
               </label>

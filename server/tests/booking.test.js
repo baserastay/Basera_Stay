@@ -344,7 +344,8 @@ test('guest did not come: dates are free, only the kept money counts, and it can
     if (b === other) { assert.equal((await mark({ kept: 0 })).status, 400, 'not before the check-in day'); await sql('UPDATE platform_bookings SET "checkIn" = $2, "checkOut" = $3 WHERE id = $1', [b.id, day(-1), day(1)]) }
     for (const kept of [-1, 1.5, total + 1, 'x']) assert.equal((await mark({ kept })).status, 400, String(kept))
     assert.ok((await nights()).includes(day(0)))
-    assert.equal((await mark({ kept: 5000 })).body.data.noShowKept, 5000); assert.ok(!(await nights()).includes(day(0)))
+    assert.equal((await mark({ kept: null })).status, 400, 'nothing to undo'); assert.equal((await mark({ kept: 5000 })).body.data.noShowKept, 5000); assert.ok(!(await nights()).includes(day(0)))
+    assert.equal((await mark({ kept: 1 })).status, 400, 'a second admin does not change the amount unseen')
     // given to someone else meanwhile: undoing asks first
     await a.patch(`/api/v1/admin/properties/${p}`).send({ bookedDates: [day(0)] }); assert.equal((await mark({ kept: null })).status, 409)
     await a.patch(`/api/v1/admin/properties/${p}`).send({ bookedDates: [] })
@@ -358,6 +359,7 @@ test('guest did not come: dates are free, only the kept money counts, and it can
   }
   assert.equal((await a.patch(`/api/v1/admin/bookings/${own.id}/status`).send({ status: 'cancelled' })).body.data.noShowKept ?? null, null)
   assert.equal((await a.patch(`/api/v1/admin/bookings/${own.id}/no-show`).send({ kept: 0 })).status, 400, 'cancelled')
+  await sql(`UPDATE platform_bookings SET status = 'cancelled', "noShowKept" = NULL WHERE id = $1`, [other.id]); assert.equal((await a.patch(`/api/v1/admin/platform-bookings/${other.id}/no-show`).send({ kept: 0 })).status, 400, 'cancelled on the platform')
   assert.equal((await request(app).patch(`/api/v1/admin/platform-bookings/${other.id}/no-show`).send({ kept: 0 })).status, 401)
 })
 
@@ -645,23 +647,61 @@ test('UPI: fixed per property or only for one booking; Make Payment in the messa
   await a.put(`/api/v1/admin/properties/${p}`).send({ upiId: 'secret@upi' }); for (const u of ['/api/content', '/api/v1/properties', `/api/v1/properties/${p}`]) assert.ok(!(await request(app).get(u)).text.match(/secret@upi|upiId|upiName/), u)
 })
 
-test('map links: directions to the place behind the link; only Google is asked, once', async () => {
-  const { directionsTo, learnPlaces, maps, placeOf } = await import('../src/utils/directions.js'), D = 'https://www.google.com/maps/dir/?api=1&destination=', to = x => decodeURIComponent(directionsTo(x).url.replace(D, ''))
-  assert.equal(to({ mapUrl: 'https://www.google.com/maps/place/Aravali+Farm/@28.29,76.92,17z/data=!3m1!4b1!4m6!3m5!1s0x39:0x28!8m2!3d28.2918214!4d76.925932' }), '28.2918214,76.925932')
-  assert.equal(to({ mapUrl: 'https://www.google.com/maps/place/Aravali+Farm/', mapQuery: 'Para , Manesar' }), 'Aravali Farm, Para, Manesar'); assert.equal(to({ mapUrl: 'https://maps.google.com/?q=28.1,76.2' }), '28.1,76.2')
-  const dir = 'https://www.google.com/maps/dir//Farm/'; assert.equal(directionsTo({ mapUrl: dir }).url, dir); assert.equal(placeOf('https://evil.test/maps/place/X'), null); assert.equal(directionsTo({ mapUrl: 'https://other.test/x' }).url, 'https://other.test/x')
-  const asked = [], reply = { 'https://maps.app.goo.gl/one': 'https://www.google.com/maps/place/X/data=!3d1.5!4d2.5', 'https://share.google/two': 'https://www.google.com/share.google?q=two', 'https://maps.app.goo.gl/bad': 'https://evil.test/' }
-  maps.fetch = async u => { asked.push(u); return { ok: true, headers: { get: () => reply[u] ?? null }, text: async () => '<a href="/search?q=Aravali+Farm&amp;x=1">' } }
-  try {
-    await learnPlaces([...Object.keys(reply), 'https://evil.test/', '', undefined]); assert.ok(!asked.some(u => u.includes('evil')))
-    assert.equal(to({ mapUrl: 'https://maps.app.goo.gl/one', location: 'Y' }), '1.5,2.5'); assert.equal(to({ mapUrl: 'https://share.google/two', location: 'Manesar' }), 'Aravali Farm, Manesar')
-    assert.equal(directionsTo({ mapUrl: 'https://maps.app.goo.gl/bad', location: 'Manesar' }).url, 'https://maps.app.goo.gl/bad', 'not readable: the exact link, not a vague address')
-    const n = asked.length; await learnPlaces(Object.keys(reply)); assert.equal(asked.length, n)
-    // saved in the admin: the website and the messages have it at once
-    const p = (await a.post('/api/v1/admin/properties').send({ title: 'Map Farm', location: 'Manesar', mapUrl: 'https://maps.app.goo.gl/one' })).body.data.id
-    const site = (await request(app).get('/api/content')).body.properties.find(x => x.id === p); assert.equal(site.directionsUrl, `${D}1.5%2C2.5`)
-    const m = (await a.post('/api/v1/admin/bookings').send(body({ propertyId: p }))).body.data.booking; assert.deepEqual(m.map, { url: site.directionsUrl, exact: true }); assert.ok(m.messages.whatsapp.includes(m.map.url))
-    // the admin page sends the field back with a save: not stored, not refused
-    const c = (await a.get('/api/content')).body; assert.ok(c.properties[0].directionsUrl); assert.equal((await a.put('/api/content').send(c)).status, 200)
-  } finally { maps.fetch = null }
+test('map links: guests get the link the admin pasted, unchanged, everywhere; it cannot be emptied', async () => {
+  const { directionsTo } = await import('../src/utils/directions.js'), url = 'https://share.google/two'
+  for (const u of [url, 'https://www.google.com/maps/place/Aravali+Farm/@28.29,76.92,17z', 'https://maps.app.goo.gl/one']) assert.deepEqual(directionsTo({ mapUrl: u, mapQuery: 'Para , Manesar' }), { url: u, exact: true })
+  const p = (await a.post('/api/v1/admin/properties').send({ title: 'Map Farm', location: 'Manesar', mapQuery: 'Near Manesar, Para', mapUrl: url })).body.data.id
+  assert.equal((await request(app).get('/api/content')).body.properties.find(x => x.id === p).directionsUrl, url)
+  const m = (await a.post('/api/v1/admin/bookings').send(body({ propertyId: p }))).body.data.booking; assert.deepEqual(m.map, { url, exact: true })
+  for (const t of [m.messages.whatsapp, m.messages.emailText, m.messages.emailHtml]) { assert.ok(t.includes(url)); assert.ok(!t.includes('maps/dir')) }
+  // the admin page sends directionsUrl back with a save: not stored, not refused
+  const c = (await a.get('/api/content')).body; assert.equal((await a.put('/api/content').send(c)).status, 200)
+  const bad = (await a.get('/api/content')).body; bad.properties.find(x => x.id === p).mapUrl = ''; assert.equal((await a.put('/api/content').send(bad)).status, 400)
+  assert.equal((await a.patch(`/api/v1/admin/properties/${p}`).send({ mapUrl: '' })).status, 400)
+})
+
+test('dates blocked by hand become available from Bookings: only the dates sent, never a booking, admins only', async () => {
+  const { propertyRepository } = await import('../src/modules/properties/property.repository.js')
+  const U = '/api/v1/admin/platform-bookings/free-dates', body = { propertyId: '9301', dates: ['2036-02-02'] }
+  await propertyRepository.create({ publicId: '9301', title: 'Free Dates', code: 'FM931', bookedDates: ['2036-02-01', '2036-02-02', '2036-02-03'], roomTypes: [{ name: 'Deluxe', bookedDates: ['2036-02-02', '2036-02-05'] }] })
+  const now = async () => { const p = await propertyRepository.findByPublicId('9301'); return [p.bookedDates, p.roomTypes[0].bookedDates] }
+  assert.equal((await request(app).post(U).send(body)).status, 401)
+  for (const bad of [{ dates: [] }, { dates: ['2036-02-31'] }, { propertyId: '' }, { extra: 1 }]) assert.equal((await a.post(U).send({ ...body, ...bad })).status, 400, JSON.stringify(bad))
+  assert.equal((await a.post(U).send({ ...body, propertyId: '999999' })).status, 404)
+  const r = await a.post(U).send(body); assert.equal(r.status, 200); assert.deepEqual(r.body.data.unblocked, ['2036-02-02']); assert.equal(Number(r.body.data.version), Number(r.body.data.from) + 1)
+  assert.deepEqual(await now(), [['2036-02-01', '2036-02-03'], ['2036-02-02', '2036-02-05']], 'the room keeps its own')
+  assert.equal((await a.post(U).send(body)).status, 400, 'not blocked any more')
+  assert.equal((await a.post(U).send({ ...body, room: 'Suite' })).status, 400, 'no such room')
+  assert.equal((await a.post(U).send({ ...body, room: 'Deluxe' })).status, 200); assert.deepEqual(await now(), [['2036-02-01', '2036-02-03'], ['2036-02-05']])
+  // two admins at the same moment: both dates go, nothing is written back
+  const both = await Promise.all(['2036-02-01', '2036-02-03'].map(d => a.post(U).send({ ...body, dates: [d] }))); assert.deepEqual(both.map(x => x.status), [200, 200]); assert.deepEqual(await now(), [[], ['2036-02-05']])
+})
+
+test('cancelled bookings and no-shows of all properties, for admins only', async () => {
+  const U = '/api/v1/admin/platform-bookings', names = async () => (await a.get(U + '/off')).body.data.map(b => [b.guestName, b.status, b.noShowKept]).filter(x => x[0].startsWith('Off '))
+  assert.equal((await request(app).get(U + '/off')).status, 401)
+  const own = (await a.post('/api/v1/admin/bookings').send(body({ guestName: 'Off Cancelled', checkIn: '2037-05-01', checkOut: '2037-05-02' }))).body.data.booking
+  const add = x => a.post(U).send({ propertyId: pid, platform: 'Airbnb', amount: 5000, commission: 0, allowOverlap: true, ...x }), day = new Date(Date.now() - 864e5).toISOString().slice(0, 10), after = new Date().toISOString().slice(0, 10)
+  const gone = (await add({ guestName: 'Off Missing', checkIn: day, checkOut: after })).body.data; assert.equal((await add({ guestName: 'Off Normal', checkIn: '2037-05-05', checkOut: '2037-05-06' })).status, 201)
+  assert.deepEqual(await names(), [])
+  assert.equal((await a.patch(`/api/v1/admin/bookings/${own.id}/status`).send({ status: 'cancelled' })).status, 200); assert.equal((await a.patch(`${U}/${gone.id}/no-show`).send({ kept: 700 })).status, 200)
+  assert.deepEqual(await names(), [['Off Cancelled', 'cancelled', null], ['Off Missing', 'confirmed', 700]], 'latest check-in first')
+  await a.patch(`${U}/${gone.id}/no-show`).send({ kept: null, allowOverlap: true }); assert.deepEqual((await names()).map(x => x[0]), ['Off Cancelled'])
+})
+
+test('platform booking: cancel keeps it, undo takes the dates again; one cancelled by the site itself stays cancelled', async () => {
+  const U = '/api/v1/admin/platform-bookings', p = (await a.post('/api/v1/admin/properties').send({ title: 'Undo Farm', location: 'Gurgaon', price: '₹1' })).body.data.id
+  const add = x => a.post(U).send({ propertyId: p, platform: 'Airbnb', guestName: 'Undo Guest', checkIn: '2038-01-10', checkOut: '2038-01-12', amount: 5000, commission: 0, ...x })
+  const nights = async () => (await request(app).get('/api/content')).body.properties.find(x => x.id === p).bookedDates, set = (id, b) => a.patch(`${U}/${id}/status`).send(b)
+  const { id } = (await add()).body.data
+  assert.equal((await request(app).patch(`${U}/${id}/status`).send({ status: 'cancelled' })).status, 401); assert.equal((await set(id, { status: 'x' })).status, 400); assert.equal((await set('0'.repeat(24), { status: 'cancelled' })).status, 404)
+  const c = await set(id, { status: 'cancelled' }); assert.deepEqual([c.status, c.body.data.status, c.body.data.extFreed], [200, 'cancelled', false]); assert.deepEqual(await nights(), [])
+  assert.equal((await set(id, { status: 'cancelled' })).status, 200, 'twice does no harm'); assert.equal((await a.patch(`${U}/${id}/no-show`).send({ kept: 0 })).status, 400)
+  const two = (await add({ guestName: 'Second', checkIn: '2038-01-11' })).body.data
+  assert.equal((await set(id, { status: 'confirmed' })).status, 409); assert.deepEqual(await nights(), ['2038-01-11'])
+  assert.equal((await a.delete(`${U}/${two.id}`)).status, 204); assert.equal((await set(id, { status: 'confirmed' })).status, 200); assert.deepEqual(await nights(), ['2038-01-10', '2038-01-11'])
+  // came in by itself: cancelled here = can be undone; cancelled there = not
+  await sql(`UPDATE platform_bookings SET "extId" = 'ext-undo', "extProvider" = 'ical' WHERE id = $1`, [id])
+  assert.equal((await set(id, { status: 'cancelled' })).body.data.extFreed, true); const back = (await set(id, { status: 'confirmed' })).body.data; assert.deepEqual([back.status, back.extFreed], ['confirmed', false])
+  await sql(`UPDATE platform_bookings SET status = 'cancelled' WHERE id = $1`, [id]); const no = await set(id, { status: 'confirmed' }); assert.equal(no.status, 400); assert.match(JSON.stringify(no.body), /cancelled on Airbnb itself/)
 })

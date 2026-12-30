@@ -68,10 +68,13 @@ export async function withBookingDates(props) {
 export const noShowBody = z.object({ kept: z.number().int('Enter a whole number').min(0, 'The amount cannot be negative').max(100_000_000).nullable(), allowOverlap: z.boolean().default(false) }).strict()
 /** Guest did not come / undo, for a row of "bookings" or "platform_bookings" */
 export async function setNoShow(table, b, total, { kept, allowOverlap }) {
+  if (b.status === 'cancelled') throw ApiError.badRequest('This booking is cancelled')
   if (kept !== null) {
+    if (b.noShowKept != null) throw ApiError.badRequest('This booking is already marked as a no-show. To change the amount, undo the no-show first and mark it again.')
     if (b.checkIn > indiaToday()) throw ApiError.badRequest('A no-show can be marked from the check-in day on. To free the dates earlier, cancel or remove the booking.')
     if (kept > total) throw ApiError.badRequest('The amount you keep cannot be more than the booking amount')
-  } else if (b.noShowKept != null && !allowOverlap) {
+  } else if (b.noShowKept == null) throw ApiError.badRequest('This booking is not marked as a no-show any more. Open it again to see how it is now.')
+  else if (!allowOverlap) {
     const p = await propertyRepository.findByPublicId(b.propertyId), m = p && await takenMessage(p, b, b.id)
     if (m) throw ApiError.conflict(m)
   }

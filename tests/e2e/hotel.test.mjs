@@ -13,7 +13,7 @@ test('hotel: listed from the admin panel, then on the website', async () => {
   // started as a farmhouse, with an own amenity: nothing of it is lost when it becomes a hotel
   await step('Details'); await w.getByLabel('Add your own amenity').fill('Rooftop cafe'); await w.getByLabel('Add your own amenity').press('Enter'); await step('Basics')
   await w.locator('.wz-type', { hasText: /Hotel$/ }).click()
-  await w.getByLabel(/^Property name/).fill(TITLE); await w.getByLabel(/^Location shown/).fill('Sector 62, Noida')
+  await w.getByLabel(/^Property name/).fill(TITLE); await w.getByLabel(/^Location shown/).fill('Sector 62, Noida'); await w.getByLabel(/^Google Maps link/).fill('https://maps.app.goo.gl/e2e')
   assert.equal(await w.getByLabel(/price per night/i).count(), 0, 'prices of a hotel are in Pricing')
   await step('Rules'); const answers = () => w.locator('textarea').evaluateAll(l => l.map(e => e.value)); assert.ok((await answers()).some(a => /accommodates 2 guests/.test(a)))
   await w.getByLabel('FAQ 1 answer').fill('From noon.'); await step('Basics'); await f('Deluxe number of people').fill('3'); await step('Rules')

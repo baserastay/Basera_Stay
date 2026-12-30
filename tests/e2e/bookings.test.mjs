@@ -27,7 +27,8 @@ test('booking: form → PDF and links → guest uploads ID → admin sees it', a
   if (process.env.STRICT_SHOT) await page.getByRole('region', { name: 'Rules', exact: true }).evaluate(e => e.scrollIntoView({ block: 'end' })); await shot(page, 'b-rules.png')
   await f('Wi-Fi password *').fill('CHANGED-IN-BOOKING')
   await f('Guest name *').fill('Asha Verma'); await f('Mobile number (WhatsApp) *').fill('98765 43210'); await f('Aadhaar number *').fill('123456789012')
-  await f('Email *').fill('asha@example.test')
+  // copied from WhatsApp: hidden characters come along and must not block the form
+  await f('Email *').fill('\u202aasha@\u200bexample.test\u202c'); assert.equal(await f('Email *').inputValue(), 'asha@example.test'); assert.ok(await f('Email *').evaluate(e => e.checkValidity()))
   await page.getByRole('button', { name: '+ Add email (CC)' }).click(); await page.keyboard.type('ravi@example.test'); await page.getByRole('button', { name: '+ Add email (CC)' }).click(); await page.getByRole('button', { name: '+ Add number' }).click(); await page.keyboard.type('98111 11111'); await page.getByRole('region', { name: 'Guest' }).first().scrollIntoViewIfNeeded(); await shot(page, 'b-people.png')
   await f('Check-in date *').fill('2035-01-10'); await f('Check-out date *').fill('2035-01-11'); await f('People coming *').fill('3'); await f('People staying *').fill('4')
   await page.getByText('People staying cannot be more than people coming.').waitFor()
@@ -64,12 +65,12 @@ test('booking: form → PDF and links → guest uploads ID → admin sees it', a
   const see = page.getByRole('group', { name: 'See it before you send' })
   for (const [n, text] of [['WhatsApp', 'We look forward to hosting you'], ['Email', 'Greetings from Basera Stay']]) {
     const [tab] = await Promise.all([page.waitForEvent('popup'), see.getByRole('link', { name: n }).click()]); await tab.getByText(text).waitFor()
-    assert.ok(await tab.locator(`a[href="${got[0]}"]`).count(), n + ': PDF link'); assert.equal(await tab.locator('a[href*="google.com/maps"]').count(), 1, n + ': location link'); assert.ok(await tab.locator('a[href*="/guest-id/"]').count(), n + ': ID link')
+    assert.ok(await tab.locator(`a[href="${got[0]}"]`).count(), n + ': PDF link'); assert.equal(await tab.locator(`a[href="${p0.mapUrl}"]`).count(), 1, n + ': location link'); assert.ok(await tab.locator('a[href*="/guest-id/"]').count(), n + ': ID link')
     if (n === 'Email') { await tab.getByText(got[3]).waitFor(); assert.ok(await tab.locator('img').evaluate(i => i.complete && i.naturalWidth > 0), 'logo shows') } else assert.equal(await tab.getByText('*Booking').count(), 0, 'bold, not stars')
     for (const [w, k] of [[1000, 'd'], [390, 'm']]) { await tab.setViewportSize({ width: w, height: 900 }); assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${n} fits ${w}`); if (process.env.STRICT_SHOT) await tab.screenshot({ path: `${process.env.STRICT_SHOT}/see-${n}-${k}.png`, fullPage: true }) }
     await tab.close()
   }
-  await page.getByText('has no exact Google Maps link').waitFor(); assert.match(await page.getByLabel('Location link', { exact: true }).inputValue(), /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=/)
+  assert.equal(await page.getByText('has no exact Google Maps link').count(), 0); assert.equal(await page.getByLabel('Location link', { exact: true }).inputValue(), p0.mapUrl, 'the pasted link, unchanged')
   assert.match(await see.getByRole('link', { name: 'PDF' }).getAttribute('href'), /\/pdf$/)
   await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(300); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390), 'fits a phone'); await shot(page, 'b-copy-m.png'); await page.setViewportSize({ width: 1366, height: 900 })
   const wa = decodeURIComponent(await page.getByRole('link', { name: 'Send on WhatsApp' }).getAttribute('href'))
@@ -101,27 +102,10 @@ test('booking: form → PDF and links → guest uploads ID → admin sees it', a
   await page.getByRole('button', { name: /edit property/i }).first().click()
   const line = page.getByRole('list', { name: 'Booked and blocked dates' }).getByRole('listitem').filter({ hasText: 'Asha Verma' })
   assert.match(await line.innerText(), /10 Jan 2035 to 11 Jan 2035[\s\S]*1 night[\s\S]*FM\d+-JAN-001[\s\S]*Added by E2E Admin/); await shot(page, 'b-calendar.png')
-  // booked night → warning → open on the website → booked again
-  const jan = page.getByRole('region', { name: 'Availability calendar' }).getByRole('button', { name: /^10 Jan 2035/ })
-  const later = page.getByRole('region', { name: 'Availability calendar' }).getByRole('button', { name: 'Month after' })
-  for (let i = 0; i < 120 && !(await jan.count()); i++) await later.evaluate(b => b.click())
-  const pop = page.getByRole('dialog', { name: 'This date is already booked' })
-  await page.getByRole('button', { name: 'Block these dates' }).click(); await page.getByText('Choose the From date first.').waitFor()
-  await page.getByLabel('From', { exact: true }).fill('2035-02-05'); await page.getByLabel('To', { exact: true }).fill('2035-02-01')
-  await page.getByRole('button', { name: 'Make available' }).click(); await page.getByText('The To date cannot be before the From date.').waitFor(); await shot(page, 'b-range.png')
-  await page.getByLabel('From', { exact: true }).fill(''); await page.getByLabel('To', { exact: true }).fill('')
-  await jan.click(); assert.match(await pop.innerText(), /10 Jan 2035[\s\S]*Asha Verma \(FM\d+-JAN-001\)[\s\S]*double booking/)
-  assert.ok(await pop.getByRole('button', { name: 'Keep booked' }).evaluate(e => e === document.activeElement), 'the safe answer has the focus')
-  if (process.env.STRICT_SHOT) { await page.screenshot({ path: path.join(process.env.STRICT_SHOT, 'pop.png') }); await page.setViewportSize({ width: 375, height: 700 }); await page.screenshot({ path: path.join(process.env.STRICT_SHOT, 'pop-m.png') }); await page.setViewportSize({ width: 1366, height: 768 }) }
-  await pop.getByRole('button', { name: 'Keep booked' }).click(); await pop.waitFor({ state: 'detached' }); assert.deepEqual(await nights(), ['2035-01-10'])
-  await jan.click(); await pop.waitFor(); await page.keyboard.press('Escape'); await pop.waitFor({ state: 'detached' })
-  await jan.click(); await pop.waitFor(); await page.mouse.click(5, 5); await pop.waitFor({ state: 'detached' }); assert.deepEqual(await nights(), ['2035-01-10'])
-  await jan.click(); await pop.getByRole('button', { name: 'Open this date' }).click()
-  const chip = page.getByRole('button', { name: 'Remove 10/01/2035: show it as booked again' })
-  await chip.waitFor(); assert.deepEqual(await nights(), []); await shot(page, 'b-opened.png')
-  await jan.click(); await chip.waitFor({ state: 'detached' }); assert.deepEqual(await nights(), ['2035-01-10'], 'clicking the day again closes it')
-  await jan.click(); await pop.getByRole('button', { name: 'Open this date' }).click(); await chip.waitFor()
-  await chip.click(); await chip.waitFor({ state: 'detached' }); assert.deepEqual(await nights(), ['2035-01-10'], 'removed from the booking line')
+  // the calendar there is only for looking
+  const cal = page.getByRole('region', { name: 'Availability calendar' }), jan = cal.getByRole('img', { name: /^10 Jan 2035, booked by Asha Verma/ })
+  for (let i = 0; i < 120 && !(await jan.count()); i++) await cal.getByRole('button', { name: 'Month after' }).evaluate(b => b.click())
+  await jan.waitFor(); await jan.click({ force: true }); assert.equal(await page.getByRole('dialog').count(), 0); assert.deepEqual(await nights(), ['2035-01-10'])
   // the property has it too, and saving another edit is not mistaken for "changed elsewhere"
   const wifi = page.getByRole('region', { name: 'Wi-Fi' }); assert.equal(await wifi.getByLabel('Wi-Fi password').inputValue(), 'CHANGED-IN-BOOKING')
   await wifi.getByLabel('Wi-Fi name').fill('E2E-NET-2'); await page.locator('button.hb-save').click(); await page.getByText('Saved ✓').first().waitFor()
