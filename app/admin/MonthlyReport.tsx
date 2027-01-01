@@ -29,6 +29,8 @@ const groups = (list: Row[], key: (r: Row) => string) => {
   for (const r of list) m.set(key(r), [...(m.get(key(r)) ?? []), r])
   return Array.from(m.values()).map(rows => ({ rows, amount: sum(rows, paid), keep: sum(rows, keeps), nights: sum(rows, nights) })).sort((a, b) => b.amount - a.amount)
 }
+/** one line of the month by month table */
+const figures = (list: Row[]) => ({ bookings: list.length, nights: sum(list, nights), amount: sum(list, paid), commission: sum(list, r => paid(r) - keeps(r)), keep: sum(list, keeps), due: sum(list, r => Math.max(left(r) ?? 0, 0)) })
 /** round axis top: 1, 2 or 5 × 10ⁿ */
 const niceTop = (n: number) => { const p = 10 ** Math.floor(Math.log10(Math.max(n, 1000))); return [1, 2, 5, 10].map(k => k * p).find(x => x >= n)! }
 
@@ -78,6 +80,7 @@ export default function MonthlyReport({ ids, label, at, setAt }: { at: { y: numb
   const live = mine.filter(r => r.status === 'confirmed'), monthOf = (r: Row) => Number(r.checkIn.slice(5, 7)) - 1
   const all = mine.filter(r => monthOf(r) === at.m), rows = all.filter(r => r.status === 'confirmed'), cancelled = all.length - rows.length
   const year = MONTHS.map((_, i) => { const l = live.filter(r => monthOf(r) === i); return { amount: sum(l, paid), count: l.length } })
+  const months = MONTHS.map((name, m) => { const list = live.filter(r => monthOf(r) === m); return { name, m, ...figures(list), cancelled: mine.filter(r => r.status === 'cancelled' && monthOf(r) === m).length } }).filter(x => x.bookings || x.cancelled)
   const total = sum(rows, paid), commission = total - sum(rows, keeps), missing = rows.filter(gone).length, sources = groups(rows, r => r.source), perProp = groups(rows, r => r.propertyId)
   const monthName = `${MONTHS[at.m]} ${at.y}`
   const th: React.CSSProperties = { padding: '8px 10px', fontWeight: 600, fontSize: 12, color: INK, textAlign: 'left', whiteSpace: 'nowrap' }, td: React.CSSProperties = { padding: '11px 10px', verticalAlign: 'top' }
@@ -113,6 +116,19 @@ export default function MonthlyReport({ ids, label, at, setAt }: { at: { y: numb
               </li>)}
             </ul>}
           </div>
+        </div>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+            <h4 style={{ ...h, margin: 0, flex: '1 1 200px' }}>Month by month</h4>
+            <button type="button" className="ab" style={arrow} aria-label="Year before" onClick={() => step(-12)}>‹</button><b style={{ minWidth: 48, textAlign: 'center', fontSize: 15 }}>{at.y}</b><button type="button" className="ab" style={arrow} aria-label="Year after" onClick={() => step(12)}>›</button>
+          </div>
+          {!months.length ? <p style={{ margin: 0, color: INK, fontSize: 14 }}>No bookings with check-in in {at.y}.</p> : <div style={{ overflowX: 'auto' }} tabIndex={0} role="region" aria-label="Report month by month"><table className="t-cards" style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse', fontSize: 14 }}>
+            <thead><tr><th style={th}>Month</th>{['Bookings', 'Nights', 'Amount', 'Commission', 'You keep', 'Remaining balance'].map(t => <th key={t} style={{ ...th, ...num }}>{t}</th>)}</tr></thead>
+            <tbody>{[...months, { name: `Total ${at.y}`, m: -1, ...figures(live), cancelled: mine.length - live.length }].map(x => <tr key={x.m} style={{ borderTop: x.m < 0 ? '2px solid #d6cbb8' : '1px solid #f1ebe1', background: x.m === at.m ? '#f3f8f4' : undefined, fontWeight: x.m < 0 ? 700 : undefined }}>
+              <td className="all" style={td}>{x.m < 0 ? x.name : <button type="button" aria-pressed={x.m === at.m} title={`Show ${x.name} ${at.y}`} onClick={() => setAt(at.y, x.m)} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: '#1f3d2b', textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer' }}>{x.name}</button>}</td>
+              <td data-l="Bookings" style={{ ...td, ...num }}>{x.bookings}{x.cancelled > 0 && <div style={{ color: INK, fontSize: 13, fontWeight: 400 }}>+ {x.cancelled} cancelled</div>}</td><td data-l="Nights" style={{ ...td, ...num }}>{x.nights}</td><td data-l="Amount" style={{ ...td, ...num }}>{rupees(x.amount)}</td><td data-l="Commission" style={{ ...td, ...num }}>{rupees(x.commission)}</td><td data-l="You keep" style={{ ...td, ...num, fontWeight: x.m < 0 ? 700 : 600 }}>{rupees(x.keep)}</td><td data-l="Remaining balance" style={{ ...td, ...num }}>{rupees(x.due)}</td>
+            </tr>)}</tbody>
+          </table></div>}
         </div>
         {perProp.length > 1 && <div><h4 style={h}>By property</h4>
           <div style={{ overflowX: 'auto' }} tabIndex={0} role="region" aria-label="Report by property"><table className="t-cards" style={{ width: '100%', minWidth: 520, borderCollapse: 'collapse', fontSize: 14 }}>

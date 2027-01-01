@@ -145,3 +145,25 @@ test('messages to guests: added, changed, deleted, back to the original', async 
   const many = []; for (let i = 0; i < 21; i++) many.push((await a.post(M).send({ name: `m${i}`, text: 'x' })).status)
   assert.deepEqual([many.filter(x => x === 201).length, many.at(-1)], [20, 400])
 })
+
+test('guest of another site: stay details by email, nothing about money; refused when it makes no sense', async () => {
+  const S = '/api/v1/admin/platform-bookings', p = (await a.post('/api/v1/admin/properties').send({ title: 'Mail Farm – Basera', location: 'Sohna', code: 'FM077', houseRules: ['Music off at 10'], caretakerName: 'Ramesh', caretakerPhone: '90000 00009', wifiName: 'Farm', wifiPassword: 'pool-1', upiId: 'pay@okaxis', stayInfo: { address: 'Plot 7', speaker: 'JBL <Box>', note: 'Gate closes at 11', mapUrl: 'https://maps.app.goo.gl/own' } })).body.data.id
+  const make = async x => { const r = await a.post(S).send({ propertyId: p, platform: 'Airbnb', guestName: 'Site Guest', email: 'relay@guest.test', reference: 'HM123', guests: 4, checkIn: '2034-02-03', checkOut: '2034-02-05', amount: 9100, commission: 910, allowOverlap: true, ...x }); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body.data }
+  const b = await make({}), n = mails.length, row = async id => (await a.get(`/api/v1/admin/bookings/arrivals?from=2020-01-01`)).body.data.find(x => x.id === id)
+  // rules to choose from: what the guest owes is settled on the other site, so that one starts unticked
+  const { rules } = (await a.get(`${S}/${b.id}/email`)).body.data; assert.deepEqual(rules.find(r => /final amount/i.test(r.text))?.on, false); assert.deepEqual(rules.filter(r => /Music|vomiting/.test(r.text)).map(r => r.on), [true, true])
+  const add = { rules: ['Music off at 10 <b>', 'No pets'], note: 'Check-in from 1 PM\nCall before you come' }, page = { text: (await a.post(`${S}/${b.id}/email/preview`).send(add)).body.data.html }; assert.equal(mails.length, n, 'looking sends nothing')
+  for (const x of ['Music off at 10 &#60;b&#62;', 'No pets', 'Gate closes at 11<br><br>Check-in from 1 PM<br>Call before you come']) assert.ok(page.text.includes(x), x)
+  const plain = (await a.post(`${S}/${b.id}/email/preview`)).body.data.html; assert.ok(!/>Rules</.test(plain)); assert.equal((await a.post(`${S}/${b.id}/email/preview`).send({ note: 'x'.repeat(2001) })).status, 400)
+  for (const x of ['Site Guest', 'Mail Farm', '3 February 2034', '5 February 2034', 'HM123', 'Plot 7', 'Ramesh, 90000 00009', 'pool-1', 'JBL &#60;Box&#62;', 'Gate closes at 11', 'https://maps.app.goo.gl/own', 'relay@guest.test']) assert.ok(page.text.includes(x), x)
+  assert.ok(!/₹|9,?100|910\b|pay@okaxis|UPI|guest-id|Attached|undefined|null/.test(page.text.replace(/data:image[^"]+/g, '')), 'no money, PDF or ID link')
+  assert.equal((await row(b.id)).details.emailedAt, null)
+  assert.deepEqual((await a.post(`${S}/${b.id}/email`).send(add)).body.data, { sent: true, to: 'relay@guest.test', cc: [], refused: [] }); assert.equal(mails.length, n + 1); assert.ok(!/application\/pdf/.test(mails.at(-1))); assert.match(mails.at(-1), /No pets/)
+  assert.ok((await row(b.id)).details.emailedAt); assert.equal(+new Date((await a.get(`${S}/of/${p}`)).body.data.find(x => x.id === b.id).details.updatedAt), +new Date(b.updatedAt), 'the booking is not changed by it')
+  // other dates: the details have to go again
+  const { id: _i, ...now } = b; assert.equal((await a.put(`${S}/${b.id}`).send({ ...Object.fromEntries(['propertyId', 'platform', 'guestName', 'email', 'reference', 'guests', 'amount', 'commission'].map(k => [k, now[k]])), checkIn: '2034-02-04', checkOut: '2034-02-05', allowOverlap: true })).status, 200); assert.equal((await row(b.id)).details.emailedAt, null)
+  const m = mails.length, no = async (x, why) => { const r = await a.post(`${S}/${x.id}/email`); assert.equal(r.status, 400); assert.match(r.body.message ?? r.body.error, why) }
+  await no(await make({ email: '' }), /no email address/); await no(await make({ checkIn: '2020-01-01', checkOut: '2020-01-02' }), /stay is over/)
+  const off = await make({}); await a.patch(`${S}/${off.id}/status`).send({ status: 'cancelled' }); await no(off, /closed/); assert.equal(mails.length, m)
+  assert.equal((await request(app).post(`${S}/${b.id}/email`)).status, 401); assert.equal((await request(app).get(`${S}/${b.id}/email`)).status, 401)
+})

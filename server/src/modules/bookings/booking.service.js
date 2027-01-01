@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import QRCode from 'qrcode'
 import sharp from 'sharp'
+import { ID_LATER } from './booking.validation.js'
 import { bookingRepository as repo } from './booking.repository.js'
 import { lockDates, newId, tx } from '../../config/db.js'
 import { propertyRepository } from '../properties/property.repository.js'
@@ -9,8 +10,7 @@ import { ApiError } from '../../utils/ApiError.js'
 import { env } from '../../config/env.js'
 import { indiaToday } from '../../utils/dates.js'
 import { activeBookings, bookable, nightsOf, setNoShow, takenMessage, wholePlace } from './booking.dates.js'
-import { noteBlocks } from './platform.js'
-import { commonStrictRules, mergeRules } from '../../utils/strictRules.js'
+import { commonStrictRules, DEMO_DETAILS, mergeRules, ruleKey } from '../../utils/strictRules.js'
 import { directionsTo } from '../../utils/directions.js'
 import { cleanPeople } from '../../utils/people.js'
 import { upiLink } from '../../utils/upi.js'
@@ -20,8 +20,8 @@ import { KEEP_DAYS, driveOn, driveProblem, fileUrl, folderNameOf, folderUrl, que
 import { enqueue, queueOn, waitFor } from '../../utils/jobs.js'
 import { noteBooking, tellSites } from '../channels/channel.log.js'
 import { bookingPdf, rupees } from './booking.pdf.js'
-import { platformArrivals } from './platform.js'
-import { bookingMessages, priceLines, reminderMessages, emailHtml, previewPage, LOGO } from './booking.messages.js'
+import { markPlatformEmailed, noteBlocks, platformArrivals, platformBooking, platformService } from './platform.js'
+import { bookingMessages, priceLines, reminderMessages, emailHtml, platformMessages, previewPage, LOGO, stayLines } from './booking.messages.js'
 
 const MAX_IDS = 200 // per booking, whatever number of guests was entered
 // The group's links stop working 7 days after check-out, and at once when the booking is cancelled (the PDF still opens, marked cancelled)
@@ -40,7 +40,7 @@ const canPay = to => !!(to.upiId || to.qr)
 const qrOf = (b, p) => { const to = payTo(b, p); return b.status === 'cancelled' || b.noShowKept != null || b.balance <= 0 || ended(b) ? '' : to.qr || (to.upiId.includes('@') ? `/api/v1/bookings/pay/${b.pdfToken}/qr.png` : '') }
 const fullUrl = u => (u.startsWith('/') ? env.siteUrl + u : u)
 // the property as it is now: a map link added later also reaches old bookings
-const messagesOf = async b => { const l = links(b), p = await propertyRepository.findByPublicId(b.propertyId), map = directionsTo(p), to = payTo(b, p); return { ...bookingMessages(b, { pdf: l.pdf, ids: ended(b) ? '' : l.ids, map: map.url, pay: canPay(to) && !ended(b) ? l.pay : '', upi: to.upiId, qr: qrOf(b, p) && fullUrl(qrOf(b, p)) }), map, payTo: { ...to, qr: qrOf(b, p) } } }
+const messagesOf = async b => { const l = links(b), p = await propertyRepository.findByPublicId(b.propertyId), map = directionsTo(p), to = payTo(b, p); return { ...bookingMessages(b, { pdf: l.pdf, ids: ended(b) ? '' : l.ids, map: map.url, pay: canPay(to) && !ended(b) ? l.pay : '', upi: to.upiId, qr: qrOf(b, p) && fullUrl(qrOf(b, p)), stay: stayLines(b, p) }), map, payTo: { ...to, qr: qrOf(b, p) } } }
 /** Money of a booking for the WhatsApp messages (texts: lib/guestMessage.ts) */
 const moneyOf = (b, p) => { const to = payTo(b, p); return { total: b.total, token: b.tokenAmount, paid: b.paid, balance: Math.max(0, b.balance), price: priceLines(b), qr: qrOf(b, p), link: canPay(to) && !ended(b) ? links(b).pay : '', upi: to.upiId ? `${to.upiId}${to.upiName ? ` (${to.upiName})` : ''}` : '' } }
 const reminderOf = (b, p) => { const to = payTo(b, p); return reminderMessages(b, { ...to, qr: qrOf(b, p) && fullUrl(qrOf(b, p)), pay: canPay(to) && !ended(b) ? links(b).pay : '' }) }
@@ -88,6 +88,13 @@ function withPayments(data, old, by) {
   if (payments.reduce((n, p) => n + p.amount, data.tokenAmount) > data.finalAmount + extrasTotal(data.extras)) throw ApiError.badRequest('The money received cannot be more than the total to pay (final amount + extra amenities)')
   return { ...data, payments }
 }
+
+// ---- bookings from other sites: the row of platform.js takes the dates and counts in the reports, this booking belongs to it ----
+// usual timing per kind of property, same as in app/admin/BookingsPanel.tsx
+const USUAL = { AB: ['14:00', '11:00'], HL: ['12:00', '11:00'] }, FARM = ['13:00', '11:00']
+/** What the guest paid on the site. Not known = counted as paid: nobody is asked to pay twice */
+const paidThere = b => (b.paymentStatus === 'Pay at the property' ? 0 : b.paymentStatus === 'Partly paid' ? b.tokenAmount : b.finalAmount)
+const siteRow = b => ({ propertyId: b.propertyId, room: b.room ?? '', rooms: b.rooms ?? 1, paymentStatus: b.paymentStatus, platform: b.platform, reference: b.reference, guestName: b.guestName, phone: b.phone, email: b.email, guests: Math.max(b.visitors, b.staying), checkIn: b.checkIn, checkOut: b.checkOut, amount: b.finalAmount, commission: b.commission, notes: b.siteNotes })
 
 // Wi-Fi, caretaker and extra amenities: the last details entered are kept in the property too, so the next booking starts with them.
 // When a booking is edited only what was changed counts: an old booking never brings its old Wi-Fi back.
@@ -137,9 +144,13 @@ export const bookingService = {
   },
   async detail(id) { const b = await get(id); const m = await messagesOf(b); return { ...forAdmin(b), map: m.map, payTo: m.payTo, messages: { whatsapp: m.whatsapp, subject: m.email.subject, emailText: m.email.text, emailHtml: m.email.body }, photosDeleteOn: photosDeleteOn(b), ...(await idsOf(b)) } },
   async create({ allowOverlap, replacesBlock, keepRules, keepUpi, seenAt: _new, ...data }, by) {
+    if (data.platform) data.tokenAmount = paidThere(data)
     const full = cleanPeople(withPayments(await withProperty(data), null, by))
     // one after the other for the same property: two people saving at the same moment cannot take the same night
-    const b = await tx(async () => { await lockDates(full.propertyId); await checkFree(full, null, allowOverlap, replacesBlock); const x = await repo.create(full, by); await noteBooking('New booking', null, x); return x })
+    const b = await tx(async () => {
+      if (full.platform) return repo.create({ ...full, status: 'confirmed', platformId: (await platformService.create({ ...siteRow(full), allowOverlap, replacesBlock }, by)).id }, by)
+      await lockDates(full.propertyId); await checkFree(full, null, allowOverlap, replacesBlock); const x = await repo.create(full, by); await noteBooking('New booking', null, x); return x
+    })
     tellSites()
     queueDrive() // its folder with the PDF
     const propertyUpdate = await remember(full, null, { ...keepRules, upi: keepUpi, replacesBlock })
@@ -152,11 +163,19 @@ export const bookingService = {
     // the form holds the whole booking: saving an old copy would e.g. remove a payment somebody else has added since
     const sameAsSeen = at => { if (seenAt && (!at || seenAt !== new Date(at).toISOString())) throw ApiError.badRequest('This booking was changed by someone else after you opened it. Nothing was saved. Go back, open it again and repeat your change.') }
     sameAsSeen(old.updatedAt)
+    if (!!data.platform !== !!old.platformId) throw ApiError.badRequest('A saved booking cannot be changed from offline to a platform or back. Delete it and add it again.')
+    if (old.platformId) Object.assign(data, { tokenAmount: paidThere(data), status: old.status })
     if (data.upiId === undefined) Object.assign(data, { upiId: old.upiId, upiName: old.upiName }) // left out = not changed
     for (const k of ['moreEmails', 'morePhones', 'room', 'rooms']) data[k] ??= old[k]
     const full = cleanPeople(withPayments(await withProperty(data, old), old, by))
     // correcting a phone number must not ask about dates again
     await tx(async () => {
+      if (old.platformId) {
+        await lockDates(full.propertyId)
+        sameAsSeen(await repo.lock(id))
+        await platformService.update(old.platformId, { ...siteRow(full), allowOverlap }) // checks the dates, and what only the site may change
+        return repo.update(id, full)
+      }
       if (['propertyId', 'checkIn', 'checkOut', 'status', 'room', 'rooms'].some(k => old[k] !== full[k])) { await lockDates(full.propertyId); await checkFree(full, id, allowOverlap) }
       sameAsSeen(await repo.lock(id)) // once more, now that nobody else can write: a payment added in this very moment is not lost
       await noteBooking('Booking changed', old, await repo.update(id, full))
@@ -168,6 +187,7 @@ export const bookingService = {
   },
   async setStatus(id, { status, allowOverlap }) {
     const old = await get(id)
+    if (old.platformId) { await platformService.setStatus(old.platformId, { status, allowOverlap }); queueDrive(); return this.detail(id) }
     if (old.status !== status) { await tx(async () => { await lockDates(old.propertyId); const now = await get(id) /* its dates may just have been changed */; await checkFree({ ...now, status }, id, allowOverlap); await repo.setStatus(id, status); await noteBooking(status === 'cancelled' ? 'Booking cancelled' : 'Booking confirmed again', now, await get(id)) }); queueDrive(); tellSites() }
     return this.detail(id)
   },
@@ -181,6 +201,8 @@ export const bookingService = {
   },
   async removePayment(id, pid) { if (!(await repo.removePayment(id, pid))) throw ApiError.notFound('Payment not found'); queueDrive(); return this.detail(id) },
   async noShow(id, body) {
+    const { platformId } = await get(id)
+    if (platformId) { await platformService.noShow(platformId, body); queueDrive(); return this.detail(id) }
     // locked like a new booking: undoing takes the nights again, and nobody may book them at that moment
     await tx(async () => {
       await lockDates((await get(id)).propertyId)
@@ -203,6 +225,8 @@ export const bookingService = {
     return activeBookings()
   },
   async remove(id) {
+    const { platformId } = await get(id)
+    if (platformId) { await platformService.remove(platformId); queueDrive(); return }
     await tx(async () => { const b = await get(id); await lockDates(b.propertyId); if (!(await repo.remove(id))) throw ApiError.notFound('Booking not found'); await noteBooking('Booking deleted', b, null) })
     queueDrive(); tellSites()
   },
@@ -239,12 +263,13 @@ export const bookingService = {
     const b = await get(id)
     return this.mail(b, 'booking-email', () => this.sendEmail(id))
   },
-  async mail(b, what, now) {
+  /** more: what the worker needs besides the booking */
+  async mail(b, what, now, more = {}) {
     const { id } = b
     if (!b.email) throw ApiError.badRequest('This booking has no email address')
     if (!mailReady()) return { sent: false, reason: 'Email sending is not set up yet (SMTP settings in server/.env).' }
     if (!queueOn()) return now()
-    const job = await waitFor(await enqueue(what, { bookingId: id }, { unique: `${what}:${id}`, join: true }), EMAIL_WAIT_MS)
+    const job = await waitFor(await enqueue(what, { ...more, bookingId: id }, { unique: `${what}:${id}`, join: true }), EMAIL_WAIT_MS)
     if (job.status === 'done') return job.result
     if (job.status === 'failed') return { sent: false, reason: job.error === 'interrupted' ? 'The server was restarted while sending. Ask the guest whether the email arrived before you send it again.' : 'The email could not be sent. Please try again.' }
     return { sent: false, pending: true, reason: 'It is still being sent. Reload the page in a minute before you send it again.' }
@@ -263,6 +288,63 @@ export const bookingService = {
     try { refused = (await sendMail({ to: b.email, ...(cc.length && { cc }), subject: m.subject, text: m.text, html: emailHtml(m.body), attachments: [...files, { filename: 'logo.png', path: fileURLToPath(LOGO), cid: 'logo', contentDisposition: 'inline' }] })).rejected ?? [] }
     catch (e) { console.error('Booking email failed:', e?.message ?? e); return { sent: false, reason: 'The email could not be sent. Check the SMTP settings and the address, then try again.' } }
     return { sent: true, to: b.email, cc, refused: refused.map(String) }
+  },
+
+  /** The full booking of a booking from another site → its id. Opened for the first time: made from what the site and the property say */
+  async openPlatform(platformId) {
+    const made = await tx(async () => {
+      const s = await platformBooking(platformId)
+      if (!s) throw ApiError.notFound('Booking not found')
+      await lockDates(s.propertyId) // two clicks at once make one booking
+      const there = await repo.ofPlatform(platformId)
+      if (there) return { id: there }
+      const p = await propertyRepository.findByPublicId(s.propertyId), L = (p?.code || s.propertyCode || '').slice(0, 2).toUpperCase(), [checkInTime, checkOutTime] = USUAL[L] ?? FARM
+      const day = new Date(s.bookedAt ?? s.createdAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+      const b = await repo.create({
+        ...Object.fromEntries(['propertyId', 'propertyCode', 'propertyTitle', 'guestName', 'phone', 'email', 'checkIn', 'checkOut', 'room', 'rooms'].map(k => [k, s[k]])), platformId, status: s.status, checkInTime, checkOutTime, bookingDate: day < s.checkIn ? day : s.checkIn,
+        visitors: s.guests, staying: s.guests, idType: ID_LATER, aadhaar: '', finalAmount: s.amount, tokenAmount: paidThere({ paymentStatus: s.paymentStatus, finalAmount: s.amount, tokenAmount: 0 }), payments: [],
+        extras: (p?.paidExtras ?? []).map(({ qty: _q, ...x }) => x), ...Object.fromEntries(KEPT.map(k => [k, p?.[k] || DEMO_DETAILS[k]])), upiId: p?.upiId ?? '', upiName: p?.upiName ?? '', moreEmails: [], morePhones: [],
+        rules: commonStrictRules((await settingsRepository.get()).strictRules)[L] ?? [], propertyRules: p?.strictRules ?? [], notes: '',
+      }, s.createdBy)
+      await repo.takeState(b.id)
+      return { id: b.id, first: true }
+    })
+    if (made.first) queueDrive()
+    return { id: made.id }
+  },
+
+  // ---- guests of other sites: the short email, only the details of the stay ----
+  /** add: { rules, note } for this one email */
+  async platformStay(id, add) {
+    const b = await platformBooking(id)
+    if (!b) throw ApiError.notFound('Booking not found')
+    const p = await propertyRepository.findByPublicId(b.propertyId)
+    if (!p || p.deletedAt) throw ApiError.badRequest('The property of this booking does not exist any more, so there are no details to send')
+    const own = (p.stayInfo?.mapUrl ?? '').trim()
+    return { b, p, m: platformMessages(b, p, own || directionsTo(p).url, add) }
+  },
+  /** The rules the admin can tick: the property's own and the fixed ones. on = ticked to start with; what is owed is settled on the other site */
+  async platformRules(id) {
+    const { p } = await this.platformStay(id), fixed = commonStrictRules((await settingsRepository.get()).strictRules)[(p.code ?? '').slice(0, 2).toUpperCase()] ?? []
+    const all = [...(p.houseRules ?? []), ...(p.strictRules ?? []), ...fixed].map(r => String(r).trim()).filter(Boolean)
+    return { rules: all.filter((r, i) => all.findIndex(x => ruleKey(x) === ruleKey(r)) === i).map(text => ({ text, on: !/\b(final amount|balance|payment|advance|token|refund)/i.test(text) })) }
+  },
+  async previewPlatform(id, add) { const { b, m } = await this.platformStay(id, add); return { html: previewPage({ ...b, ref: b.reference }, m, 'email', '') } },
+  platformOpen(b) {
+    if (b.status === 'cancelled' || b.noShowKept != null) throw ApiError.badRequest('This booking is closed (cancelled or no-show), so no details are sent')
+    if (b.checkOut < indiaToday()) throw ApiError.badRequest('This stay is over, so no details are sent')
+  },
+  async platformEmail(id, add) {
+    const { b } = await this.platformStay(id)
+    this.platformOpen(b)
+    return this.mail(b, 'platform-email', () => this.sendPlatformEmail(id, add), { add })
+  },
+  async sendPlatformEmail(id, add) {
+    const { b, m } = await this.platformStay(id, add)
+    this.platformOpen(b)
+    const r = await this.deliver(b, m.email)
+    if (r.sent && !r.refused.length) await markPlatformEmailed(b)
+    return r
   },
 
   // ---- reminders to pay what is left ----
@@ -284,7 +366,7 @@ export const bookingService = {
       ...own.map(b => ({ ...base(b), kind: 'direct', ref: b.ref, source: 'Offline', room: b.room ?? '', amount: b.total, commission: 0, received: b.paid, paid: b.paid, balance: Math.max(0, b.balance), morePhones: b.morePhones ?? [], people: Math.max(b.visitors ?? 0, b.staying ?? 0),
         checkInTime: b.checkInTime ?? '', remindedAt: b.remindedAt, remindedVia: b.remindedVia, remindedDoneAt: b.remindedDoneAt, checkOutTime: b.checkOutTime ?? '', money: moneyOf(b, props.get(b.propertyId)) })),
       ...sites.map(b => ({ ...base(b), kind: 'platform', ref: b.reference, source: b.platform, room: b.room, amount: b.amount, commission: b.commission, received: b.amount - b.commission, paid: 0, balance: 0, morePhones: [], people: b.guests, checkInTime: '', checkOutTime: '', remindedAt: null, remindedVia: '', remindedDoneAt: null, money: null,
-        details: { phone: b.phone, email: b.email, guests: b.guests, notes: b.notes, rooms: b.rooms, paymentStatus: b.paymentStatus, bookedAt: b.bookedAt, synced: b.extProvider } })),
+        details: { phone: b.phone, email: b.email, guests: b.guests, notes: b.notes, rooms: b.rooms, paymentStatus: b.paymentStatus, bookedAt: b.bookedAt, emailedAt: b.emailedFor === `${b.propertyId} ${b.checkIn}` ? b.emailedAt : null, synced: b.extProvider } })),
     ].sort((a, b) => a.checkIn.localeCompare(b.checkIn))
   },
   /** → { id, fields, version, from } for the open admin page, like after a booking */

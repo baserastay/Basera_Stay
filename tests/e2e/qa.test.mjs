@@ -13,6 +13,7 @@ test('new booking: decimals and minus signs, blank names, short numbers, too man
   const page = await open('Bookings'); await page.getByRole('button', { name: /New booking/ }).first().click()
   const f = l => page.getByLabel(l, { exact: true }), save = () => page.locator('main form button[type=submit], main form button.ab-primary').last().click(), says = re => page.getByText(re).first().waitFor()
   await f('Property name and code *').selectOption(farm.id)
+  await f('ID type').selectOption('Aadhaar')
   const good = [['Guest name *', 'Asha Qa'], ['Mobile number (WhatsApp) *', '9876543210'], ['Email *', 'qa@example.test'], ['Aadhaar number *', '123456789012'], ['Check-in date *', isoDay(200)], ['Check-out date *', isoDay(201)], ['People coming *', '4'], ['People staying *', '4'], ['Final amount (₹) *', '20000'], ['Token amount received (₹) *', '5000'], ['Wi-Fi name *', 'w'], ['Wi-Fi password *', 'p'], ['Caretaker name *', 'c'], ['Caretaker number *', '9876543210']]
   for (const [l, v] of good) await f(l).fill(v)
   for (const [label, bad, kept, message, ok] of [
@@ -23,7 +24,7 @@ test('new booking: decimals and minus signs, blank names, short numbers, too man
   }
   await f('Final amount (₹) *').fill('₹ 20,000'); assert.equal(await f('Final amount (₹) *').inputValue(), '20000', 'commas are fine')
   await f('ID type').selectOption('Passport'); await f('Passport number *').fill('n1234567'); await f('ID type').selectOption('Collect later'); assert.equal(await page.getByLabel(/Aadhaar number|Passport number/).count(), 0)
-  await save(); await page.getByText('Not given yet. Click Edit to add it.').waitFor(); assert.equal(await count(), before + 1)
+  await save(); await page.getByText('The guests upload it with the guest ID link.').waitFor(); assert.equal(await count(), before + 1)
   // a payment in the saved booking
   await f('Amount received (₹)').fill('1500.50'); await page.getByRole('button', { name: 'Add payment', exact: true }).click(); await says(/whole rupees, without paise/); assert.equal(await f('Amount received (₹)').inputValue(), '1500.50')
   assert.deepEqual(page.errors, []); await page.context().close()
@@ -33,12 +34,12 @@ test('platform booking, expense and diesel: the same rules; a date far away asks
   const api = await adminApi(), farm = (await api.content()).properties.find(p => p.code?.startsWith('FM') && /15/.test(p.guests))
   const own = await api.post('/api/v1/admin/platform-bookings', { propertyId: farm.id, platform: 'Airbnb', guestName: 'Diesel Dev', checkIn: isoDay(0), checkOut: isoDay(1), amount: 5000, allowOverlap: true }); assert.equal(own.status, 201)
   const page = await open('Bookings')
-  await page.getByRole('button', { name: '+ Platform booking' }).click(); const d = page.getByRole('dialog'), f = l => d.getByLabel(l, { exact: true })
-  await f('Property *').selectOption(farm.id); await f('Platform *').selectOption('Airbnb'); await f('Check-in *').fill(isoDay(210)); await f('Check-out *').fill(isoDay(211)); await f('Guest name *').fill('Ravi'); await f('Booking amount (₹) *').fill('1500.50')
-  assert.equal(await f('Booking amount (₹) *').inputValue(), '1500.50'); await d.getByRole('button', { name: 'Save booking' }).click(); await d.getByText(/whole rupees/).first().waitFor()
-  await f('Booking amount (₹) *').fill('1500'); await f('Number of guests').fill('999'); await d.getByText(/at most 15 guests/).first().waitFor(); await d.getByRole('button', { name: 'Save booking' }).click(); assert.ok(await d.isVisible())
-  await f('Number of guests').fill('2'); await f('Mobile number').fill('12'); await d.getByRole('button', { name: 'Save booking' }).click(); await d.getByText(/at least 10 digits, or leave it empty/).waitFor(); await f('Mobile number').fill('')
-  await d.getByRole('button', { name: 'Save booking' }).click(); await d.waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: '+ Platform booking' }).click(); const f = l => page.getByLabel(l, { exact: true }), save = page.getByRole('button', { name: 'Create booking and PDF' })
+  await f('Property name and code *').selectOption(farm.id); await f('Booking from *').selectOption('Airbnb'); await f('Check-in date *').fill(isoDay(210)); await f('Check-out date *').fill(isoDay(211)); await f('Guest name *').fill('Ravi'); await f('Final amount (₹) *').fill('1500.50')
+  assert.equal(await f('Final amount (₹) *').inputValue(), '1500.50'); await save.click(); await page.getByText(/whole rupees/).first().waitFor()
+  await f('Final amount (₹) *').fill('1500'); await f('People coming').fill('999'); await page.getByText(/at most 15 guests/).first().waitFor(); await save.click(); assert.ok(await save.isVisible())
+  await f('People coming').fill('2'); await f('Mobile number (WhatsApp)').fill('12'); await save.click(); await page.getByText(/at least 10 digits/).first().waitFor(); await f('Mobile number (WhatsApp)').fill('')
+  await save.click(); await page.getByRole('heading', { name: /Ravi/ }).waitFor()
   // diesel beside a stay
   await tab(page, 'Revenue'); await page.locator('button.rv-card', { hasText: farm.code }).click(); const row = page.getByRole('listitem').filter({ hasText: 'Diesel Dev' }); await row.getByRole('button', { name: /add$/ }).click()
   await row.getByLabel('Diesel amount (₹)').fill('150.75'); await row.getByLabel('Diesel amount (₹)').press('Enter'); await row.getByText(/whole rupees/).waitFor(); assert.equal(await row.getByLabel('Diesel amount (₹)').inputValue(), '150.75')

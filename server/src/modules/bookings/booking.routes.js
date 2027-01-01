@@ -9,7 +9,7 @@ import { ok } from '../../utils/response.js'
 import { ApiError } from '../../utils/ApiError.js'
 import { bookingService as s } from './booking.service.js'
 import { activeBookings, noShowBody, dieselBody, setDiesel } from './booking.dates.js'
-import { markDetailsSent, markSent, sentBody } from './platform.js'
+import { markDetailsSent, markSent, platformRouter, sentBody } from './platform.js'
 import { addMessage, listMessages, messageBody, messageId, removeMessage, saveMessage } from './guest.messages.js'
 import { usedRefs } from './booking.ref.js'
 import * as v from './booking.validation.js'
@@ -44,6 +44,11 @@ adminBookingRouter.put('/:id', validate({ params: v.idParam, body: v.bookingBody
 adminBookingRouter.delete('/:id', validate({ params: v.idParam }), h(async (req, res) => { await s.remove(req.params.id); res.status(204).end() }))
 adminBookingRouter.get('/:id/pdf', validate({ params: v.idParam }), h(async (req, res) => sendPdf(res, await s.pdf(req.params.id))))
 adminBookingRouter.get('/:id/message/:kind', validate({ params: v.messageParam }), h(async (req, res) => res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; frame-ancestors 'none'").type('html').send(await s.preview(req.params.id, req.params.kind))))
+// guests of other sites (platform.js knows nothing about emails)
+platformRouter.post('/:id/open', validate({ params: v.idParam }), h(async (req, res) => ok(res, await s.openPlatform(req.params.id))))
+platformRouter.get('/:id/email', validate({ params: v.idParam }), h(async (req, res) => ok(res, await s.platformRules(req.params.id))))
+platformRouter.post('/:id/email/preview', validate({ params: v.idParam, body: v.platformEmailBody }), h(async (req, res) => ok(res, await s.previewPlatform(req.params.id, req.body))))
+platformRouter.post('/:id/email', emailLimiter, validate({ params: v.idParam, body: v.platformEmailBody }), h(async (req, res) => ok(res, await s.platformEmail(req.params.id, req.body))))
 adminBookingRouter.post('/:id/email', emailLimiter, validate({ params: v.idParam }), h(async (req, res) => ok(res, await s.email(req.params.id))))
 // only emails count for the limit: a WhatsApp reminder is sent by the admin's own phone and only noted here
 adminBookingRouter.post('/:id/reminder/:via', validate({ params: v.reminderParam }), (req, res, next) => (req.params.via === 'email' ? emailLimiter(req, res, next) : next()), h(async (req, res) => ok(res, await s.remind(req.params.id, req.params.via))))

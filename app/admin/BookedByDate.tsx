@@ -7,7 +7,7 @@ import { fillMessage, type GuestMessage, type MessageBooking } from '@/lib/guest
 import { isViewer } from '@/lib/viewer'
 import { EmptyState, Skeleton } from '../components/Placeholder'
 import { api, fmt, fmtDay, Badge, Notice, Tile, type ApiResult } from './BackendPanels'
-import { propertyColor, type CalendarView, type Stay } from './BookingCalendar'
+import { leftToPay, propertyColor, type CalendarView, type Stay } from './BookingCalendar'
 import { Rows } from './BookingsHome'
 import CheckIns, { CopyQr, SentMark } from './CheckIns'
 import { rupees } from './PlatformDialog'
@@ -41,7 +41,7 @@ function Made({ content, setView, version, reload, open, month, day }: Props & {
   const [res, setRes] = useState<ApiResult<Booked[]> | null>(null), [again, setAgain] = useState(0)
   useEffect(() => { let on = true; api<Booked[]>(`/api/v1/admin/platform-bookings/booked?month=${month}`).then(r => { if (on) setRes(r) }); return () => { on = false } }, [month, version, again])
   const rows = res?.ok ? res.data.filter(b => !day || b.bookedOn === day) : [], live = rows.filter(b => !isOff(b)), off = rows.length - live.length
-  const online = live.filter(b => b.kind === 'platform').length, owing = live.filter(b => b.kind === 'direct' && b.amount > b.received)
+  const online = live.filter(b => b.kind === 'platform').length, owing = live.filter(b => leftToPay(b) > 0)
   const num = (n: string | number) => (res?.ok ? n : '…'), to = (m: string) => setView(v => ({ ...v, bookedMonth: m })), current = today().slice(0, 7)
   return <>
     {day ? <h2 className="bbd-title">Booked today, {fmtDay(day)}</h2> : <div className="bbd-nav">
@@ -54,7 +54,7 @@ function Made({ content, setView, version, reload, open, month, day }: Props & {
       <div className="bh-stats">
         <Tile label={day ? 'Bookings made today' : 'Bookings made'} value={num(live.length)} sub={`${live.length - online} offline, ${online} online${off ? `. Not counted: ${off} cancelled or no-show` : ''}`} />
         <Tile label="Booking amount" value={num(rupees(live.reduce((n, b) => n + b.amount, 0)))} sub="Before platform commission" />
-        <Tile label="Balance to collect" value={num(rupees(owing.reduce((n, b) => n + b.amount - b.received, 0)))} sub={owing.length ? `from ${count(owing.length, 'offline booking')}` : 'Nothing left to collect'} />
+        <Tile label="Balance to collect" value={num(rupees(owing.reduce((n, b) => n + leftToPay(b), 0)))} sub={owing.length ? `from ${count(owing.length, 'booking')}` : 'Nothing left to collect'} />
       </div>
       {!res ? <Skeleton kind="lines" /> : !rows.length ? <EmptyState plain icon="📅" title={day ? 'No bookings made today yet.' : `No bookings were made in ${monthName(month)}.`} />
         : Array.from(new Set(rows.map(b => b.bookedOn))).map(d => { const list = rows.filter(b => b.bookedOn === d); return (

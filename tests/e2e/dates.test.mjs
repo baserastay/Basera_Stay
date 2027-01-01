@@ -68,8 +68,7 @@ test('admin: new booking and platform booking', async () => {
 
   page.on('dialog', d => d.accept())
   await page.reload(); await page.locator('nav.adm-tabs button', { hasText: 'Bookings' }).click()
-  await page.getByRole('button', { name: '+ Platform booking' }).click(); const dlg = page.getByRole('dialog', { name: 'Add platform booking' }), d = l => dlg.getByLabel(l, { exact: true })
-  await d('Check-in *').fill('2035-02-28'); assert.equal(await d('Check-out *').getAttribute('min'), '2035-03-01'); await d('Check-out *').fill('2035-02-28'); await dlg.getByText(/cannot be on the same date/).waitFor(); await shot(page, 'platform')
-  await d('Check-out *').fill('2035-03-02'); assert.equal(await dlg.getByRole('alert').count(), 0); await d('Check-in *').fill('2035-03-05'); assert.equal(await d('Check-out *').inputValue(), ''); await dlg.getByText(/was emptied/).waitFor()
+  await page.getByRole('button', { name: '+ Platform booking' }).click(); await a.fill('2035-02-28'); assert.equal(await b.getAttribute('min'), '2035-03-01'); await b.fill('2035-02-28'); await stay.getByText(/cannot be on the same date/).waitFor(); await shot(page, 'platform')
+  await b.fill('2035-03-02'); await stay.getByRole('alert').waitFor({ state: 'detached' }); await a.fill('2035-03-05'); assert.equal(await b.inputValue(), ''); await stay.getByText(/was emptied/).waitFor()
   await page.setViewportSize({ width: 390, height: 844 }); await shot(page, 'platform-m'); assert.deepEqual(posts, []); assert.deepEqual(page.errors, [])
 })

@@ -1,4 +1,4 @@
-// "Guest did not come": frees the dates and keeps only the money the owner really kept. Used in Bookings: on every row, on the page of an offline booking and in the window of a platform booking.
+// "Guest did not come": frees the dates and keeps only the money the owner really kept. Used in Bookings: on every row, and on the page of a booking.
 import { useState } from 'react'
 import { ask, askText, tell } from './askDialog'
 import { api, fmtDay, type ApiResult } from './BackendPanels'
@@ -68,7 +68,7 @@ type RowStay = Stay & { ref: string; source: string; status: string; noShowKept?
 export function RowActions({ b, onDone }: { b: RowStay; onDone: () => void }) {
   const [busy, setBusy] = useState<'' | 'cancel' | 'gone'>(''), gone = b.noShowKept != null
   const run = async (which: 'cancel' | 'gone', what: () => Promise<boolean>) => { setBusy(which); const ok = await what(); setBusy(''); if (ok) onDone() }
-  const noShow = () => (gone ? undoNoShow(b) : markNoShow({ ...b, max: b.amount, suggested: b.kind === 'direct' ? b.received : platformKept(b.amount, b.commission, b.details?.paymentStatus) }))
+  const noShow = () => (gone ? undoNoShow(b) : markNoShow({ ...b, max: b.amount, suggested: b.kind === 'direct' ? b.received : platformKept(b.received + b.commission, b.commission, b.details?.paymentStatus) }))
   if (b.status === 'cancelled') return <button type="button" className="ab ra-undo" disabled={!!busy} aria-busy={!!busy} title={`The booking of ${b.guestName} counts again`} onClick={() => void run('cancel', () => undoCancel(b))}><Icon name="undo" />Undo cancellation</button>
   return <>
     {!gone && b.checkOut >= new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) && <button type="button" className="ab ra-cancel" disabled={!!busy} aria-busy={busy === 'cancel'} title={`Cancel the booking of ${b.guestName}`} onClick={() => void run('cancel', () => cancelBooking(b))}><Icon name="cancel" />Cancel</button>}

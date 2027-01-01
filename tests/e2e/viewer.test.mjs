@@ -32,14 +32,13 @@ test('Viewer: full look around, nothing saved or sent', async () => {
     // a booking, filled in completely
     await tab(v, 'Bookings')
     await b('+ New booking').click(); await v.getByLabel('Property name and code *').selectOption(p0.id)
-    for (const [l, x] of [['Guest name *', 'Try Out'], ['Mobile number (WhatsApp) *', '9876543210'], ['Email *', 'v@example.test'], ['Aadhaar number *', '123456789012'], ['Check-in date *', '2035-03-10'], ['Check-out date *', '2035-03-11'], ['People coming *', '3'], ['People staying *', '2'], ['Final amount (₹) *', '9000'], ['Token amount received (₹) *', '1000'], ['Wi-Fi name *', 'W'], ['Wi-Fi password *', 'W'], ['Caretaker name *', 'R'], ['Caretaker number *', '9000000009']]) await f(l).fill(x)
+    for (const [l, x] of [['Guest name *', 'Try Out'], ['Mobile number (WhatsApp) *', '9876543210'], ['Email *', 'v@example.test'], ['Check-in date *', '2035-03-10'], ['Check-out date *', '2035-03-11'], ['People coming *', '3'], ['People staying *', '2'], ['Final amount (₹) *', '9000'], ['Token amount received (₹) *', '1000'], ['Wi-Fi name *', 'W'], ['Wi-Fi password *', 'W'], ['Caretaker name *', 'R'], ['Caretaker number *', '9000000009']]) await f(l).fill(x)
     assert.equal(await f('Remaining balance').textContent(), '₹8,000', 'the form works'); await b('Create booking and PDF').click(); await stopped('booking'); assert.equal(await f('Guest name *').inputValue(), 'Try Out', 'what was typed stays')
     if (phone) { assert.equal(await all(), was); assert.deepEqual(sent, []); assert.deepEqual(v.errors, []); break }
 
     // an existing booking: email, WhatsApp, payment, cancel, delete
     await v.reload(); await v.locator('.adm-viewer').waitFor(); await tab(v, 'Bookings'); await v.getByRole('searchbox').first().fill('Real Guest'); await v.getByRole('button', { name: /Real Guest/ }).first().click()
     const wa = v.getByRole('link', { name: 'Send on WhatsApp' }); await wa.click(); await stopped('WhatsApp'); await wa.click({ button: 'middle' }); await stopped('WhatsApp in a new tab'); assert.equal(v.context().pages().length, 1)
-    let saved = 0; v.on('download', () => saved++); await v.getByRole('link', { name: 'Share PDF on WhatsApp' }).click(); await stopped('PDF'); assert.equal(saved, 0)
     await b(/^Send email/).click(); await stopped('email'); await b(/^Cancel booking/).click(); await v.locator('dialog.ask button.red').click(); await stopped('cancel'); await b(/^Delete booking|^Delete$/).first().click(); await v.locator('dialog.ask button.red').click(); await stopped('delete'); await v.getByRole('heading', { name: /Real Guest/ }).waitFor()
 
     // a new property with a photo, up to the last button

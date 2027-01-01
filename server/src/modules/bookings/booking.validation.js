@@ -36,15 +36,26 @@ export const paymentBody = z.object(payment).strict()
 export const paymentParam = z.object({ id, paymentId: id })
 
 const rules = z.array(z.string().trim().max(500)).max(100).transform(a => a.filter(Boolean))
-// Everything is needed except the additional information
 const ruleChange = z.object({ was: rules, now: rules }).strict().optional()
-export const bookingBody = z.object({
+/** may stay empty, else checked like `field` */
+const maybe = field => z.string().trim().default('').transform((x, ctx) => { const r = x ? field.safeParse(x) : { success: true, data: '' }; if (!r.success) ctx.addIssue({ code: 'custom', message: r.error.issues[0].message }); return r.success ? r.data : z.NEVER })
+const emailField = needed('email', 254).toLowerCase().email('Enter a valid email')
+/** '' = the site did not say */
+export const PAYMENT_STATUS = ['', 'Paid to the platform', 'Pay at the property', 'Partly paid']
+// From another site: it often hides phone and email, and a calendar link gives only the dates
+const site = {
+  platform: z.string().trim().min(2, 'Choose the platform').max(40),
+  reference: text(60), commission: rupees('Platform commission', 0).default(0), paymentStatus: z.enum(PAYMENT_STATUS).default(''), siteNotes: text(1000),
+  phone: maybe(phoneField), email: maybe(emailField), visitors: people('People coming', 0), finalAmount: rupees('Final amount', 0),
+}
+// Everything is needed except the additional information
+const bodyWith = more => z.object({
   ref: z.string().transform(cleanRef).refine(v => REF_RE.test(v) && !/-000$/.test(v), 'Booking ID: use a number from 1 to 9999, e.g. FM001-JAN-001').optional(), // left out = next free ID (new) / not changed (edit)
   propertyId: z.string().trim().min(1, 'Choose a property').max(20),
   bookingDate: date('booking'),
   guestName: z.string().trim().min(2, 'Enter the guest name').max(100).refine(isName, NAME_WRONG),
   phone: phoneField, morePhones, // more people who get the WhatsApp message
-  email: needed('email', 254).toLowerCase().email('Enter a valid email'), // To
+  email: emailField, // To
   moreEmails, // CC
   checkIn: date('check-in'), checkInTime: time('check-in'),
   checkOut: date('check-out'), checkOutTime: time('check-out'),
@@ -69,6 +80,7 @@ export const bookingBody = z.object({
   seenAt: z.string().max(40).optional(), // "updatedAt" of the booking when the form was opened
   allowOverlap, // the admin saw the warning that the dates are already taken
   replacesBlock: z.boolean().default(false), // the dates were blocked by hand for this very booking (new booking only)
+  ...more,
 }).strict()
   .refine(b => b.rules.length + b.propertyRules.length, { message: 'Add at least one rule', path: ['rules'] })
   .refine(b => b.staying <= b.visitors, { message: 'People staying cannot be more than people coming', path: ['staying'] })
@@ -81,7 +93,15 @@ export const bookingBody = z.object({
     if (extrasTotal(b.extras) > 100_000_000) return bad('extras', 'The extra amenities cost too much. Check the charges')
     if (b.tokenAmount > b.finalAmount + extrasTotal(b.extras)) bad('tokenAmount', 'Token amount cannot be more than the total to pay')
   })
+  .refine(b => !b.platform || b.commission <= b.finalAmount, { message: 'The commission cannot be more than the booking amount', path: ['commission'] })
   .transform(b => (b.idType === ID_LATER ? { ...b, aadhaar: '' } : b))
+const ownBody = bodyWith({ platform: z.literal('').optional() }), siteBody = bodyWith(site)
+/** platform filled = a booking from another site */
+export const bookingBody = z.any().transform((x, ctx) => {
+  const r = (x?.platform ? siteBody : ownBody).safeParse(x)
+  if (!r.success) for (const { path, message } of r.error.issues) ctx.addIssue({ code: 'custom', path, message })
+  return r.success ? r.data : z.NEVER
+})
 
 /** cancel / confirm again: works for older bookings with empty fields too */
 export const statusBody = z.object({ status: z.enum(['confirmed', 'cancelled']), allowOverlap }).strict()
@@ -111,3 +131,5 @@ export const guestIdBody = z.object({
   idType: z.enum(ID_TYPES, { error: 'Choose the ID type' }),
   consent: z.literal('yes', { error: 'Please tick the consent box' }),
 })
+/** Email to a guest of another site: the rules that were ticked and the admin's own words */
+export const platformEmailBody = z.preprocess(b => b ?? {}, z.object({ rules: z.array(z.string().trim().min(1).max(1000)).max(200).default([]), note: z.string().trim().max(2000, 'The text is too long').default('') }))

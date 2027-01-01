@@ -9,8 +9,8 @@ import { sourceLogo } from '@/lib/platforms'
 import { center, Badge, Notice, Pager, api, fmt, fmtDay, type ApiResult } from './BackendPanels'
 import { FormDialog } from './FinancePanel'
 import type { BookingJump } from './OverviewBookings'
-import PlatformDialog, { type PlatformBooking } from './PlatformDialog'
-import BookingCalendar, { asPlatform, thisMonth, type CalendarView, type Stay } from './BookingCalendar'
+import { fullBooking } from './PlatformDialog'
+import BookingCalendar, { thisMonth, type CalendarView } from './BookingCalendar'
 import { RV_CSS } from './RevenuePanel'
 import { ask, tell } from './askDialog'
 import { Hub, LinkPair, LogoPick, PARTS_CSS, type Node } from './ChannelParts'
@@ -82,7 +82,7 @@ export default function ChannelPanel({ content, onJump, onAlerts }: { content: S
   const [form, setForm] = useState<{ kind: 'channex' | 'mytravaly' } | { kind: 'link'; method?: Method; channel?: string; propertyId?: string } | { kind: 'site' } | { kind: 'account'; channel: Channel; propertyId: string; account?: { account: string; name: string }; name?: string /* typed already */ } | null>(null)
   const [chosen, setChosen] = useState('') // the platform shown inside a property
   const [scope, setScope] = useState('all'), [type, setType] = useState('') // scope: a property id
-  const [edit, setEdit] = useState<Partial<PlatformBooking> | null>(null), [view, setView] = useState<CalendarView>(thisMonth)
+  const [view, setView] = useState<CalendarView>(thisMonth)
   const [busy, setBusy] = useState(''), [said, setSaid] = useState(''), [version, setVersion] = useState(0)
   const load = useCallback(async () => {
     const r = await api<Overview>(BASE); setRes(r); setVersion(v => v + 1)
@@ -113,11 +113,7 @@ export default function ChannelPanel({ content, onJump, onAlerts }: { content: S
   const remove = async (l: Link, name: string) => {
     if (await ask({ title: 'Remove this connection?', rows: [['Property', name], ['Method', METHOD[l.provider]]], text: l.provider === 'ical' ? 'Also remove our calendar link on the booking site. Bookings already saved stay.' : l.provider === 'channex' ? 'This connection serves every site you use through Channex for this property. Its dates are no longer updated there. Bookings already saved stay.' : 'Its dates are no longer updated there. Bookings already saved stay.', yes: 'Remove', no: 'Keep', danger: true })) act(l.id, `${BASE}/links/${l.id}`, { method: 'DELETE' }, 'Connection removed.')
   }
-  const open = async (b: { id: string; kind: string }, propertyId: string) => {
-    if (b.kind === 'direct') return onJump({ id: b.id })
-    const r = await api<Stay[]>(`/api/v1/admin/platform-bookings/of/${encodeURIComponent(propertyId)}`), row = r.ok && r.data.find(x => x.id === b.id)
-    if (row) setEdit(asPlatform(row))
-  }
+  const open = async (b: { id: string; kind: string }) => { const id = b.kind === 'direct' ? b.id : await fullBooking(b.id); if (id) onJump({ id }) }
   /** the platforms of a property: all of the list, without those taken off (unless still connected) */
   const sitesOf = (id: string) => o.channels.filter(c => linksOf(c, o, id).length || !o.hidden.some(h => h.propertyId === id && h.channel === c.key))
   const takeOff = async (c: Channel, propertyId: string, links: Link[]) => {
@@ -164,7 +160,7 @@ export default function ChannelPanel({ content, onJump, onAlerts }: { content: S
       <article key={c.key} id="cm-site" className="rv-card cm-site" aria-label={c.name}>
         <div className="rv-head">{logo(c)}<b>{c.name}</b><Badge {...state} />
           <div className="cm-act">{live.length === 1 && !several && !roomsHere && buttons(live[0])}
-            {!deleted && <button type="button" className="ab" onClick={() => setEdit({ propertyId, platform: c.name })}>+ Add booking</button>}
+            {!deleted && <button type="button" className="ab" onClick={() => onJump({ start: { propertyId, checkIn: '', site: c.name } })}>+ Add booking</button>}
             {!deleted && <button type="button" className="ab" disabled={!!busy} onClick={() => takeOff(c, propertyId, links)}>Remove {c.name}</button>}</div></div>
         {c.own && <LogoPick value={c.logo} disabled={!!busy} onError={t => tell('This logo cannot be used', t)} onChange={v => act(c.key, `${BASE}/sites/${encodeURIComponent(c.name)}/logo`, { method: 'PUT', body: JSON.stringify({ logo: v }) }, v ? `The logo of ${c.name} is saved.` : `The logo of ${c.name} is removed.`)} />}
         {several && <p>{accounts.length} accounts. A booking in one of them closes the dates on the website, in the other {accounts.length > 2 ? 'accounts' : 'account'} and on all other platforms.</p>}
@@ -227,13 +223,13 @@ export default function ChannelPanel({ content, onJump, onAlerts }: { content: S
       {conflicts.map(x => (
         <section key={x.a.id + x.b.id} role="alert" className="cm-alert red"><h2>Double booking: {x.code} on {fmtDay(x.day)}</h2>
           <p>{x.title} is booked twice. Call one of the guests and cancel one booking where it was made.</p>
-          <ul>{[x.a, x.b].filter((b, i, l) => l.findIndex(y => y.id === b.id) === i).map(b => <li key={b.id}><button type="button" className="rv-guest" onClick={() => open(b, x.propertyId)}>{stay(b)}</button></li>)}</ul></section>
+          <ul>{[x.a, x.b].filter((b, i, l) => l.findIndex(y => y.id === b.id) === i).map(b => <li key={b.id}><button type="button" className="rv-guest" onClick={() => open(b)}>{stay(b)}</button></li>)}</ul></section>
       ))}
       {(place ? o.closedThere.filter(x => x.propertyId === place.id) : o.closedThere).map(x => { const p = o.properties.find(y => y.id === x.propertyId); return (
         <section key={x.linkId + x.from} role="alert" className="cm-alert"><h2>Closed on {x.site}, open on the website: {p?.code}{x.room && ` ${x.room}`}</h2>
           <p>{p?.title} is closed on {x.site} from {fmtDay(x.from)} and opens again on {fmtDay(x.to)}. This was not copied, because it is too long for one booking. If the property is really closed then, block these dates under Properties → {p?.code} → Availability. If not, open them on {x.site}.</p></section>) })}
       {noRoom.length > 0 && <section className="cm-alert"><h2>Choose the room category</h2><p>These bookings close nothing yet, because they do not say which rooms they take.</p>
-        <ul>{noRoom.map(b => <li key={b.id}><button type="button" className="rv-guest" onClick={() => open(b, b.propertyId)}>{b.code}: {stay(b)}</button></li>)}</ul></section>}
+        <ul>{noRoom.map(b => <li key={b.id}><button type="button" className="rv-guest" onClick={() => open(b)}>{b.code}: {stay(b)}</button></li>)}</ul></section>}
 
       {place ? <section aria-labelledby="cm-sites">
         <div className="cm-bar"><h2 id="cm-sites">Platforms of {place.code} {place.title}</h2>{place.code !== 'Deleted' && <button type="button" className="ab ab-primary" onClick={() => setForm({ kind: 'site' })}>+ Add platform</button>}</div>
@@ -267,7 +263,6 @@ export default function ChannelPanel({ content, onJump, onAlerts }: { content: S
       {form?.kind === 'site' && place && <SiteForm propertyId={place.id} here={mine.map(x => ({ c: x.c, more: x.links.some(l => l.provider === 'ical') && x.links.every(l => l.provider === 'ical') }))}
         onHere={({ c, more }, name) => { setChosen(c.key); setSaid(more ? '' : `${c.name} is already in the list. Connect it below.`); setForm(more ? { kind: 'account', channel: c, propertyId: place.id, name } : null) }} back={o.channels.filter(c => !mine.some(x => x.c.key === c.key))} onClose={() => setForm(null)} onSaved={key => { setForm(null); setSaid('Platform added.'); if (key) setChosen(key); load() }} />}
       {form?.kind === 'account' && <AccountForm start={form.name} c={form.channel} propertyId={form.propertyId} account={form.account} rooms={roomsHere} onClose={() => setForm(null)} onSaved={() => { setForm(null); setSaid(form.account ? 'The name is saved.' : `Account added. Now copy its “Basera to ${form.channel.name}” link and add it in that account.`); load(); setTimeout(load, 4000) }} />}
-      {edit && <PlatformDialog start={edit} properties={content.properties} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load() }} />}
     </div>
   )
 }

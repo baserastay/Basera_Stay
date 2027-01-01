@@ -22,20 +22,18 @@ test('no-show: dates free again, report counts the kept money, undo', async () =
   await tab(page, 'Properties').click(); await page.getByRole('button', { name: /edit property/i }).first().click()
   const row = page.getByRole('list', { name: 'Booked and blocked dates' }).getByRole('listitem').filter({ hasText: 'Ravi' }); await row.waitFor(); assert.equal(await page.getByRole('button', { name: 'Guest did not come' }).count(), 0)
   await page.getByRole('button', { name: 'All properties' }).click(); await tab(page, 'Bookings').click()
-  // platform booking: in its window on the Bookings page
-  const one = name => page.locator('.bh-list button', { hasText: name }).first(), win = page.getByRole('dialog', { name: 'Edit platform booking' }), mark = win.getByRole('button', { name: 'Guest did not come' })
-  await one('Ravi').click(); await win.getByLabel('Mobile number').fill('98765'); await mark.click(); await win.getByText(/Save your changes first/).waitFor(); await win.getByLabel('Mobile number').fill('')
-  if (process.env.STRICT_SHOT) for (const [k, v] of [['d', { width: 1366, height: 900 }], ['m', { width: 360, height: 740 }], ['d', { width: 1366, height: 900 }]]) { await page.setViewportSize(v); assert.ok(await win.evaluate(e => e.scrollWidth <= e.clientWidth)); await page.waitForTimeout(300); await page.screenshot({ path: path.join(process.env.STRICT_SHOT, `ns-win-${k}.png`) }) }
-  assert.equal(await win.locator('.pfd-foot button').evaluateAll(l => new Set(l.map(b => b.getBoundingClientRect().top)).size), 1, 'the buttons are in one row on a computer')
+  // platform booking: on its own page
+  const one = name => page.locator('.bh-list button', { hasText: name }).first(), mark = page.getByRole('button', { name: 'Guest did not come' }), home = async () => { await page.getByRole('button', { name: '← All bookings' }).click(); await page.locator('.bh-list li').first().waitFor() }
+  await one('Ravi').click(); await page.getByRole('heading', { name: /Ravi/ }).waitFor(); await mark.waitFor()
   await mark.click(); assert.equal(await kept.inputValue(), '10000', 'amount minus commission')
   await kept.click(); await kept.fill('99999'); await pop.getByRole('button', { name: 'Mark as no-show' }).click(); await pop.getByText(/cannot be more than the booking amount/).waitFor()
-  await kept.fill('3000'); await pop.getByRole('button', { name: 'Mark as no-show' }).click(); await win.waitFor({ state: 'detached' }); await one('Ravi').waitFor({ state: 'detached' }); assert.deepEqual(await nights(), [iso(0)], 'only the other booking is left')
+  await kept.fill('3000'); await pop.getByRole('button', { name: 'Mark as no-show' }).click(); await page.getByRole('button', { name: 'Undo no-show' }).waitFor(); await home(); await one('Ravi').waitFor({ state: 'detached' }); assert.deepEqual(await nights(), [iso(0)], 'only the other booking is left')
   // not begun yet: says why, nothing changes. Pay at the property: nothing was received. No amount: only 0
   const add = x => post('/api/v1/admin/platform-bookings', { propertyId: id, platform: 'Agoda', commission: 0, checkIn: iso(-3), checkOut: iso(-2), ...x })
   await add({ guestName: 'Future Guest', checkIn: iso(20), checkOut: iso(21), amount: 5000 }); await add({ guestName: 'Pays There', amount: 5000, paymentStatus: 'Pay at the property', checkIn: iso(0), checkOut: iso(1), allowOverlap: true }); await add({ guestName: 'Zero Amount', amount: 0, checkIn: iso(0), checkOut: iso(1), allowOverlap: true })
   await page.reload(); await tab(page, 'Bookings').click()
-  await one('Future Guest').click(); await mark.click(); const soon = page.getByRole('dialog', { name: 'The stay has not begun yet' }); await soon.getByText(/Remove booking/).waitFor(); await soon.getByRole('button', { name: 'OK' }).click(); await win.getByRole('button', { name: 'Cancel' }).click(); assert.ok((await nights()).includes(iso(20)))
-  await one('Pays There').click(); await mark.click(); assert.equal(await kept.inputValue(), '0'); await pop.getByRole('button', { name: 'Go back' }).click(); await win.getByRole('button', { name: 'Cancel' }).click()
+  await one('Future Guest').click(); await mark.click(); const soon = page.getByRole('dialog', { name: 'The stay has not begun yet' }); await soon.getByText(/Remove booking/).waitFor(); await soon.getByRole('button', { name: 'OK' }).click(); await home(); assert.ok((await nights()).includes(iso(20)))
+  await one('Pays There').click(); await mark.click(); assert.equal(await kept.inputValue(), '0'); await pop.getByRole('button', { name: 'Go back' }).click(); await home()
   await one('Zero Amount').click(); await mark.click(); await pop.getByText(/no amount, so only 0/).waitFor(); await kept.fill('5'); await pop.getByRole('button', { name: 'Mark as no-show' }).click(); await pop.getByText(/cannot be more/).waitFor(); await pop.getByRole('button', { name: 'Go back' }).click()
   await page.evaluate(async () => { const { data } = await (await fetch('/api/v1/admin/bookings/dates')).json(); for (const b of data.filter(b => ['Future Guest', 'Pays There', 'Zero Amount'].includes(b.guestName))) await fetch('/api/v1/admin/platform-bookings/' + b.id, { method: 'DELETE' }) })
   await page.reload()
@@ -68,7 +66,7 @@ test('no-show: dates free again, report counts the kept money, undo', async () =
   await tab(page, 'Bookings').click(); await page.getByRole('group', { name: 'Properties' }).getByRole('button', { name: /FM001/ }).click()
   if (!(await page.getByRole('list', { name: /^Cancelled and no-show/ }).count())) await page.getByRole('button', { name: /^Cancelled and no-show/ }).click()
   await page.getByRole('list', { name: /^Cancelled and no-show/ }).getByRole('listitem').filter({ hasText: 'Ravi' }).getByRole('button').first().click()
-  await page.getByRole('dialog', { name: 'Edit platform booking' }).getByRole('button', { name: 'Undo no-show' }).click(); await page.getByRole('dialog').waitFor({ state: 'detached' })
+  await page.getByRole('heading', { name: /Ravi/ }).waitFor(); await page.getByRole('button', { name: 'Undo no-show' }).click(); await mark.waitFor()
   await tab(page, 'Overview').click(); await rep.getByText('1 no-show', { exact: true }).waitFor(); assert.equal(await page.getByRole('button', { name: /Guest did not come/ }).count(), 0, 'not in the Overview'); assert.deepEqual(await nights(), [iso(0), iso(1)])
   // leave nothing behind for the other tests
   await page.evaluate(async () => { const { data } = await (await fetch('/api/v1/admin/platform-bookings/report?year=' + new Date().getFullYear())).json(); for (const b of data.filter(b => ['Ravi', 'Neha Late'].includes(b.guestName))) await fetch(`/api/v1/admin/${b.kind === 'platform' ? 'platform-bookings' : 'bookings'}/${b.id}`, { method: 'DELETE' }) })

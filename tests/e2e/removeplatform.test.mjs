@@ -1,4 +1,4 @@
-// Bookings: a platform booking can be removed from its own window; its dates are free again
+// Bookings: a platform booking can be removed on its own page; its dates are free again
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -13,10 +13,10 @@ test('Bookings: open a platform booking and remove it', async () => {
   const left = () => page.evaluate(async y => { const l = []; for (const x of [y, y + 1]) l.push(...(await (await fetch('/api/v1/admin/platform-bookings/report?year=' + x)).json()).data); return l.filter(b => b.guestName === 'Remove Me').length }, Number(isoDay(0).slice(0, 4)))
   assert.ok(await left())
   await page.locator('nav.adm-tabs button', { hasText: 'Bookings' }).click()
-  const row = page.locator('.bh-list button', { hasText: 'Remove Me' }).first(), d = page.getByRole('dialog', { name: 'Edit platform booking' })
-  await row.click(); await page.setViewportSize({ width: 360, height: 740 }); const del = d.getByRole('button', { name: 'Remove booking' }); await del.waitFor()
-  assert.ok(await d.evaluate(e => e.scrollWidth <= e.clientWidth), 'fits a phone'); if (process.env.STRICT_SHOT) await page.screenshot({ path: path.join(process.env.STRICT_SHOT, 'rm-m.png') })
-  await page.setViewportSize({ width: 1366, height: 900 }); if (process.env.STRICT_SHOT) await page.screenshot({ path: path.join(process.env.STRICT_SHOT, 'rm-d.png') })
+  const row = page.locator('.bh-list button', { hasText: 'Remove Me' }).first(), d = page.getByRole('heading', { name: /Remove Me/ })
+  await row.click(); await page.setViewportSize({ width: 360, height: 740 }); const del = page.getByRole('button', { name: 'Delete', exact: true }); await del.waitFor(); await page.getByText('Booked on Airbnb').waitFor()
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone'); if (process.env.STRICT_SHOT) await page.screenshot({ path: path.join(process.env.STRICT_SHOT, 'rm-m.png'), fullPage: true })
+  await page.setViewportSize({ width: 1366, height: 900 }); if (process.env.STRICT_SHOT) await page.screenshot({ path: path.join(process.env.STRICT_SHOT, 'rm-d.png'), fullPage: true })
   const asked = page.getByRole('dialog', { name: 'Remove this booking?' })
   await del.click(); await asked.getByRole('button', { name: 'Keep' }).click(); await d.waitFor(); assert.ok(await left(), 'Keep: nothing is removed')
   await del.click(); await asked.getByRole('button', { name: 'Remove booking' }).click(); await d.waitFor({ state: 'detached' })
@@ -55,7 +55,7 @@ test('Bookings: cancel on the row of one property, offline and platform; Keep ch
   const other = await plat({ guestName: 'Row Other', checkIn: isoDay(51), checkOut: isoDay(52) }), clash = page.getByRole('dialog', { name: 'Possible double booking' })
   await undo('Row Airbnb').click(); await clash.getByText(/Row Other/).waitFor(); await clash.getByRole('button', { name: 'Go back' }).click(); await clash.waitFor({ state: 'detached' }); assert.deepEqual(await taken(), [51, 54])
   await page.evaluate(id => fetch('/api/v1/admin/platform-bookings/' + id, { method: 'DELETE' }), other.id)
-  await left('Row Airbnb').getByRole('button').first().click(); await page.getByRole('dialog', { name: 'Edit platform booking' }).getByRole('button', { name: 'Undo cancellation' }).click(); await page.getByRole('dialog').waitFor({ state: 'detached' }); await left('Row Airbnb').waitFor({ state: 'detached' }); assert.deepEqual(await taken(), [50, 51, 54])
+  await left('Row Airbnb').getByRole('button').first().click(); await page.getByRole('heading', { name: /Row Airbnb/ }).waitFor(); await page.getByRole('button', { name: 'Undo cancellation' }).click(); await page.getByRole('button', { name: 'Cancel booking' }).waitFor(); await page.getByRole('button', { name: '← All bookings' }).click(); await left('Row Airbnb').waitFor({ state: 'detached' }); assert.deepEqual(await taken(), [50, 51, 54])
   await page.evaluate(async id => { await fetch('/api/v1/admin/bookings/' + id, { method: 'DELETE' }); const { data } = await (await fetch('/api/v1/admin/platform-bookings/completed?to=' + new Date().toLocaleDateString('en-CA'))).json(); data.push(...(await (await fetch('/api/v1/admin/bookings/dates')).json()).data); for (const b of data.filter(b => ['Row Finished', 'Row Airbnb'].includes(b.guestName))) await fetch('/api/v1/admin/platform-bookings/' + b.id, { method: 'DELETE' }) }, booking.id)
   assert.deepEqual(page.errors, []); await page.context().close()
 })

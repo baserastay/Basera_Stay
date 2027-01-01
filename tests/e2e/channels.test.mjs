@@ -52,12 +52,12 @@ test('Channel Manager: says "not connected", connects a calendar, shows what was
   await file.setInputFiles(path.resolve('public/Images/basera-stays-logo-dark.png')); await dlg.getByAltText('Chosen logo').waitFor(); await shot(page, 'logo'); await addIt.click(); await gone()
   await site('Vrbo').getByRole('button', { name: 'Create our link' }).waitFor(); await shot(page, 'own'); const mine = node('Vrbo').locator('img'); assert.match(await mine.getAttribute('src'), /^data:image\/png/); assert.ok(await mine.evaluate(i => i.naturalWidth > 0 && i.naturalWidth <= 160 && i.naturalHeight <= 96))
   await site('Vrbo').getByRole('button', { name: 'Remove logo' }).click(); await mine.waitFor({ state: 'detached' }); await site('Vrbo').locator('input[type=file]').setInputFiles(path.resolve('public/Images/basera-stays-logo-dark.png')); await mine.waitFor()
-  await site('Vrbo').getByRole('button', { name: '+ Add booking' }).click(); assert.equal(await dlg.getByLabel('Platform name *').inputValue(), 'Vrbo'); await page.keyboard.press('Escape'); await gone()
+  await site('Vrbo').getByRole('button', { name: '+ Add booking' }).click(); assert.equal(await page.getByLabel('Platform name *').inputValue(), 'Vrbo'); await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await page.locator('nav.adm-tabs button', { hasText: 'Channel Manager' }).click()
   await types.getByRole('button', { name: 'All properties' }).click(); assert.equal(await node('of 6').count(), await page.locator('.hub-node').count())
   await openFarm(); await pick('Vrbo'); await site('Vrbo').getByRole('button', { name: 'Delete from every property' }).click(); await dlg.getByRole('button', { name: 'Delete' }).click(); await node('Vrbo').waitFor({ state: 'detached' })
   // the booking lists: online only, payment status in the form
   await page.locator('nav.adm-tabs button', { hasText: 'Bookings' }).first().click(); await page.getByRole('button', { name: 'Offline', exact: true }).click(); assert.equal(await page.getByText('Ravi Kumar').count(), 0)
-  await page.getByRole('button', { name: 'Online', exact: true }).click(); await page.getByText('Ravi Kumar').first().click(); assert.equal(await dlg.getByLabel('Payment status').inputValue(), 'Pay at the property'); assert.equal(await dlg.getByLabel('Platform *').inputValue(), 'MyTravaly')
+  await page.getByRole('button', { name: 'Online', exact: true }).click(); await page.getByText('Ravi Kumar').first().click(); await page.getByRole('button', { name: 'Edit', exact: true }).click(); assert.equal(await page.getByLabel('Payment status').inputValue(), 'Pay at the property'); assert.equal(await page.getByLabel('Booking from *').inputValue(), 'MyTravaly')
   assert.deepEqual(page.errors, [])
 })
 
@@ -88,17 +88,18 @@ test('a booking from a calendar link: dates blocked at once, guest and email fil
   const pg = createRequire(path.resolve('server/package.json'))('pg'), db = new pg.Client({ connectionString: process.env.E2E_DATABASE_URL }); await db.connect()
   try { await db.query(`INSERT INTO platform_bookings (id, "propertyId", "propertyCode", "propertyTitle", platform, "guestName", "checkIn", "checkOut", amount, "createdBy", "extProvider", "extId") VALUES ('aaaaaaaaaaaaaaaaaaaaaaaa', $1, $2, $3, 'MakeMyTrip', $4, $5, $6, 0, 'MakeMyTrip', 'ical', 'e2e:1')`, [farm.id, farm.code, farm.title, name, iso(60), iso(62)]) } finally { await db.end() }
   for (const o of [{}, { viewport: { width: 390, height: 844 } }]) {
-    const phone = !!o.viewport, page = await newPage(o); page.setDefaultTimeout(8000); await uiLogin(page); const dlg = page.getByRole('dialog')
+    const phone = !!o.viewport, page = await newPage(o); page.setDefaultTimeout(8000); await uiLogin(page); const edit = page.getByRole('button', { name: 'Edit', exact: true }), home = () => page.getByRole('button', { name: '← All bookings' }).click()
     if (phone) await page.getByRole('button', { name: /Menu/ }).first().click(); await page.locator('button:visible', { hasText: 'Bookings' }).first().click(); await page.getByRole('button', { name: 'Online', exact: true }).click()
-    const row = page.locator('.bh-list li', { hasText: phone ? 'Asha Rao' : name }).first()
+    const row = page.locator('.bh-list li', { hasText: phone ? 'Asha Rao' : /MakeMyTrip( guest| \(dates)/ }).first()
     if (!phone) { await row.getByText('Fill in details').waitFor(); await row.getByText('Dates blocked').waitFor(); await shot(page, 'later-list') }
     await row.click()
     if (!phone) {
-      await dlg.getByRole('heading', { name: 'Fill in the guest details' }).waitFor(); assert.equal(await dlg.getByLabel('Guest name').inputValue(), ''); assert.equal(await dlg.getByLabel('Check-in *').isDisabled(), true); await shot(page, 'later-form')
-      await dlg.getByLabel('Email').fill('guest@example.test'); await dlg.getByRole('button', { name: 'Save booking' }).click(); await dlg.waitFor({ state: 'detached' }); await row.getByText('Fill in details').waitFor(); await row.click()
-      assert.equal(await dlg.getByLabel('Email').inputValue(), 'guest@example.test'); await dlg.getByLabel('Guest name').fill('Asha Rao'); await dlg.getByLabel('Booking amount (₹)').fill('9000'); await dlg.getByLabel('Booking number on the platform').fill('NH123'); await dlg.getByRole('button', { name: 'Save booking' }).click(); await dlg.waitFor({ state: 'detached' })
+      const field = l => page.getByLabel(l, { exact: true }), save = async () => { await page.getByRole('button', { name: 'Save booking' }).click(); await edit.waitFor() }
+      await page.getByText('Only the dates came from MakeMyTrip').waitFor(); await edit.click(); await page.getByText(/dates came from MakeMyTrip by themselves/).waitFor(); assert.equal(await field('Guest name').inputValue(), ''); assert.equal(await field('Check-in date *').isDisabled(), true); await shot(page, 'later-form')
+      await field('Email').fill('guest@example.test'); await save(); await home(); await row.getByText('Fill in details').waitFor(); await row.click(); await edit.click()
+      assert.equal(await field('Email').inputValue(), 'guest@example.test'); await field('Guest name').fill('Asha Rao'); await field('Final amount (₹)').fill('9000'); await field('Booking number on the platform').fill('NH123'); await save(); await home()
       const done = page.locator('.bh-list li', { hasText: 'Asha Rao' }).first(); await done.getByText('₹9,000').waitFor(); assert.equal(await page.getByText('Fill in details').count(), 0)
-    } else { await dlg.getByRole('heading', { name: 'Edit platform booking' }).waitFor(); assert.equal(await dlg.getByLabel('Email').inputValue(), 'guest@example.test'); assert.equal(await dlg.getByLabel('Booking number on the platform').isDisabled(), true); await shot(page, 'later-phone'); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)) }
+    } else { await edit.click(); assert.equal(await page.getByLabel('Email *', { exact: true }).or(page.getByLabel('Email', { exact: true })).inputValue(), 'guest@example.test'); assert.equal(await page.getByLabel('Booking number on the platform').isDisabled(), true); await shot(page, 'later-phone'); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)) }
     assert.deepEqual(page.errors, [])
   }
 })

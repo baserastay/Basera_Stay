@@ -26,7 +26,7 @@ test('booking: form → PDF and links → guest uploads ID → admin sees it', a
   await page.getByRole('button', { name: '+ Add property rule' }).click(); await f('Property rule 3').fill('Kept for next time'); await page.getByRole('checkbox', { name: 'Fixed: property rule 3' }).check(); await own.getByText(/1 added/).waitFor()
   if (process.env.STRICT_SHOT) await page.getByRole('region', { name: 'Rules', exact: true }).evaluate(e => e.scrollIntoView({ block: 'end' })); await shot(page, 'b-rules.png')
   await f('Wi-Fi password *').fill('CHANGED-IN-BOOKING')
-  await f('Guest name *').fill('Asha Verma'); await f('Mobile number (WhatsApp) *').fill('98765 43210'); await f('Aadhaar number *').fill('123456789012')
+  await f('Guest name *').fill('Asha Verma'); await f('Mobile number (WhatsApp) *').fill('98765 43210'); await page.getByText('The guests upload their IDs with the guest ID link').waitFor(); await f('ID type').selectOption('Aadhaar'); await f('Aadhaar number *').fill('123456789012')
   // copied from WhatsApp: hidden characters come along and must not block the form
   await f('Email *').fill('\u202aasha@\u200bexample.test\u202c'); assert.equal(await f('Email *').inputValue(), 'asha@example.test'); assert.ok(await f('Email *').evaluate(e => e.checkValidity()))
   await page.getByRole('button', { name: '+ Add email (CC)' }).click(); await page.keyboard.type('ravi@example.test'); await page.getByRole('button', { name: '+ Add email (CC)' }).click(); await page.getByRole('button', { name: '+ Add number' }).click(); await page.keyboard.type('98111 11111'); await page.getByRole('region', { name: 'Guest' }).first().scrollIntoViewIfNeeded(); await shot(page, 'b-people.png')
@@ -49,7 +49,7 @@ test('booking: form → PDF and links → guest uploads ID → admin sees it', a
   await shot(page, 'b-form.png')
   await f('Token amount received (₹) *').press('Enter') // Enter saves
   await page.getByText('Booking saved and PDF ready').waitFor()
-  assert.equal(await page.getByText(/Not emailed|emailed to/).count(), 0, 'nothing is sent by itself'); await page.getByText(/Email goes to asha@example\.test, CC ravi@example\.test/).waitFor(); assert.match(await page.getByRole('link', { name: 'WhatsApp to 98111 11111' }).getAttribute('href'), /wa\.me\/919811111111\?text=/)
+  assert.equal(await page.getByText(/Not emailed|emailed to/).count(), 0, 'nothing is sent by itself'); await page.getByText(/Email goes to asha@example\.test, CC ravi@example\.test/).waitFor(); assert.match(await page.getByRole('link', { name: 'WhatsApp to 98111 11111' }).getAttribute('href'), /api\.whatsapp\.com\/send\?phone=919811111111&text=/)
   await page.getByRole('button', { name: 'Send email', exact: true }).click(); await page.getByText(/Not emailed: Email sending is not set up/).waitFor()
   // the same links and message to copy and paste
   await page.evaluate(() => { window.__copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { window.__copied.push(t) } } }) })
@@ -74,13 +74,8 @@ test('booking: form → PDF and links → guest uploads ID → admin sees it', a
   assert.match(await see.getByRole('link', { name: 'PDF' }).getAttribute('href'), /\/pdf$/)
   await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(300); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390), 'fits a phone'); await shot(page, 'b-copy-m.png'); await page.setViewportSize({ width: 1366, height: 900 })
   const wa = decodeURIComponent(await page.getByRole('link', { name: 'Send on WhatsApp' }).getAttribute('href'))
-  assert.match(wa, /^https:\/\/wa\.me\/919876543210\?text=/); assert.match(wa, /₹14,000/); assert.ok(!wa.includes('123456789012'))
-  // the PDF: the guest's own chat opens with its link, the file is saved to be added there; the same for the other number
-  for (const [n, to] of [['Share PDF on WhatsApp', '919876543210'], ['PDF to 98111 11111', '919811111111']]) {
-    const link = page.getByRole('link', { name: n }), href = new URL(await link.getAttribute('href')); assert.equal(href.origin + href.pathname, `https://wa.me/${to}`); assert.ok(href.searchParams.get('text').includes(got[0]))
-    const [file, chat] = await Promise.all([page.waitForEvent('download'), page.waitForEvent('popup'), link.click()]); assert.match(file.suggestedFilename(), /^Basera-Booking-.*\.pdf$/); assert.equal((await import('node:fs')).readFileSync(await file.path()).subarray(0, 5).toString(), '%PDF-'); await chat.close()
-  }
-  await page.getByText(/The chat with 98111 11111 is open with the PDF link/).waitFor(); await shot(page, 'b-share.png')
+  assert.match(wa, /^https:\/\/api\.whatsapp\.com\/send\?phone=919876543210&text=🎉 /); assert.match(wa, /₹14,000/); assert.ok(!wa.includes('123456789012'))
+  assert.equal(await page.getByRole('link', { name: /Share PDF|^PDF to/ }).count(), 0, 'the PDF link is in the message')
   // the guest pays the rest later
   const pays = page.getByRole('region', { name: 'Payments' }); await pays.getByText('₹14,000').waitFor(); await pays.getByLabel('Amount received (₹)').fill('15000'); await pays.getByRole('button', { name: 'Add payment' }).click(); await pays.getByText('Only ₹14,000 is left to pay.').waitFor()
   await pays.getByLabel('Amount received (₹)').fill('4000'); await pays.getByRole('button', { name: 'Add payment' }).click(); await pays.getByText('₹10,000').nth(1).waitFor(); assert.equal(await pays.getByLabel('Amount received (₹)').inputValue(), '10000')

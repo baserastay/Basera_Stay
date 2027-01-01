@@ -25,14 +25,18 @@ export function nightsOf(checkIn, checkOut) {
 export const TOTAL = '("finalAmount" + "extrasAmount")'
 /** SQL: all the money received for a row of "bookings" (token + later payments) */
 export const RECEIVED = `"tokenAmount" + (SELECT coalesce(sum((x->>'amount')::int), 0)::int FROM jsonb_array_elements(payments) x)`
-/** Money guests still have to pay, per property: [{ propertyId, amount, bookings }] (other sites collect their own; cancelled and no-show owe nothing) */
+/** SQL, for a row of "platform_bookings": extra amenities in its full booking, and how much of them the guest has paid */
+export const SITE_EXTRAS = `coalesce((SELECT c."extrasAmount" FROM bookings c WHERE c."platformId" = platform_bookings.id), 0)`
+export const SITE_EXTRAS_PAID = `coalesce((SELECT least(c."extrasAmount", greatest(0, ${RECEIVED} - c."finalAmount")) FROM bookings c WHERE c."platformId" = platform_bookings.id), 0)`
+export const SITE_BALANCE = `coalesce((SELECT ${TOTAL} - (${RECEIVED}) FROM bookings c WHERE c."platformId" = platform_bookings.id), 0)`
+/** Money guests still have to pay, per property: [{ propertyId, amount, bookings }] (of another site: only what the guest pays at the property; cancelled and no-show owe nothing) */
 export const moneyToCollect = async () => (await query(
   `SELECT "propertyId", sum(due)::float8 AS amount, count(*)::int AS bookings FROM (SELECT "propertyId", ${TOTAL} - (${RECEIVED}) AS due FROM bookings WHERE status = 'confirmed' AND "noShowKept" IS NULL) b WHERE due > 0 GROUP BY 1`)).rows
 /** Confirmed bookings, own ("direct") and from other sites ("platform"), that are not long over, earliest first (admin calendar) */
 const RECENT = `"checkOut" >= to_char(now() - interval '60 days', 'YYYY-MM-DD')`
 export const activeBookings = async () => (await query(
   `SELECT 'direct' AS kind, id, ${REF} AS ref, "propertyId", "guestName", "checkIn", "checkOut", "openDates", "createdBy", "createdAt", ${TOTAL} AS total, ${RECEIVED} AS received, coalesce(details->>'room', '') AS room, coalesce((details->>'rooms')::int, 1) AS rooms, NULL AS "extProvider", NULL AS "extId", NULL::jsonb AS platform
-     FROM bookings WHERE status = 'confirmed' AND "noShowKept" IS NULL AND ${RECENT}
+     FROM bookings WHERE "platformId" IS NULL AND status = 'confirmed' AND "noShowKept" IS NULL AND ${RECENT}
    UNION ALL
    SELECT 'platform', id, platform, "propertyId", "guestName", "checkIn", "checkOut", "openDates", "createdBy", "createdAt", amount, amount - commission, room, rooms, "extProvider", "extId",
           jsonb_build_object('platform', platform, 'reference', reference, 'phone', phone, 'email', email, 'guests', guests, 'amount', amount, 'commission', commission, 'notes', notes, 'room', room, 'rooms', rooms, 'paymentStatus', "paymentStatus", 'bookedAt', "bookedAt", 'updatedAt', "updatedAt", 'synced', "extProvider")

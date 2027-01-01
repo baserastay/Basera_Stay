@@ -9,11 +9,11 @@ import { bookingLogo } from './SourceIcon'
 import { stayKind, stayTypesOf } from '@/lib/propertyTypes'
 import { api, fmtDay, type ApiResult } from './BackendPanels'
 import { nightsOf } from './BookingsPanel'
-import PlatformDialog, { rupees, type PlatformBooking } from './PlatformDialog'
+import { fullBooking, rupees } from './PlatformDialog'
 
 export type Stay = {
   kind: 'direct' | 'platform'; id: string; ref: string; source: string; propertyId: string; propertyCode: string; propertyTitle: string; room: string; guestName: string; checkIn: string; checkOut: string
-  amount: number; commission: number; noShowKept?: number | null; createdBy: string; status: 'confirmed' | 'cancelled'; checkOutTime?: string | null; received: number; details?: { phone: string; email?: string; guests: number; notes: string; rooms?: number; paymentStatus?: string; bookedAt?: string | null; synced?: string } | null
+  amount: number; commission: number; noShowKept?: number | null; createdBy: string; status: 'confirmed' | 'cancelled'; checkOutTime?: string | null; received: number; details?: { balance?: number; phone: string; email?: string; guests: number; notes: string; rooms?: number; paymentStatus?: string; bookedAt?: string | null; emailedAt?: string | null; synced?: string } | null
 }
 export type CalendarView = { infoType?: string /* kind of property chosen in Details → Property details, '' = all */; calProp?: string /* property chosen in the calendar on the first page of Bookings; prop opens the property's own page */; y: number; m: number; prop: string /* '' = all */; type?: string /* kind of property chosen in the Bookings tab */; folds?: Record<string, boolean> /* sections opened or closed there */; from?: string; to?: string /* dates chosen there, '' = any */; byDate?: boolean; infoPart?: 'property' /* Details → Property details, else Messages */; msgOpen?: string; msgDrafts?: Record<string, MessageDraft>; stayOpen?: string; stayDrafts?: Record<string, Partial<StayForm>> /* open there, typed but not saved */; booked?: 'in' | 'next' | 'later' | 'month' | 'today' | 'due' | 'info' /* Bookings tab: the part "By booking date" is open */; bookedMonth?: string /* 2026-12, shown there */; source?: 'direct' | 'platform' /* only offline or only online bookings in the lists */ }
 export const thisMonth = (): CalendarView => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth(), prop: '' } }
@@ -86,8 +86,8 @@ export function MonthHead({ y, m, go, min = false }: { y: number; m: number; go:
     <div className="bkc-nav"><button type="button" aria-label="Month before" disabled={min && y === now.y && m === now.m} onClick={() => step(-1)}>‹</button><button type="button" onClick={() => go(now.y, now.m)}>Today</button><button type="button" aria-label="Month after" onClick={() => step(1)}>›</button></div></>
 }
 
-/** a booking from another site, ready for its form */
-export const asPlatform = (b: Pick<Stay, 'details' | 'status' | 'id' | 'propertyId' | 'room' | 'source' | 'ref' | 'guestName' | 'checkIn' | 'checkOut' | 'amount' | 'commission' | 'noShowKept'>): Partial<PlatformBooking> => ({ ...(b.details ?? {}), status: b.status, id: b.id, propertyId: b.propertyId, room: b.room, platform: b.source, reference: b.ref, guestName: b.guestName, checkIn: b.checkIn, checkOut: b.checkOut, amount: b.amount, commission: b.commission, noShowKept: b.noShowKept })
+/** what this guest still has to pay here (of another site: only when the guest pays at the property, or extras) */
+export const leftToPay = (b: Stay) => (b.kind === 'direct' ? b.amount - b.received : Math.max(0, b.details?.balance ?? 0))
 
 export default function BookingCalendar({ content, view, setView, onOpen, onNew, ids = null, version = 0, onChanged, fold = false, viewOnly = false }: {
   viewOnly?: boolean // Overview: only for looking, a click on a booking or a date does nothing
@@ -96,7 +96,7 @@ export default function BookingCalendar({ content, view, setView, onOpen, onNew,
   version?: number // a new number loads again
   onChanged?: () => void // a platform booking was saved here
   content: SiteContent; view: CalendarView; setView: (f: (v: CalendarView) => CalendarView) => void
-  onOpen?: (id: string) => void; onNew?: (start: { propertyId: string; checkIn: string }) => void // not needed with viewOnly
+  onOpen?: (id: string) => void; onNew?: (start: { propertyId: string; checkIn: string; site?: string }) => void // not needed with viewOnly
 }) {
   const props: PropertyItem[] = content.properties.filter(p => !ids || ids.includes(p.id)).sort((a, b) => (a.code ?? '').localeCompare(b.code ?? ''))
   const { y, m } = view, single = props.length === 1
@@ -108,7 +108,6 @@ export default function BookingCalendar({ content, view, setView, onOpen, onNew,
   const prop = !open ? '' : single ? props[0].id : ofKind.some(p => p.id === view.prop) ? view.prop : ''
   const month = key(y, m, 1).slice(0, 7)
   const [res, setRes] = useState<{ month: string; r: ApiResult<Stay[]> } | null>(null)
-  const [form, setForm] = useState<Partial<PlatformBooking> | null>(null)
   const load = useCallback(() => api<Stay[]>(`/api/v1/admin/platform-bookings/calendar?month=${month}`).then(r => ({ month, r })), [month])
   useEffect(() => { let on = true; load().then(x => { if (on) setRes(x) }); return () => { on = false } }, [load, version])
 
@@ -145,7 +144,7 @@ export default function BookingCalendar({ content, view, setView, onOpen, onNew,
   byHand.forEach((nights, name) => bars.push({ key: name, nights, color: '#9aa5a0', name })) // no onClick: a click goes to the day below
   const [allRows, setAllRows] = useState(''), listKey = `${month} ${prop} ${kind?.key ?? ''}`, rows = allRows === listKey ? list : list.slice(0, LIST_FIRST)
   const sources = new Set(list.map(b => (b.kind === 'direct' ? 'Offline' : b.source)))
-  const openStay = (b: Stay) => (b.kind === 'direct' ? onOpen?.(b.id) : setForm(asPlatform(b)))
+  const openStay = (b: Stay) => (b.kind === 'direct' ? onOpen?.(b.id) : void fullBooking(b.id).then(id => id && onOpen?.(id)))
 
   return (
     <>
@@ -158,7 +157,7 @@ export default function BookingCalendar({ content, view, setView, onOpen, onNew,
         <MonthHead y={y} m={m} go={(y, m) => setView(v => ({ ...v, y, m }))} />
         {ready && <span className="bkc-count">{plural(list.length, 'booking')}{sources.size > 1 ? ` · ${sources.size} sources` : ''}</span>}
         </>}
-        {!viewOnly && <button type="button" className="bkc-add" onClick={() => setForm({ propertyId: prop })}>+ Platform booking</button>}
+        {!viewOnly && <button type="button" className="bkc-add" onClick={() => onNew?.({ propertyId: prop, checkIn: '', site: '' })}>+ Platform booking</button>}
       </div>
       {props.length > 1 && <>
         <div role="group" aria-label="Show kind of property" className="bkc-props">
@@ -196,7 +195,6 @@ export default function BookingCalendar({ content, view, setView, onOpen, onNew,
           {rows.length < list.length && <button type="button" className="bkc-more" onClick={() => setAllRows(listKey)}>Show all {list.length} bookings</button>}
         </>}
     </section>
-      {form && <PlatformDialog start={form} properties={content.properties} onClose={() => setForm(null)} onSaved={b => { setForm(null); onChanged?.(); const [yy, mm] = b.checkIn.split('-').map(Number); if (yy === y && mm - 1 === m) load().then(setRes); else setView(v => ({ ...v, y: yy, m: mm - 1 })) }} />}
     </>
   )
 }

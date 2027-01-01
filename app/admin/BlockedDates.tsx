@@ -2,11 +2,9 @@
 // Bookings tab → dates blocked by hand: turn them into a booking or make them available. Only here, not in the property itself.
 import { useEffect, useId, useState } from 'react'
 import type { PropertyItem } from '@/lib/types'
-import { isHotelStay } from '@/lib/urls'
 import { api, fmt, fmtDay } from './BackendPanels'
-import { nightsOf, type PropertyUpdate } from './BookingsPanel'
+import type { PropertyUpdate } from './BookingsPanel'
 import type { BookingStart } from './OverviewBookings'
-import PlatformDialog from './PlatformDialog'
 
 const API = '/api/v1/admin/platform-bookings'
 type Who = { room: string; day: string; by: string; at: string }
@@ -25,9 +23,9 @@ export function blockedRuns(props: PropertyItem[]): BlockedRun[] {
   return out.sort((a, b) => a.from.localeCompare(b.from))
 }
 
-export default function BlockedDates({ runs, properties, onNew, onProperty, onChanged }: {
-  runs: BlockedRun[]; properties: PropertyItem[]
-  onNew: (start: BookingStart) => void; onProperty: (u: PropertyUpdate) => void; onChanged: () => void
+export default function BlockedDates({ runs, onNew, onProperty }: {
+  runs: BlockedRun[]
+  onNew: (start: BookingStart) => void; onProperty: (u: PropertyUpdate) => void
 }) {
   const uid = useId(), ids = Array.from(new Set(runs.map(r => r.p.id))).sort().join(',')
   const [who, setWho] = useState<Record<string, Who[]>>({})
@@ -36,7 +34,6 @@ export default function BlockedDates({ runs, properties, onNew, onProperty, onCh
     for (const id of ids ? ids.split(',') : []) api<Who[]>(`${API}/blocked-by/${encodeURIComponent(id)}`).then(r => { if (on && r.ok) setWho(w => ({ ...w, [id]: r.data })) })
     return () => { on = false }
   }, [ids])
-  const [platform, setPlatform] = useState<BlockedRun | null>(null)
   const [free, setFree] = useState<{ key: string; from: string; to: string } | null>(null), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [done, setDone] = useState('')
 
   const makeFree = async (p: PropertyItem, room: string, dates: string[]) => {
@@ -62,7 +59,7 @@ export default function BlockedDates({ runs, properties, onNew, onProperty, onCh
       return <li key={key}>
         <div className="bld-main"><b>{run.from === run.to ? fmtDay(run.from) : `${fmtDay(run.from)} to ${fmtDay(run.to)}`}</b><span><strong>{p.code}</strong> {[room, `${run.days.length} night${run.days.length === 1 ? '' : 's'}`, w?.by && `blocked by ${w.by}, ${fmt(w.at)}`].filter(Boolean).join(' · ')}</span></div>
         <div className="bld-acts">
-          <button type="button" className="ab" onClick={() => setPlatform(run)}>Add platform booking</button>
+          <button type="button" className="ab" onClick={() => onNew({ ...start, replacesBlock: true, site: '' })}>Add platform booking</button>
           <button type="button" className="ab" onClick={() => onNew({ ...start, replacesBlock: true })}>Add offline booking</button>
           <button type="button" className="ab" aria-expanded={on} onClick={() => { setErr(''); setDone(''); setFree(on ? null : { key, from: run.from, to: run.to }) }}>Make available</button>
         </div>
@@ -76,14 +73,6 @@ export default function BlockedDates({ runs, properties, onNew, onProperty, onCh
         </div>}
       </li>
     })}</ul>
-    {platform && <PlatformDialog start={{ propertyId: platform.p.id, room: platform.room, checkIn: platform.from, checkOut: nextDay(platform.to) }} properties={properties} replacesBlock onClose={() => setPlatform(null)} onSaved={async saved => {
-      // the booking takes these nights itself now, so removing it later frees them. In a hotel other rooms may be blocked too: the block stays
-      const run = platform, nights = nightsOf(saved.checkIn, saved.checkOut), days = run.days.filter(d => nights.includes(d))
-      setPlatform(null); onChanged()
-      if (isHotelStay(run.p) || saved.propertyId !== run.p.id || !days.length) return
-      const bad = await makeFree(run.p, run.room, days)
-      setDone(bad ? `The booking is saved, but its dates are also still blocked by hand: ${bad}` : '')
-    }} />}
   </>
 }
 

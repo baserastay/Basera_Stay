@@ -15,6 +15,7 @@ import { amountOf, extraCost, extrasTotal, MAX_QTY, type BookingExtra } from '@/
 import { addDays, adminDateError, CLEARED, isDate, liveDateError, localToday, MAX_DATE, MIN_DATE, nightsBetween, outdated, stayProblems } from '@/lib/stayDates'
 import { quote, rupees } from '@/lib/pricing'
 import { CopyQr } from './CheckIns'
+import CaretakerMessage from './CaretakerMessage'
 import { cleanUpi, isUpi, UPI_WRONG } from '@/lib/upi'
 import { mayLeave, useLeaveGuard } from './leaveGuard'
 import { ask, tell } from './askDialog'
@@ -22,8 +23,9 @@ import BookingIdInput, { idPrefix, useBookingId } from './BookingIdInput'
 import type { BookingJump, BookingStart } from './OverviewBookings'
 import { thisMonth } from './BookingCalendar'
 import BookingsHome from './BookingsHome'
-import { cancelBooking, markNoShow, undoCancel, undoNoShow } from './noShow'
-import type { PlatformBooking } from './PlatformDialog'
+import { cancelBooking, markNoShow, platformKept, removePlatformBooking, undoCancel, undoNoShow } from './noShow'
+import { detailsMissing, PAYMENT, PLATFORMS, type PlatformBooking } from './PlatformDialog'
+import PlatformEmail from './PlatformEmail'
 import { api, card, input, fmt, fmtDay, Notice, Pager, Badge, useDebounced, type ApiResult } from './BackendPanels'
 
 const G = '#1f3d2b'
@@ -38,8 +40,11 @@ type Form = {
   propertyId: string; bookingDate: string; guestName: string; phone: string; email: string; checkIn: string; checkInTime: string; checkOut: string; checkOutTime: string
   visitors: string; staying: string; idType: string; aadhaar: string /* number of that ID */; finalAmount: string; tokenAmount: string; extras: BookingExtra[]; wifiName: string; wifiPassword: string
   caretakerName: string; caretakerPhone: string; upiId: string; upiName: string; moreEmails: string[]; morePhones: string[]; rules: string[]; propertyRules: string[]; notes: string; room: string; rooms: string; status: 'confirmed' | 'cancelled'
+  platform: string /* OFFLINE, '' = still to be chosen, a name of PLATFORMS or 'Other' */; otherName: string; reference: string; commission: string; paymentStatus: string; siteNotes: string
 }
-type Booking = Omit<Form, 'rooms' | 'payments' | 'visitors' | 'staying' | 'finalAmount' | 'tokenAmount' | 'aadhaar'> & {
+const OFFLINE = 'offline'
+type Booking = Omit<Form, 'platform' | 'otherName' | 'reference' | 'commission' | 'paymentStatus' | 'siteNotes' | 'rooms' | 'payments' | 'visitors' | 'staying' | 'finalAmount' | 'tokenAmount' | 'aadhaar'> & {
+  platformId?: string | null /* from another site: then the next ones are filled */; platform?: string; reference?: string; commission?: number; paymentStatus?: string; siteNotes?: string; synced?: string | null; siteEmailedAt?: string | null
   rooms?: number; id: string; ref: string; propertyCode: string; propertyTitle: string; visitors: number; staying: number; finalAmount: number; extrasAmount: number; total: number /* final + extras */; tokenAmount: number; payments: Payment[]; paid: number; balance: number; aadhaar?: string
   idCount: number; openDates: string[]; noShowKept?: number | null; emailedAt?: string | null; createdBy: string; createdAt: string; updatedAt: string; links: { pdf: string; ids: string; pay: string }
 }
@@ -53,16 +58,20 @@ const rs = (n: number) => `₹${n.toLocaleString('en-IN')}`
 const clock = (t: string) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` }
 const today = localToday
 const emptyForm = (): Form => ({
-  propertyId: '', bookingDate: today(), guestName: '', phone: '', email: '', checkIn: '', checkInTime: '13:00', checkOut: '', checkOutTime: '11:00', visitors: '', staying: '', idType: 'Aadhaar', aadhaar: '',
+  propertyId: '', bookingDate: today(), guestName: '', phone: '', email: '', checkIn: '', checkInTime: '13:00', checkOut: '', checkOutTime: '11:00', visitors: '', staying: '', idType: ID_LATER /* the guests upload their IDs with the link */, aadhaar: '',
   finalAmount: '', tokenAmount: '', payments: [], extras: [], wifiName: '', wifiPassword: '', caretakerName: '', caretakerPhone: '', upiId: '', upiName: '', moreEmails: [], morePhones: [], rules: [], propertyRules: [], notes: '', room: '', rooms: '1', status: 'confirmed',
+  platform: OFFLINE, otherName: '', reference: '', commission: '', paymentStatus: '', siteNotes: '',
 })
 const FIELDS = Object.keys(emptyForm()) as (keyof Form)[]
+/** only the dates are known so far */
+const isWaiting = (b: Booking) => detailsMissing({ synced: b.synced ?? '', platform: b.platform ?? '', guestName: b.guestName })
 const formOf = (b: Detail, c: SiteContent): Form => {
   const p = c.properties.find(x => x.id === b.propertyId), fixed = new Set(p ? commonStrictRules(c.strictRules)[codeLetters(p)].map(ruleKey) : [])
   // a booking from before there were two lists: the property's own rules go to their section
   const own = new Set((p?.strictRules ?? []).map(ruleKey)), split = !b.propertyRules, mine = split ? b.rules.filter(r => own.has(ruleKey(r)) && !fixed.has(ruleKey(r))) : b.propertyRules
-  const v = Object.fromEntries(FIELDS.map(k => [k, b[k] ?? ''])) as unknown as Form
-  return { ...v, upiId: b.payTo.upiId, upiName: b.payTo.upiName, idType: b.idType || 'Aadhaar', moreEmails: b.moreEmails ?? [], morePhones: b.morePhones ?? [], rules: split ? b.rules.filter(r => !mine.includes(r)) : b.rules, propertyRules: mine, rooms: String(b.rooms || 1), visitors: b.visitors ? String(b.visitors) : '', staying: String(b.staying), finalAmount: String(b.finalAmount), tokenAmount: String(b.tokenAmount), payments: b.payments.map(p => ({ ...p, amount: String(p.amount) })) }
+  const v = Object.fromEntries(FIELDS.map(k => [k, (b as Partial<Record<keyof Form, unknown>>)[k] ?? ''])) as unknown as Form
+  const other = !!b.platform && !PLATFORMS.includes(b.platform), site = b.platformId ? { platform: other ? 'Other' : b.platform!, otherName: other ? b.platform! : '', commission: b.commission ? String(b.commission) : '', ...(isWaiting(b) && { guestName: '' }) } : { platform: OFFLINE }
+  return { ...v, ...site, upiId: b.payTo.upiId, upiName: b.payTo.upiName, idType: b.idType || 'Aadhaar', moreEmails: b.moreEmails ?? [], morePhones: b.morePhones ?? [], rules: split ? b.rules.filter(r => !mine.includes(r)) : b.rules, propertyRules: mine, rooms: String(b.rooms || 1), visitors: b.visitors ? String(b.visitors) : '', staying: String(b.staying), finalAmount: b.platformId && !b.finalAmount ? '' : String(b.finalAmount), tokenAmount: String(b.tokenAmount), payments: b.payments.map(p => ({ ...p, amount: String(p.amount) })) }
 }
 
 // Rules in the form. "Fixed" = also in the next bookings; ✕ = not in this booking. A saved rule stays visible after ✕, so its tick can still be changed.
@@ -100,7 +109,7 @@ const fromProperty = (p: PropertyItem, c: SiteContent): Partial<Form> => {
 }
 
 /** A confirmed booking that takes dates of a property: own ("direct", ref = FM001-JAN-001) or from another site ("platform", ref = its name) */
-export type BookingDates = { kind: 'direct' | 'platform'; total: number; received: number; createdBy: string; createdAt: string; platform: Omit<PlatformBooking, 'id' | 'propertyId' | 'guestName' | 'checkIn' | 'checkOut'> | null; id: string; ref: string; propertyId: string; guestName: string; checkIn: string; checkOut: string; openDates: string[] }
+export type BookingDates = { kind: 'direct' | 'platform'; total: number; received: number; createdBy: string; createdAt: string; platform: PlatformBooking | null; id: string; ref: string; propertyId: string; guestName: string; checkIn: string; checkOut: string; openDates: string[] }
 /** Nights a stay takes; the check-out day stays free. A day visit takes its one day (same as server booking.dates.js) */
 export function nightsOf(checkIn: string, checkOut: string): string[] {
   const out = [checkIn], d = new Date(checkIn + 'T00:00:00Z')
@@ -205,6 +214,7 @@ const FORM_CSS = `
 .bf-extot{margin:14px 0 0;background:#eef5f0;color:#1f5f35;padding:10px 14px;border-radius:10px;font-size:14px}
 .bf-price{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:16px;padding:12px 16px;border-radius:12px;background:#eef5f0;color:#1f5f35;font-size:14px}
 .bf-price>div{display:grid;gap:3px}.bf-price b{font-size:15px}
+.bf-unit{display:flex;gap:8px}.bf-unit input{flex:1;min-width:0}.bf-unit button{min-width:46px}
 .bf-side{position:sticky;top:190px;max-height:calc(100vh - 206px);overflow-y:auto;background:#fff;border:1px solid #ece4d6;border-radius:16px;box-shadow:0 1px 3px rgba(60,45,20,.06)}
 .bf-photo{height:120px;background:#eee6d8 center/cover}
 .bf-in{padding:16px 18px 6px}
@@ -245,11 +255,30 @@ const FORM_CSS = `
 @media (max-width:380px){.bf-box{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){.bf *{transition:none!important}}
 `
+/** Commission of the platform, typed in ₹ or in % of the booking amount. The value is always the rupees: only they are saved */
+function Commission({ amount, value, onChange }: { amount: string; value: string; onChange: (v: string) => void }) {
+  const id = useId(), [inPct, setInPct] = useState(false), [pct, setPct] = useState('')
+  const share = (a: string, p: string) => (p ? String(Math.round((numberOf(a) * (Number(p) || 0)) / 100)) : '')
+  const typePct = (v: string) => { const p = /^\d{0,3}(\.\d{0,2})?/.exec(v.replace(',', '.').replace(/[^\d.]/g, ''))![0]; setPct(p); onChange(share(amount, p)) }
+  const show = (on: boolean) => { const a = numberOf(amount), c = numberOf(value); if (on && !inPct) setPct(a && c ? String(+((c / a) * 100).toFixed(2)) : ''); setInPct(on) } // changing the view never changes the rupees
+  const before = useRef(amount)
+  useEffect(() => { if (before.current !== amount && inPct && pct) onChange(share(amount, pct)); before.current = amount }, [amount]) // eslint-disable-line react-hooks/exhaustive-deps -- only another amount changes the share
+  const bad = inPct && Number(pct) > 100 ? 'The commission cannot be more than 100%.' : amountProblem(value)
+  return (
+    <div>
+      <label style={lbl} htmlFor={id}>Platform commission</label>
+      <div className="bf-unit"><input id={id} style={inp} autoComplete="off" inputMode={inPct ? 'decimal' : 'numeric'} placeholder="0" aria-invalid={!!bad} value={inPct ? pct : value} onChange={e => (inPct ? typePct(e.target.value) : onChange(typedNumber(e.target.value)))} />
+        {([[false, '₹', 'Rupees'], [true, '%', 'Percentage']] as const).map(([on, sign, name]) => <button key={sign} type="button" className={inPct === on ? 'ab ab-primary' : 'ab'} aria-label={name} title={name} aria-pressed={inPct === on} onClick={() => show(on)}>{sign}</button>)}</div>
+      {inPct && <p style={{ margin: '6px 0 0', fontSize: 13, color: '#6b5e4b' }}>{pct && !numberOf(amount) ? 'Enter the booking amount first.' : `= ${rs(numberOf(value))}`}</p>}
+      {bad && <p role="alert" style={wrongText}>{bad}</p>}
+    </div>
+  )
+}
 function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: { onProperty: (u: PropertyUpdate) => void; content: SiteContent; start?: BookingStart /* clicked in a calendar */; booking?: Detail; onDone: (id: string) => void; onCancel: () => void }) {
   const [f, setF] = useState<Form>(() => {
     if (booking) return formOf(booking, content)
     const e = emptyForm(), p = start && content.properties.find(x => x.id === start.propertyId)
-    return { ...e, ...(p && fromProperty(p, content)), ...(start && { checkIn: start.checkIn, checkOut: start.checkOut ?? '', room: start.room ?? '', bookingDate: start.checkIn && start.checkIn < e.bookingDate ? start.checkIn : e.bookingDate }) }
+    return { ...e, ...(p && fromProperty(p, content)), ...(start?.site !== undefined && { platform: !start.site || PLATFORMS.includes(start.site) ? start.site : 'Other', otherName: start.site }), ...(start && { checkIn: start.checkIn, checkOut: start.checkOut ?? '', room: start.room ?? '', bookingDate: start.checkIn && start.checkIn < e.bookingDate ? start.checkIn : e.bookingDate }) }
   })
   const [lists, setLists] = useState<RuleLists>(() => { const s = savedRules(content.properties.find(p => p.id === f.propertyId), content); return { rules: ruleRows(s.rules, booking && f.rules), propertyRules: ruleRows(s.propertyRules, booking && f.propertyRules) } })
   // typed = other than at the start. Choosing the property only fills in what is saved in it: that is a start too, not typing
@@ -289,7 +318,7 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
   const clash = (() => {
     if (!prop || hotel || !f.checkIn || !f.checkOut || f.checkOut < f.checkIn) return ''
     const mine = new Set(nightsOf(f.checkIn, f.checkOut))
-    const other = taken.find(b => b.id !== booking?.id && b.propertyId === prop.id && nightsOf(b.checkIn, b.checkOut).some(n => mine.has(n)))
+    const other = taken.find(b => b.id !== (booking?.platformId ?? booking?.id) && b.propertyId === prop.id && nightsOf(b.checkIn, b.checkOut).some(n => mine.has(n)))
     if (other) return `Already booked: ${other.ref}, ${other.guestName}, ${fmtDay(other.checkIn)} to ${fmtDay(other.checkOut)}.`
     return !replaces && prop.bookedDates.some(n => mine.has(n)) ? 'Some of these dates are already blocked in this property’s calendar.' : ''
   })()
@@ -303,8 +332,11 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
   const tooMany = !countsOk ? '' : !hotel && f.visitors && numberOf(f.staying) > numberOf(f.visitors) ? 'People staying cannot be more than people coming.'
     : f.visitors && !people ? 'At least 1 person.' : hotel && cats.length > 0 && f.rooms && !numberOf(f.rooms) ? 'At least 1 room.'
     : sameStay || f.status === 'cancelled' ? '' : limitProblem(prop, { room: hotel ? f.room : '', rooms: hotel ? numberOf(f.rooms) || 1 : 1, people })
-  const later = f.payments.reduce((n, p) => n + numberOf(p.amount), 0), extra = extrasTotal(f.extras), toPay = numberOf(f.finalAmount) + extra, balance = toPay - numberOf(f.tokenAmount) - later
-  const badMoney = [f.finalAmount, f.tokenAmount, ...f.payments.map(p => p.amount)].map(amountProblem).find(Boolean) ?? ''
+  // from another site: what was paid there is known from the payment status (same on the server)
+  const site = f.platform !== OFFLINE, siteName = f.platform === 'Other' ? f.otherName.trim() : f.platform, there = siteName || 'the platform', synced = !!booking?.synced, waiting = !!booking && isWaiting(booking)
+  const token = !site || f.paymentStatus === 'Partly paid' ? f.tokenAmount : f.paymentStatus === 'Pay at the property' ? '0' : f.finalAmount || '0', keep = numberOf(f.finalAmount) - numberOf(f.commission)
+  const later = f.payments.reduce((n, p) => n + numberOf(p.amount), 0), extra = extrasTotal(f.extras), toPay = numberOf(f.finalAmount) + extra, balance = toPay - numberOf(token) - later
+  const badMoney = [f.finalAmount, token, ...(site ? [f.commission] : []), ...f.payments.map(p => p.amount)].map(amountProblem).find(Boolean) ?? ''
   const setExtra = (i: number, p: Partial<BookingExtra>) => set({ extras: f.extras.map((y, k) => (k === i ? { ...y, ...p } : y)) })
   const unclear = f.extras.find(x => x.qty && amountOf(x.price) === null) // taken, but no amount to add
   const setPay = (i: number, p: Partial<Form['payments'][number]>) => set({ payments: f.payments.map((y, k) => (k === i ? { ...y, ...p } : y)) })
@@ -314,12 +346,13 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
     e.preventDefault()
     if (busy) return
     if (bid.problem) { setErr(bid.problem); return goPart('Property') }
-    if (!isName(f.guestName)) { setErr(`${NAME_WRONG}.`); return goPart('Guest') }
-    if (!isMobile(f.phone)) { setErr(`${MOBILE_WRONG}.`); return goPart('Guest') }
+    if (!(waiting && !f.guestName.trim()) && !isName(f.guestName)) { setErr(`${NAME_WRONG}.`); return goPart('Guest') }
+    if (!(site && !f.phone.trim()) && !isMobile(f.phone)) { setErr(`${MOBILE_WRONG}.`); return goPart('Guest') }
     if (idWrong) { setErr(`${idWrong}.`); return goPart('Guest') }
     if (!countsOk) { setErr('Number of people and rooms: enter whole numbers.'); return goPart('Stay') }
     if (badMoney) { setErr(badMoney); return goPart('Payment') }
     if (unclear) { setErr(`Write the charge of “${unclear.name || 'the extra amenity'}” as one amount, e.g. ₹500.`); return goPart('Extra amenities (paid)') }
+    if (site && keep < 0) { setErr('The commission cannot be more than the booking amount.'); return goPart('Payment') }
     if (balance < 0) return setErr(`The money received cannot be more than the ${extra ? 'total to pay' : 'final amount'}.`)
     if (tooMany) { setErr(tooMany); return goPart('Stay') }
     if (badUpi) { setErr(`${UPI_WRONG}.`); return goPart('UPI for payment') }
@@ -330,7 +363,9 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
     if (f.bookingDate > f.checkIn) return setErr('The booking date cannot be after the check-in date.')
     if (!used.rules.length && !used.propertyRules.length) return setErr('Add at least one rule.')
     setBusy(true)
-    const body = (extra: object) => JSON.stringify({ ...f, room: hotel ? f.room : '', rooms: hotel && cats.length ? Number(f.rooms) : 1, ref: bid.send, ...(hotel && { staying: f.visitors }), ...used, keepRules: { common: change('rules'), own: change('propertyRules') }, ...(prop && { keepUpi: upiFixed }), ...(booking && { seenAt: booking.updatedAt }), ...(replaces && { replacesBlock: true }), ...extra })
+    const { platform: _p, otherName: _o, reference, commission, paymentStatus, siteNotes, ...own } = f
+    const fromSite = site && { platform: siteName, reference, commission: commission || '0', paymentStatus, siteNotes, guestName: f.guestName.trim() || `${siteName} guest`, finalAmount: f.finalAmount || '0', tokenAmount: token, visitors: f.visitors || f.staying || '0', staying: f.staying || '0' }
+    const body = (extra: object) => JSON.stringify({ ...own, ...fromSite, room: hotel ? f.room : '', rooms: hotel && cats.length ? Number(f.rooms) : 1, ref: bid.send, ...(hotel && { staying: f.visitors || '0' }), ...used, keepRules: { common: change('rules'), own: change('propertyRules') }, ...(prop && { keepUpi: upiFixed }), ...(booking && { seenAt: booking.updatedAt }), ...(replaces && { replacesBlock: true }), ...extra })
     if (booking) {
       const r = await saveWithWarning(x => api<Detail & { propertyUpdate: PropertyUpdate }>(`${BASE}/${booking.id}`, { method: 'PUT', body: body(x) }))
       setBusy(false)
@@ -344,11 +379,11 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
     }
   }
   const ok: Record<string, boolean> = {
-    Property: !!f.propertyId && !!f.bookingDate && !bid.problem,
-    Guest: isName(f.guestName) && isMobile(f.phone) && /.@./.test(f.email) && !idWrong,
-    Stay: !!(f.checkIn && f.checkOut && f.checkInTime && f.checkOutTime && f.visitors && (hotel || f.staying)) && countsOk && !tooMany && !stayProblems(f.checkIn, f.checkOut).length,
+    Property: !!f.propertyId && (!site || siteName.length > 1) && !!f.bookingDate && !bid.problem,
+    Guest: isName(f.guestName) && (site && !f.phone.trim() ? true : isMobile(f.phone)) && (site && !f.email ? true : /.@./.test(f.email)) && !idWrong,
+    Stay: !!(f.checkIn && f.checkOut && f.checkInTime && f.checkOutTime && (site || (f.visitors && (hotel || f.staying)))) && countsOk && !tooMany && !stayProblems(f.checkIn, f.checkOut).length,
     'Extra amenities (paid)': !!prop && f.extras.every(x => x.name.trim() && x.price.trim()) && !unclear,
-    Payment: !!f.finalAmount && !!f.tokenAmount && !badMoney && balance >= 0 && f.payments.every(p => p.amount && p.date),
+    Payment: !!f.finalAmount && !!token && !(site && keep < 0) && !badMoney && balance >= 0 && f.payments.every(p => p.amount && p.date),
     'UPI for payment': !!upi && !badUpi,
     'Wi-Fi and caretaker': !!(f.wifiName.trim() && f.wifiPassword.trim() && f.caretakerName.trim() && isPhoneText(f.caretakerPhone)),
     Rules: used.rules.length + used.propertyRules.length > 0 && LISTS.every(k => lists[k].every(r => r.off || r.text.trim())),
@@ -362,13 +397,24 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
       <button type="button" className="ab" onClick={cancel}>← Back</button>
       <h1 className="bf-title">{booking ? `Edit booking ${booking.ref}` : 'New booking'}</h1>
       <p className="bf-sub">Fields with * must be filled.</p>
+      {synced && <p role="status" style={{ ...warn, margin: '0 0 16px' }}>{waiting ? `The dates came from ${there} by themselves and are already blocked. Fill in what you know now, the rest later.` : `This booking came from ${there} by itself. Its property${booking?.reference ? ', dates and number' : ' and dates'} can only be changed there.`}</p>}
       <div className="bf"><div>
 
       <Section {...part('Property')} hint="Choosing a property fills its timing, charges, Wi-Fi, caretaker and rules below. You can change them for this booking.">
+        {(!booking || site) && <div style={{ ...grid, marginBottom: 16 }}>
+          <div>
+            <label style={lbl} htmlFor={uid + 'src'}>Booking from *</label>
+            <select id={uid + 'src'} style={inp} required disabled={synced} value={f.platform} onChange={e => set({ platform: e.target.value })}>
+              <option value="" disabled>Choose the platform…</option>{!booking && <option value={OFFLINE}>Offline (direct)</option>}{[...PLATFORMS, 'Other'].map(x => <option key={x}>{x}</option>)}
+            </select>
+          </div>
+          {f.platform === 'Other' && <F label="Platform name" required minLength={2} maxLength={40} disabled={synced} value={f.otherName} onChange={v => set({ otherName: v })} />}
+          {site && <F label="Booking number on the platform" maxLength={60} disabled={synced && !!booking?.reference} value={f.reference} onChange={v => set({ reference: v })} />}
+        </div>}
         <div style={grid}>
           <div>
             <label style={lbl} htmlFor={uid + 'p'}>Property name and code *</label>
-            <select id={uid + 'p'} style={inp} required value={f.propertyId} onChange={e => { const p = props.find(x => x.id === e.target.value); if (p) pick(p) }}>
+            <select id={uid + 'p'} style={inp} required disabled={synced} value={f.propertyId} onChange={e => { const p = props.find(x => x.id === e.target.value); if (p) pick(p) }}>
               <option value="" disabled>Choose…</option>
               {booking && !props.some(p => p.id === booking.propertyId) && <option value={booking.propertyId}>{booking.propertyCode} · {booking.propertyTitle} (deleted)</option>}
               {props.map(p => <option key={p.id} value={p.id}>{p.code} · {p.title}{p.hidden ? ' (hidden)' : ''}</option>)}
@@ -381,42 +427,42 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
 
       <Section {...part('Guest')}>
         <div className="bf-two">
-          <F label="Guest name" required minLength={2} maxLength={100} value={f.guestName} bad={f.guestName.length > 1 && !isName(f.guestName) ? `${NAME_WRONG}.` : undefined} onChange={v => set({ guestName: v })} />
+          <F label="Guest name" required={!waiting} minLength={2} maxLength={100} value={f.guestName} bad={f.guestName.length > 1 && !isName(f.guestName) ? `${NAME_WRONG}.` : undefined} onChange={v => set({ guestName: v })} />
           <div>
-            {f.idType === ID_LATER ? <><span style={lbl}>ID number</span><p style={{ margin: '0 0 8px', fontSize: 14, lineHeight: 1.5, color: '#6b5e4b' }}>Not asked now. Edit the booking to add it, or let the guests upload their IDs with the link.</p></>
+            {f.idType === ID_LATER ? <><span style={lbl}>ID number</span><p style={{ margin: '0 0 8px', fontSize: 14, lineHeight: 1.5, color: '#6b5e4b' }}>Not needed here. The guests upload their IDs with the guest ID link.</p></>
               : f.idType === 'Aadhaar' ? <F label="Aadhaar number" required inputMode="numeric" placeholder="12 digits" bad={f.aadhaar.length === 12 && idWrong ? `${idWrong}.` : undefined} value={digits(f.aadhaar).replace(/(\d{4})(?=\d)/g, '$1 ')} onChange={v => set({ aadhaar: cleanId('Aadhaar', v) })} />
               : <F label={`${f.idType} number`} required maxLength={40} autoCapitalize="characters" value={f.aadhaar} onChange={v => set({ aadhaar: cleanId(f.idType, v) })} />}
             <label style={{ ...lbl, margin: '10px 0 6px' }} htmlFor={uid + 'idt'}>ID type</label>
             <select id={uid + 'idt'} style={inp} value={f.idType} onChange={e => set({ idType: e.target.value, aadhaar: '' })}>{[...ID_TYPES, ID_LATER].map(t => <option key={t}>{t}</option>)}</select>
           </div>
           <div>
-            <F label="Mobile number (WhatsApp)" required inputMode="tel" maxLength={20} value={f.phone} bad={digits(f.phone).length > 9 && !isMobile(f.phone) ? `${MOBILE_WRONG}.` : undefined} onChange={v => set({ phone: tel(v) })} />
+            <F label="Mobile number (WhatsApp)" required={!site} inputMode="tel" maxLength={20} value={f.phone} bad={digits(f.phone).length > 9 && !isMobile(f.phone) ? `${MOBILE_WRONG}.` : undefined} onChange={v => set({ phone: tel(v) })} />
             <More list={f.morePhones} onChange={morePhones => set({ morePhones })} name="Another mobile number" add="+ Add number" clean={tel} inputMode="tel" maxLength={20} />
           </div>
           <div>
-            <F label="Email" type="email" required maxLength={254} value={f.email} onChange={v => set({ email: cleanEmail(v) })} />
+            <F label="Email" type="email" required={!site} maxLength={254} value={f.email} onChange={v => set({ email: cleanEmail(v) })} />
             <More list={f.moreEmails} onChange={moreEmails => set({ moreEmails })} name="CC email" add="+ Add email (CC)" clean={cleanEmail} type="email" maxLength={254} />
           </div>
         </div>
         <p style={{ margin: '12px 0 0', fontSize: 13, color: '#6b5e4b' }}>The first email is the “To” of the mail, all others get it in CC. Every number gets its own WhatsApp button after you save.</p>
-        <p style={{ margin: '10px 0 0', fontSize: 13, color: '#6b5e4b' }}>🔒 The ID number is stored encrypted. The PDF shows only its last 4 digits.</p>
+        {f.idType !== ID_LATER && <p style={{ margin: '10px 0 0', fontSize: 13, color: '#6b5e4b' }}>🔒 The ID number is stored encrypted. The PDF shows only its last 4 digits.</p>}
       </Section>
 
       <Section {...part('Stay')}>
         <div className="bf-pair">
           <div className="bf-box">
-          <F label="Check-in date" type="date" required min={MIN_DATE} max={MAX_DATE} aria-invalid={!!dateErr} value={f.checkIn} onChange={setCheckIn} />
+          <F label="Check-in date" type="date" required disabled={synced} min={MIN_DATE} max={MAX_DATE} aria-invalid={!!dateErr} value={f.checkIn} onChange={setCheckIn} />
           <F label="Check-in time" type="time" required value={f.checkInTime} onChange={v => set({ checkInTime: v })} />
           </div>
           <div className="bf-box">
-          <F label="Check-out date" type="date" required min={addDays(f.checkIn, 1) || MIN_DATE} max={addDays(f.checkIn, 365) || MAX_DATE} aria-invalid={!!dateErr} value={f.checkOut} onChange={v => { setCleared(false); set({ checkOut: v }) }} />
+          <F label="Check-out date" type="date" required disabled={synced} min={addDays(f.checkIn, 1) || MIN_DATE} max={addDays(f.checkIn, 365) || MAX_DATE} aria-invalid={!!dateErr} value={f.checkOut} onChange={v => { setCleared(false); set({ checkOut: v }) }} />
           <F label="Check-out time" type="time" required value={f.checkOutTime} onChange={v => set({ checkOutTime: v })} />
           </div>
         </div>
         <div style={grid}>
           {/* hotel guests all stay the night: one number */}
-          <F label={hotel ? 'Number of people' : 'People coming'} required inputMode="numeric" value={f.visitors} bad={countProblem(f.visitors)} onChange={v => set({ visitors: typedNumber(v, 3) })} />
-          {!hotel && <F label="People staying" required aria-invalid={!!tooMany || !!countProblem(f.staying)} inputMode="numeric" value={f.staying} bad={countProblem(f.staying)} onChange={v => set({ staying: typedNumber(v, 3) })} />}
+          <F label={hotel ? 'Number of people' : 'People coming'} required={!site} inputMode="numeric" value={f.visitors} bad={countProblem(f.visitors)} onChange={v => set({ visitors: typedNumber(v, 3) })} />
+          {!hotel && <F label="People staying" required={!site} aria-invalid={!!tooMany || !!countProblem(f.staying)} inputMode="numeric" value={f.staying} bad={countProblem(f.staying)} onChange={v => set({ staying: typedNumber(v, 3) })} />}
           {hotel && cats.length > 0 && <><div><label style={lbl} htmlFor="bf-room">Room category</label><select id="bf-room" style={inp} value={f.room} onChange={e => set({ room: e.target.value })}><option value="">Not chosen</option>{cats.map(r => <option key={r}>{r}</option>)}</select></div>
             <F label="Number of rooms" required inputMode="numeric" value={f.rooms} bad={countProblem(f.rooms)} onChange={v => set({ rooms: typedNumber(v, 3) })} /></>}
         </div>
@@ -456,11 +502,20 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
           {numberOf(f.finalAmount) === priced.total ? <span>✓ Used as final amount</span> : <button type="button" className="ab" onClick={() => set({ finalAmount: String(priced.total) })}>Use {rupees(priced.total)}</button>}
         </div>}
         <div className={extra > 0 ? 'bf-two' : undefined} style={extra > 0 ? undefined : grid}>
-          <F label="Final amount (₹)" required inputMode="numeric" value={f.finalAmount} bad={amountProblem(f.finalAmount)} onChange={v => set({ finalAmount: typedNumber(v) })} />
+          <F label="Final amount (₹)" required={!waiting} inputMode="numeric" value={f.finalAmount} bad={amountProblem(f.finalAmount)} onChange={v => set({ finalAmount: typedNumber(v) })} />
           {extra > 0 && <div className="bf-bal"><span style={{ ...lbl, margin: 0 }}>Extra amenities</span><b style={{ display: 'block', padding: '4px 0 0', fontSize: 20 }}>+ {rs(extra)}</b><span style={{ fontSize: 13, color: '#6b5e4b' }}>Total to pay {rs(toPay)}</span></div>}
-          <F label="Token amount received (₹)" required inputMode="numeric" value={f.tokenAmount} bad={amountProblem(f.tokenAmount)} onChange={v => set({ tokenAmount: typedNumber(v) })} />
+          {site && f.paymentStatus !== 'Partly paid' ? <div className="bf-bal"><span style={{ ...lbl, margin: 0 }}>Paid on {there}</span><b style={{ display: 'block', padding: '4px 0 0', fontSize: 20 }}>{rs(numberOf(token))}</b></div>
+            : <F label={site ? `Paid on ${there} (₹)` : 'Token amount received (₹)'} required inputMode="numeric" value={f.tokenAmount} bad={amountProblem(f.tokenAmount)} onChange={v => set({ tokenAmount: typedNumber(v) })} />}
           <div className="bf-bal"><span style={{ ...lbl, margin: 0 }}>Remaining balance</span><output aria-label="Remaining balance" style={{ display: 'block', padding: '4px 0 0', fontSize: 20, fontWeight: 700, color: balance > 0 ? '#a3352a' : balance < 0 ? '#b91c1c' : '#1f5f35' }}>{badMoney ? '—' : balance < 0 ? `Received is more than ${extra ? 'the total' : 'final'}` : rs(balance)}</output></div>
         </div>
+        {site && <div className="bf-two" style={{ marginTop: 16 }}>
+          <div>
+            <label style={lbl} htmlFor={uid + 'ps'}>Payment status</label>
+            <select id={uid + 'ps'} style={inp} value={f.paymentStatus} onChange={e => set({ paymentStatus: e.target.value })}><option value="">Not known (counts as paid)</option>{PAYMENT.map(x => <option key={x}>{x}</option>)}</select>
+          </div>
+          <Commission amount={f.finalAmount} value={f.commission} onChange={commission => set({ commission })} />
+          <p style={{ gridColumn: '1/-1', margin: 0, fontSize: 14, color: keep < 0 ? '#a3352a' : '#3f3526' }}>Final earning after commission: <b>{rs(keep)}</b>. Only admins see the commission and this amount, never the guest.</p>
+        </div>}
         <h3 style={{ margin: '18px 0 4px', fontSize: 15, color: '#2b2b2b' }}>Payments received for the balance</h3>
         <p style={{ margin: '0 0 12px', fontSize: 13, color: '#6b5e4b' }}>Leave this empty until the guest pays. You can add each payment later in the booking.</p>
         {f.payments.map((p, i) => (
@@ -528,6 +583,8 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
         })}
         <label style={{ ...lbl, marginTop: 18 }} htmlFor={uid + 'n'}>Additional information (optional)</label>
         <textarea id={uid + 'n'} style={{ ...inp, minHeight: 80, resize: 'vertical' }} maxLength={3000} value={f.notes} onChange={e => set({ notes: e.target.value })} />
+        {site && <><label style={{ ...lbl, marginTop: 18 }} htmlFor={uid + 'sn'}>Notes only for you (optional)</label>
+          <textarea id={uid + 'sn'} style={{ ...inp, minHeight: 60, resize: 'vertical' }} maxLength={1000} value={f.siteNotes} onChange={e => set({ siteNotes: e.target.value })} /></>}
       </Section>
 
       </div>
@@ -537,14 +594,14 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
           <h2>{prop ? `${prop.code} · ${prop.title}` : 'No property chosen yet'}</h2>
           <p>{f.guestName.trim() || 'Guest name not filled yet'}</p>
           <dl>
-            <dt>Booking ID</dt><dd>{bid.full || '–'}</dd>
+            {site && <><dt>From</dt><dd>{siteName || '–'}</dd></>}<dt>Booking ID</dt><dd>{bid.full || '–'}</dd>
             <dt>Check-in</dt><dd>{f.checkIn ? fmtDay(f.checkIn) : '–'}</dd>
             <dt>Check-out</dt><dd>{f.checkOut ? fmtDay(f.checkOut) : '–'}</dd>
             <dt>Nights</dt><dd>{nights > 0 ? nights : '–'}</dd>
             <dt>People</dt><dd>{f.visitors || '–'}</dd>
             <dt className="sum">Final</dt><dd className="sum">{f.finalAmount ? rs(Number(f.finalAmount)) : '–'}</dd>
             {extra > 0 && <><dt>Extras</dt><dd>+ {rs(extra)}</dd><dt>Total to pay</dt><dd>{rs(toPay)}</dd></>}
-            <dt>Received</dt><dd>{f.tokenAmount || later ? rs(Number(f.tokenAmount || 0) + later) : '–'}</dd>
+            <dt>Received</dt><dd>{numberOf(token) || later ? rs(numberOf(token) + later) : '–'}</dd>
             <dt>Left to pay</dt><dd style={{ color: balance > 0 ? '#a3352a' : '#1f5f35' }}>{f.finalAmount && balance >= 0 ? rs(balance) : '–'}</dd>
           </dl>
           <ul className="bf-nav">{parts.map(t => <li key={t}><button type="button" aria-label={`${t}, ${ok[t] ? 'filled' : 'not finished'}`} className={ok[t] ? 'ok' : ''} onClick={() => goPart(t)}><i aria-hidden="true">{ok[t] ? '✓' : ''}</i>{t}</button></li>)}</ul>
@@ -561,6 +618,7 @@ function BookingForm({ content, start, booking, onDone, onCancel, onProperty }: 
 
 // ---- one booking: who and when on top, then what to send, money and IDs; all details beside it ----
 const DETAIL_CSS = `
+.gm-bubble{margin:0;padding:14px;border-radius:12px;background:#e5f6df;font:inherit;font-size:15px;line-height:1.55;color:#262626;white-space:pre-wrap;overflow-wrap:anywhere}
 .bd-hero{background:#fff;border:1px solid #ece4d6;border-radius:16px;margin:14px 0 16px;overflow:hidden}
 .bd-top{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 22px 16px}
 main .bd-top h1{margin:0;font-size:26px;line-height:1.25;color:#1f3d2b;overflow-wrap:anywhere}
@@ -639,9 +697,9 @@ function Payments({ b, closed, onSaved }: { b: Detail; closed: boolean /* no-sho
         {([[b.extrasAmount ? 'Total to pay' : 'Final amount', b.total, '#2b2b2b'], ['Received', b.paid, '#1f5f35'], ...(closed ? [] : [['Left to pay', b.balance, b.balance ? '#a3352a' : '#1f5f35']])] as [string, number, string][]).map(([k, n, color]) => <div key={k}><span>{k}</span><b style={{ color }}>{rs(n)}</b></div>)}
       </div>
       {b.extrasAmount > 0 && <p style={{ margin: '0 0 12px', fontSize: 14, color: '#5b4f3e' }}>Final amount {rs(b.finalAmount)} + extra amenities {rs(b.extrasAmount)} ({b.extras.filter(x => x.qty).map(x => `${x.name}${x.qty! > 1 ? ` × ${x.qty}` : ''}`).join(', ')})</p>}
-      {!closed && <div className="bd-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.round((b.paid / b.total) * 100))}%` }} /></div>}
+      {!closed && <div className="bd-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.round((b.paid / (b.total || 1)) * 100))}%` }} /></div>}
       <ul aria-label="Payments received" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-        {line('token', 'Token', fmtDay(b.bookingDate), b.tokenAmount)}
+        {line('token', b.platform ? `Paid on ${b.platform}` : 'Token', b.platform ? '' : fmtDay(b.bookingDate), b.tokenAmount)}
         {b.payments.map(p => line(p.id!, p.mode, [fmtDay(p.date), p.by && `added by ${p.by}`].filter(Boolean).join(', '), p.amount, !closed && <button type="button" className="ab ab-del" aria-label={`Remove payment of ${rs(p.amount)}`} onClick={() => remove(p)}>Remove</button>))}
       </ul>
       {!closed && (b.balance > 0 ? <form onSubmit={add} noValidate className="bd-pay">
@@ -689,29 +747,15 @@ function BookingDetail({ id, created, onBack, onEdit }: { id: string; created: b
   const [res, setRes] = useState<ApiResult<Detail> | null>(null)
   const [mail, setMail] = useState<EmailResult>(null)
   const [busy, setBusy] = useState(false)
-  const [pdf, setPdf] = useState('') // address of the loaded PDF file, ready to be saved on this device
   const [qrNews, setQrNews] = useState('')
-  const [pdfTo, setPdfTo] = useState('') // number whose chat was opened for the PDF
   const load = useCallback(() => { api<Detail>(`${BASE}/${id}`).then(setRes) }, [id])
   useEffect(() => { load() }, [load])
-  const ref = res?.ok ? res.data.ref : ''
-  useEffect(() => {
-    if (!ref) return
-    let url = '', on = true
-    fetch(`${BASE}/${id}/pdf`).then(r => (r.ok ? r.blob() : null)).then(b => {
-      if (b && on) setPdf(url = URL.createObjectURL(b))
-    }).catch(() => {})
-    return () => { on = false; if (url) URL.revokeObjectURL(url) }
-  }, [id, ref])
   if (!res) return <Skeleton />
   if (!res.ok) return <><button className="ab" style={{ marginBottom: 14 }} onClick={onBack}>← All bookings</button><Notice {...res} onRetry={load} /></>
   const b = res.data
   const off = b.status === 'cancelled', gone = b.noShowKept != null, dead = off || gone // dead: the guests' ID link does not work
   const m = b.messages
-  const wa = (phone: string, text = m.whatsapp) => waLink(phone, text), cc = b.moreEmails ?? [], phones = b.morePhones ?? []
-  // WhatsApp lets no website attach a file: the guest's chat opens with the PDF link written, and the file is saved here to be added
-  const pdfName = `Basera-Booking-${b.ref}.pdf`, pdfText = `📄 *Booking PDF*\nBooking ID: *${b.ref}*\n👉 ${b.links.pdf}`
-  const savePdf = (phone: string) => { setPdfTo(phone); if (pdf) Object.assign(document.createElement('a'), { href: pdf, download: pdfName }).click() }
+  const wa = (phone: string) => waLink(phone, m.whatsapp), cc = b.moreEmails ?? [], phones = b.morePhones ?? []
   const sendMail = async () => {
     setBusy(true); setMail(null)
     const r = await api<EmailResult>(`${BASE}/${id}/email`, { method: 'POST' })
@@ -722,41 +766,45 @@ function BookingDetail({ id, created, onBack, onEdit }: { id: string; created: b
     const r = await api(`${BASE}/${id}/ids/${g.id}`, { method: 'DELETE' }); if (!r.ok) tell('That did not work', r.error); load()
   }
   const remove = async () => {
+    if (b.platformId) { if (await removePlatformBooking({ id: b.platformId, platform: b.platform!, guestName: b.guestName, synced: b.synced ?? undefined }, m => tell('That did not work', m))) onBack(); return }
     if (!(await ask({ title: 'Delete this booking?', rows: [['Booking', b.ref], ['Guest', b.guestName], ['Guest IDs', `${b.guestIds.length} (deleted too)`]], text: 'This cannot be undone.', yes: 'Delete booking', no: 'Keep', danger: true }))) return
     const r = await api(`${BASE}/${id}`, { method: 'DELETE' }); if (!r.ok) tell('That did not work', r.error); else onBack()
   }
-  const setCancelled = async () => { setBusy(true); await (off ? undoCancel : cancelBooking)({ ...b, kind: 'direct' }); setBusy(false); load() }
-  const hotel = b.propertyCode.startsWith('HL')
+  // the row of the other site is the one that takes the dates
+  const own = b.platformId ? { ...b, kind: 'platform' as const, id: b.platformId, ref: b.reference ?? '', source: b.platform } : { ...b, kind: 'direct' as const }
+  const setCancelled = async () => { setBusy(true); await (off ? undoCancel : cancelBooking)(own); setBusy(false); load() }
+  const hotel = b.propertyCode.startsWith('HL'), people = Math.max(b.visitors, b.staying)
   // dates, money and property are on top of the page
   const rows: [string, React.ReactNode][] = [
-    ['Mobile', [b.phone, ...phones].join('\n')], ['Email', [b.email, ...cc].join('\n')], b.idType === ID_LATER ? ['ID of the guest', 'Not given yet. Click Edit to add it.'] : [b.idType || 'Aadhaar', !b.idType || b.idType === 'Aadhaar' ? b.aadhaar?.replace(/(\d{4})(?=\d)/g, '$1 ') : b.aadhaar],
-    ...(hotel ? [['Number of people', b.visitors || b.staying], ['Rooms', b.room ? `${b.room} × ${b.rooms || 1}` : 'Category not chosen']] as [string, React.ReactNode][] : [['People coming', b.visitors], ['People staying', String(b.staying)]] as [string, React.ReactNode][]),
+    ...(b.platformId ? [['Payment status', b.paymentStatus || 'Not known'], ['Platform commission', rs(b.commission ?? 0)], ['Final earning after commission', rs(b.finalAmount - (b.commission ?? 0))], ['Notes only for you', b.siteNotes]] as [string, React.ReactNode][] : []),
+    ['Mobile', [b.phone, ...phones].filter(Boolean).join('\n')], ['Email', [b.email, ...cc].filter(Boolean).join('\n')], b.idType === ID_LATER ? ['ID of the guest', 'The guests upload it with the guest ID link.'] : [b.idType || 'Aadhaar', !b.idType || b.idType === 'Aadhaar' ? b.aadhaar?.replace(/(\d{4})(?=\d)/g, '$1 ') : b.aadhaar],
+    ...(hotel ? [['Number of people', b.visitors || b.staying], ['Rooms', b.room ? `${b.room} × ${b.rooms || 1}` : 'Category not chosen']] as [string, React.ReactNode][] : [['People coming', b.visitors], ['People staying', people ? String(b.staying) : '']] as [string, React.ReactNode][]),
     ...(gone ? [['No-show, you kept', rs(b.noShowKept!)] as [string, string]] : []), ['Extra amenities in the bill', b.extras.filter(x => x.qty).map(x => `${[x.name, x.time].filter(Boolean).join(', ')}: ${rs(amountOf(x.price) ?? 0)} × ${x.qty} = ${rs(extraCost(x))}`).join('\n')], ['Extra amenities, not taken', b.extras.filter(x => !x.qty).map(x => [x.name, x.price, x.time].filter(Boolean).join(', ')).join('\n')],
     ['Wi-Fi name', b.wifiName], ['Wi-Fi password', b.wifiPassword], ['Caretaker', [b.caretakerName, b.caretakerPhone].filter(Boolean).join(', ')], ['UPI for payment', [b.payTo.upiId, b.payTo.upiName].filter(Boolean).join(', ')], ['Additional information', b.notes],
     ['Booking date', fmtDay(b.bookingDate)], ['Added by', [b.createdBy, fmt(b.createdAt)].filter(Boolean).join(', ')],
   ]
-  const people = Math.max(b.visitors, b.staying), nights = Math.round((Date.parse(b.checkOut) - Date.parse(b.checkIn)) / 864e5)
+  const nights = Math.round((Date.parse(b.checkOut) - Date.parse(b.checkIn)) / 864e5)
   return (
     <div>
       <style>{DETAIL_CSS}</style>
       <button className="ab" onClick={onBack}>← All bookings</button>
       <div className="bd-hero">
         <div className="bd-top">
-          <div><h1><span>{b.ref} · </span>{b.guestName}</h1><p>{b.propertyCode} · {b.propertyTitle}</p></div>
+          <div><h1><span>{b.ref} · </span>{b.guestName}</h1><p>{b.propertyCode} · {b.propertyTitle}</p>{b.platform && <p>Booked on <b>{b.platform}</b>{b.reference && `, ${b.reference}`}</p>}</div>
           <Badge text={gone ? 'no-show' : b.status} tone={gone ? 'amber' : off ? 'red' : 'green'} />
         </div>
         <div className="bd-stay">
           <div><span>Check-in</span><b>{fmtDay(b.checkIn)}</b><span>{clock(b.checkInTime)}</span></div>
           <div><span>Check-out</span><b>{fmtDay(b.checkOut)}</b><span>{clock(b.checkOutTime)}</span></div>
-          <div><span>Stay</span><b>{nights > 0 ? `${nights} night${nights === 1 ? '' : 's'}` : 'Day visit'}</b><span>{people} {people === 1 ? 'person' : 'people'}</span></div>
+          <div><span>Stay</span><b>{nights > 0 ? `${nights} night${nights === 1 ? '' : 's'}` : 'Day visit'}</b><span>{people ? `${people} ${people === 1 ? 'person' : 'people'}` : 'Number of guests not given'}</span></div>
           {dead ? <div><span>{gone ? 'You kept' : 'Received'}</span><b>{rs(gone ? b.noShowKept! : b.paid)}</b><span>of {rs(b.total)}</span></div>
             : <div><span>Left to pay</span><b style={{ color: b.balance ? '#a3352a' : '#1f5f35' }}>{b.balance ? rs(b.balance) : 'Nothing'}</b><span>of {rs(b.total)}</span></div>}
         </div>
         <div className="bd-acts">
           <button className="ab" onClick={() => onEdit(b)}>Edit</button>
           <button className="ab" disabled={busy} onClick={setCancelled}>{off ? 'Undo cancellation' : 'Cancel booking'}</button>
-          {!off && <button className="ab" disabled={busy} onClick={async () => { await (gone ? undoNoShow({ ...b, kind: 'direct' }) : markNoShow({ ...b, kind: 'direct', suggested: b.paid, max: b.total })); load() }}>{gone ? 'Undo no-show' : 'Guest did not come'}</button>}
-          <button className="ab ab-del" onClick={remove}>Delete</button>
+          {!off && <button className="ab" disabled={busy} onClick={async () => { await (gone ? undoNoShow(own) : markNoShow({ ...own, suggested: b.platformId ? platformKept(b.finalAmount, b.commission ?? 0, b.paymentStatus) : b.paid, max: b.total })); load() }}>{gone ? 'Undo no-show' : 'Guest did not come'}</button>}
+          {!(off && b.synced) && <button className="ab ab-del" onClick={remove}>Delete</button>}
         </div>
       </div>
       {created && <p role="status" style={{ margin: '0 0 12px', background: '#d9f2e0', color: '#1f5f35', padding: '10px 14px', borderRadius: 10, fontSize: 14, fontWeight: 600 }}>Booking saved and PDF ready. Nothing is sent yet: use the WhatsApp and email buttons below.</p>}
@@ -764,15 +812,17 @@ function BookingDetail({ id, created, onBack, onEdit }: { id: string; created: b
 
       {!dead && b.openDates.length > 0 && <p role="alert" style={{ margin: '0 0 12px', background: '#fbe7c6', color: '#8a5a12', padding: '10px 14px', borderRadius: 10, fontSize: 14, fontWeight: 600 }}>⚠ Opened on the website although booked: {b.openDates.map(d => fmtDay(d)).join(', ')}. Close them in the property’s calendar.</p>}
       {hasDemo(b) && <p role="alert" style={{ ...warn, margin: '0 0 12px' }}>⚠ This booking still has demo Wi-Fi or caretaker details. Click Edit and enter the real ones before you send the PDF.</p>}
+      {!dead && b.platformId && (isWaiting(b) ? <p role="alert" style={{ ...warn, margin: '0 0 12px' }}>⚠ Only the dates came from {b.platform}. Click Edit and fill in the guest and the amount.</p>
+        : !b.finalAmount ? <p role="alert" style={{ ...warn, margin: '0 0 12px' }}>⚠ This booking has no amount yet, so the messages say nothing about the price. Click Edit to add it.</p>
+        : !b.paymentStatus && <p role="status" style={{ ...warn, margin: '0 0 12px' }}>The payment status is not known, so the messages say that the amount is paid on {b.platform}. Does the guest pay at the property? Click Edit and change it.</p>)}
       <div className="bd-cols"><div>
       <Section title="Send to guest" hint="WhatsApp opens with the message and links ready; you press send.">
         <div className="bd-send">
-          <a className="ab ab-primary" href={wa(b.phone)} target="_blank" rel="noreferrer">Send on WhatsApp</a>
+          <a className="ab ab-primary" href={wa(b.phone)} target="_blank" rel="noreferrer">{b.phone ? 'Send on WhatsApp' : 'Send on WhatsApp (choose the chat)'}</a>
           {phones.map(p => <a key={p} className="ab" href={wa(p)} target="_blank" rel="noreferrer">WhatsApp to {p}</a>)}
-          {[b.phone, ...phones].map((p, i) => <a key={p} className="ab" href={wa(p, pdfText)} target="_blank" rel="noreferrer" onClick={() => savePdf(p)}>{i ? `PDF to ${p}` : 'Share PDF on WhatsApp'}</a>)}
           {b.email && <button className="ab" disabled={busy} onClick={sendMail}>{busy ? 'Please wait…' : 'Send email'}</button>}
+          {b.platformId && b.email && !dead && b.checkOut >= today() && <PlatformEmail id={b.platformId} email={b.email} sentAt={b.siteEmailedAt} label="Email without price" onSent={load} />}
         </div>
-        {pdfTo && <p role="status" style={{ margin: '10px 0 0', padding: '10px 12px', borderRadius: 10, background: '#e8f3ec', color: '#1f5f35', fontSize: 14, lineHeight: 1.5 }}>The chat with <b>{pdfTo}</b> is open with the PDF link.{pdf && <> To send the file itself: press + in the chat, choose Document, and pick <b style={{ overflowWrap: 'anywhere' }}>{pdfName}</b> from Downloads.</>}</p>}
         {cc.length > 0 && <p style={{ margin: '10px 0 0', fontSize: 13, color: '#6b5e4b', overflowWrap: 'anywhere' }}>Email goes to {b.email}, CC {cc.join(', ')}</p>}
         {!dead && !b.map.exact && <p style={{ ...warn, margin: '12px 0 0' }}>📍 {b.propertyCode || 'This property'} has no exact Google Maps link. {b.map.url ? <>Guests get <a href={b.map.url} target="_blank" rel="noreferrer" style={{ color: 'inherit', textDecoration: 'underline' }}>directions to its address</a>, which can be some way off.</> : 'Guests get no location.'} Add the link in Properties &amp; Availability → Edit → Google Maps link.</p>}
         {!dead && b.balance > 0 && !b.payTo.upiId && !b.payTo.qr && <p style={{ ...warn, margin: '12px 0 0' }}>💳 No UPI in this booking, so the messages have no Make Payment link. Click Edit and add it under UPI for payment.</p>}
@@ -796,6 +846,10 @@ function BookingDetail({ id, created, onBack, onEdit }: { id: string; created: b
           <CopyRow label="Email message" value={m.emailText} html={m.emailHtml} button="Copy message" />
         </div>
       </Section>
+
+      {!dead && <Section title="Message for caretaker" hint="Short and simple: who comes, when, and how much money to take. You press send in WhatsApp.">
+        <CaretakerMessage booking={{ ...b, extras: b.extras ?? [], ...b.payTo, qr: b.payTo.qr ? new URL(b.payTo.qr, b.links.pay).href : '' }} phone={b.caretakerPhone ?? ''} name={b.caretakerName ?? ''} qrSrc={b.payTo.qr ?? ''} />
+      </Section>}
 
       {!off && <Payments b={b} closed={gone} onSaved={load} />}
       <Section title={`Guest IDs (${b.guestIds.length}${people ? ` of ${people}` : ''})`} hint={`${off ? 'The booking is cancelled, so the link does not work.' : gone ? 'The guest did not come, so the link does not work.' : 'Send this link to the guests. Each one uploads their ID, and only people in Admin team can see it.'}`}>
@@ -872,7 +926,7 @@ export function BookingsPanel({ content, onProperty, jump, onJumped }: { jump?: 
           {res.data.map(b => (
             <button key={b.id} onClick={() => setView({ v: 'detail', id: b.id, created: false })} style={{ ...card, textAlign: 'left', font: 'inherit', color: '#2b2b2b', cursor: 'pointer', width: '100%' }}>
               <span style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                <b style={{ fontSize: 16, overflowWrap: 'anywhere' }}>{b.guestName}</b><span style={{ fontSize: 13, color: '#6b5e4b' }}>{b.ref}</span>
+                <b style={{ fontSize: 16, overflowWrap: 'anywhere' }}>{b.guestName}</b><span style={{ fontSize: 13, color: '#6b5e4b' }}>{[b.ref, b.platform, b.reference].filter(Boolean).join(', ')}</span>
                 {b.status === 'cancelled' && <Badge text="cancelled" tone="red" />}
                 <span style={{ marginLeft: 'auto' }}><Badge text={b.noShowKept != null ? `No-show, kept ${rs(b.noShowKept)}` : b.balance ? `${rs(b.balance)} left` : 'Paid in full'} tone={b.balance ? 'amber' : 'green'} /></span>
               </span>

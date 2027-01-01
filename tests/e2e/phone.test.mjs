@@ -59,7 +59,8 @@ test('every admin page and dialog on a small phone', async () => {
   await step('booking-new', async () => { await tab('Bookings'); await btn('+ New booking').click(); await page.getByLabel('Property name and code *').selectOption(farm.id) })
   await step('booking-back', () => btn('Cancel').click())
   await step('booking-one', async () => { await tab('Bookings'); await page.getByLabel('Search bookings').fill('Phone Asha'); await page.getByRole('button', { name: /Phone Asha/ }).first().click() })
-  await step('platform', async () => { await tab('Overview'); await tab('Bookings'); await btn('+ Platform booking').click() }); await esc()
+  await step('platform', async () => { await tab('Overview'); await tab('Bookings'); await btn('+ Platform booking').click(); await page.getByLabel('Booking from *').waitFor() })
+  await step('platform-back', () => btn('Cancel').click())
   await step('edit', async () => { await tab('Properties'); await btn(/^Edit/).click() })
   // a finger on the handle moves the row
   await step('edit-drag', async () => {

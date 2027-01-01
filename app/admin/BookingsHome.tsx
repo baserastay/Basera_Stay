@@ -7,7 +7,7 @@ import type { PropertyItem, SiteContent } from '@/lib/types'
 import { stayKind, stayTypesOf } from '@/lib/propertyTypes'
 import { bookingLogo } from './SourceIcon'
 import { center, api, fmtDay, Badge, Notice, Tile, type ApiResult } from './BackendPanels'
-import BookingCalendar, { asPlatform, propertyColor, type CalendarView, type Stay } from './BookingCalendar'
+import BookingCalendar, { leftToPay, propertyColor, type CalendarView, type Stay } from './BookingCalendar'
 import { nightsOf } from './BookingsPanel'
 import BlockedDates, { blockedRuns } from './BlockedDates'
 import BookedByDate from './BookedByDate'
@@ -16,7 +16,7 @@ import { useGuestMessages } from './GuestMessages'
 import GuestDetails from './GuestDetails'
 import type { PropertyUpdate } from './BookingsPanel'
 import { RowActions } from './noShow'
-import PlatformDialog, { detailsMissing, rupees, type PlatformBooking } from './PlatformDialog'
+import { detailsMissing, fullBooking, rupees } from './PlatformDialog'
 
 const API = '/api/v1/admin/platform-bookings'
 const count = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
@@ -27,14 +27,14 @@ const isOff = (b: Stay) => b.status === 'cancelled' || b.noShowKept != null
 const isDone = (b: Stay) => { const now = new Date(); return `${b.checkOut} ${b.checkOutTime || '11:00'}` <= `${today()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}` }
 
 function Row({ b, color, onClick, onChanged }: { onChanged?: () => void; b: Stay; color?: string /* also say which property */; onClick: () => void }) {
-  const logo = bookingLogo(b), left = b.kind === 'direct' ? b.amount - b.received : 0, day = b.checkIn === b.checkOut, missing = !isOff(b) && detailsMissing({ synced: b.details?.synced, platform: b.source, guestName: b.guestName })
+  const logo = bookingLogo(b), left = leftToPay(b), day = b.checkIn === b.checkOut, missing = !isOff(b) && detailsMissing({ synced: b.details?.synced, platform: b.source, guestName: b.guestName })
   return (
     <li><button type="button" className="bh-row" onClick={onClick}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <span className={b.kind === 'direct' ? 'bh-src logo own' : logo ? 'bh-src logo' : 'bh-src'}>{logo && <img src={logo} alt={b.kind === 'direct' ? '' : b.source} />}{b.kind === 'direct' ? 'Offline' : !logo && b.source}</span>
       <span className="bh-who"><b>{b.guestName}</b><span>{color && <strong><i style={{ background: color }} />{b.propertyCode}</strong>}{[b.ref, b.room].filter(Boolean).join(', ')}</span></span>
       <span className="bh-when"><b>{fmtDay(b.checkIn)}{day ? '' : ` to ${fmtDay(b.checkOut)}`}</b><span>{day ? 'Day visit' : count(nightsOf(b.checkIn, b.checkOut).length, 'night')}</span></span>
-      <span className="bh-money"><b>{missing && !b.amount ? 'Dates blocked' : rupees(b.noShowKept ?? b.amount)}</b>{missing ? <Badge text="Fill in details" tone="amber" /> : b.status === 'cancelled' ? <Badge text="Cancelled" tone="red" /> : b.noShowKept != null ? <Badge text="No-show" tone="amber" /> : b.kind === 'direct' && <Badge text={left > 0 ? `${rupees(left)} left` : 'Paid in full'} tone={left > 0 ? 'amber' : 'green'} />}</span>
+      <span className="bh-money"><b>{missing && !b.amount ? 'Dates blocked' : rupees(b.noShowKept ?? b.amount)}</b>{missing ? <Badge text="Fill in details" tone="amber" /> : b.status === 'cancelled' ? <Badge text="Cancelled" tone="red" /> : b.noShowKept != null ? <Badge text="No-show" tone="amber" /> : (b.kind === 'direct' || left > 0) && <Badge text={left > 0 ? `${rupees(left)} left` : 'Paid in full'} tone={left > 0 ? 'amber' : 'green'} />}</span>
     </button>{onChanged && <div className="bh-acts"><RowActions b={b} onDone={onChanged} /></div>}</li>
   )
 }
@@ -97,12 +97,11 @@ export default function BookingsHome(p: Props) {
   const props = [...content.properties].sort((a, b) => (a.code ?? '').localeCompare(b.code ?? '')), chosen = props.find(x => x.id === view.prop)
   const [version, setVersion] = useState(0)
   const [msgs, reloadMessages] = useGuestMessages(!!view.booked), messages = msgs?.ok ? msgs.data : []
-  const [form, setForm] = useState<Partial<PlatformBooking> | null>(null)
   const reload = useCallback(() => setVersion(v => v + 1), [])
   // a stay that ends while the page is open moves to "Completed" by itself
   const [, tick] = useState(0)
   useEffect(() => { const t = setInterval(() => tick(n => n + 1), 60_000); return () => clearInterval(t) }, [])
-  const open = (b: Stay) => (b.kind === 'direct' ? onOpen(b.id) : setForm(asPlatform(b)))
+  const open = (b: Stay) => (b.kind === 'direct' ? onOpen(b.id) : void fullBooking(b.id).then(id => id && onOpen(id)))
   const fold = (key: string, first: boolean) => ({ open: view.folds?.[key] ?? first, onToggle: () => setView(v => ({ ...v, folds: { ...v.folds, [key]: !(v.folds?.[key] ?? first) } })) })
   const shared = { ...p, props, version, reload, open, fold, messages, reloadMessages }
   return (
@@ -110,7 +109,6 @@ export default function BookingsHome(p: Props) {
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
       {!chosen && <div className="bh-main" role="group" aria-label="Show bookings">{([['By property', undefined], ['By booking date', view.booked && view.booked !== 'info' ? view.booked : 'in'], ['Details', 'info']] as const).map(([n, k]) => <button key={n} type="button" aria-pressed={view.booked === k} onClick={() => setView(v => ({ ...v, booked: k }))}>{n}</button>)}</div>}
       {chosen ? <OneProperty key={chosen.id} {...shared} property={chosen} /> : view.booked && !msgs ? <Skeleton kind="lines" /> : view.booked && msgs && !msgs.ok ? <Notice {...msgs} onRetry={reloadMessages} /> : view.booked === 'info' ? <GuestDetails {...shared} /> : view.booked ? <BookedByDate {...shared} /> : <AllProperties {...shared} />}
-      {form && <PlatformDialog start={form} properties={content.properties} onClose={() => setForm(null)} onSaved={() => { setForm(null); reload() }} />}
     </div>
   )
 }
@@ -157,7 +155,7 @@ function AllProperties({ content, view, setView, onOpen, onNew, onProperty, prop
       <Fold title="Future bookings" info={res ? count(future.length, 'booking') : ''} {...fold('future', true)}>
         {!res ? <Skeleton kind="lines" /> : future.length ? groups(future, 'Future bookings') : <EmptyState plain icon="📅" title={picked ? `No future bookings ${THESE(view)}.` : 'No future bookings yet.'} />}
       </Fold>
-      {hand.length > 0 && <Fold title="Blocked by hand" info={count(hand.reduce((n, r) => n + r.days.length, 0), 'night')} {...fold('hand', true)}><BlockedDates runs={hand} properties={content.properties} onNew={onNew} onProperty={onProperty} onChanged={reload} /></Fold>}
+      {hand.length > 0 && <Fold title="Blocked by hand" info={count(hand.reduce((n, r) => n + r.days.length, 0), 'night')} {...fold('hand', true)}><BlockedDates runs={hand} onNew={onNew} onProperty={onProperty} /></Fold>}
       <Fold title="Completed bookings" info={res ? count(done.length, 'booking') : ''} {...fold('done', picked)}>
         {!res ? <Skeleton kind="lines" /> : done.length ? groups(done, 'Completed bookings', 5) : <EmptyState plain icon="📅" title={picked ? `No completed bookings ${THESE(view)}.` : NONE_DONE} />}
       </Fold>
@@ -183,7 +181,7 @@ function OneProperty({ content, view, setView, onOpen, onNew, onProperty, proper
   const rows = res?.ok ? res.data : [], live = rows.filter(b => !isOff(b)), latest = (l: Stay[]) => [...l].reverse()
   const future = live.filter(b => !isDone(b)), done = latest(live.filter(isDone)), off = latest(rows.filter(isOff)), code = x.code ?? ''
   const picked = !!(view.from || view.to || view.source), hit = inDates(view), fut = future.filter(hit), don = done.filter(hit), offs = off.filter(hit)
-  const owing = live.filter(b => b.kind === 'direct' && b.amount > b.received), num = (n: string | number) => (res?.ok ? n : '…')
+  const owing = live.filter(b => leftToPay(b) > 0), num = (n: string | number) => (res?.ok ? n : '…')
   const kind = stayTypesOf(content.stayTypes).get(stayKind(x, content.stayTypes ?? null)), photo = x.coverImage || x.images?.[0]
   return <>
     <button type="button" className="ab" onClick={() => setView(v => ({ ...v, prop: '' }))}>← All properties</button>
@@ -195,7 +193,7 @@ function OneProperty({ content, view, setView, onOpen, onNew, onProperty, proper
     <div className="bh-stats">
       <Tile label="Future bookings" value={num(future.length)} sub={future[0] ? `Next: ${fmtDay(future[0].checkIn)}, ${future[0].guestName}` : 'Nothing booked ahead'} />
       <Tile label="Completed bookings" value={num(done.length)} sub={done[0] ? `Last check-out: ${fmtDay(done[0].checkOut)}` : 'None yet'} />
-      <Tile label="Balance to collect" value={num(rupees(owing.reduce((n, b) => n + b.amount - b.received, 0)))} sub={owing.length ? `from ${count(owing.length, 'offline booking')}` : 'Every offline booking is paid in full'} />
+      <Tile label="Balance to collect" value={num(rupees(owing.reduce((n, b) => n + leftToPay(b), 0)))} sub={owing.length ? `from ${count(owing.length, 'booking')}` : 'Every booking is paid in full'} />
       <Tile label="Completed booking amount" value={num(rupees(done.reduce((n, b) => n + b.amount - b.commission, 0)))} sub="After platform commission" />
     </div>
     <BookingCalendar ids={[x.id]} content={content} view={view} setView={setView} version={version} onChanged={reload} onOpen={onOpen} onNew={onNew} />
@@ -204,7 +202,7 @@ function OneProperty({ content, view, setView, onOpen, onNew, onProperty, proper
       <Fold title="Future bookings" info={res ? count(fut.length, 'booking') : ''} {...fold('future', true)}>
         {!res ? <Skeleton kind="lines" /> : fut.length ? <Months rows={fut} label={`Future bookings of ${code}`} onOpen={open} onChanged={reload} /> : <EmptyState plain icon="📅" title={picked ? `No future bookings ${THESE(view)}.` : 'No future bookings for this property yet.'} />}
       </Fold>
-      {hand.length > 0 && <div id="bh-hand"><Fold title="Blocked by hand" info={count(hand.reduce((n, r) => n + r.days.length, 0), 'night')} {...fold('hand', true)}><BlockedDates runs={hand} properties={content.properties} onNew={onNew} onProperty={onProperty} onChanged={reload} /></Fold></div>}
+      {hand.length > 0 && <div id="bh-hand"><Fold title="Blocked by hand" info={count(hand.reduce((n, r) => n + r.days.length, 0), 'night')} {...fold('hand', true)}><BlockedDates runs={hand} onNew={onNew} onProperty={onProperty} /></Fold></div>}
       <Fold title="Completed bookings" info={res ? count(done.length, 'booking') : ''} {...fold('done', picked)}>
         {!res ? <Skeleton kind="lines" /> : don.length ? <Months rows={don} label={`Completed bookings of ${code}`} onOpen={open} onChanged={reload} /> : <EmptyState plain icon="📅" title={picked ? `No completed bookings ${THESE(view)}.` : NONE_DONE} />}
       </Fold>

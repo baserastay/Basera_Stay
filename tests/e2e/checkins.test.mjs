@@ -33,7 +33,7 @@ test('check-ins: details, reminder, payment; guest details of a property', async
   await fresh.getByRole('button', { name: 'Save message' }).click(); await page.getByRole('region', { name: 'Message Check-out reminder' }).getByText('Added by you').waitFor()
   // today
   await page.getByRole('button', { name: 'By booking date' }).click(); const asha = page.getByRole('listitem', { name: 'Asha Today' }); await asha.getByText('₹15,000 left').waitFor(); assert.equal(await page.getByText('Ravi Tomorrow').count(), 0)
-  const link = asha.getByRole('link', { name: 'Send check-in details' }), url = new URL(await link.getAttribute('href')), text = url.searchParams.get('text'); assert.equal(url.pathname, '/919876543210')
+  const link = asha.getByRole('link', { name: 'Send check-in details' }), url = new URL(await link.getAttribute('href')), text = url.searchParams.get('text'); assert.equal(url.searchParams.get('phone'), '919876543210')
   for (const t of ['Hello Asha Today! 👋', 'Today is your check-in day', '9000000009 (Ramesh)', 'Plot No. 7A, Panchgaon', 'https://share.google/abc', '*Wi-Fi Name:* Test_Guest', '*Password:* pass1234', 'Aravali Music Box', '*Team Basera Stay*']) assert.ok(text.includes(t), t)
   await page.context().route(/wa\.me|whatsapp\.com/, r => r.fulfill({ body: 'chat' }))
   const [tab] = await Promise.all([page.waitForEvent('popup'), link.click()]); await tab.close(); await asha.getByText(/^Check-in details opened in WhatsApp/).waitFor(); await page.getByText('0 of 1').waitFor()

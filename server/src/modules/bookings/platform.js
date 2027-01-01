@@ -1,5 +1,5 @@
 // Bookings that came from another site (Airbnb, MakeMyTrip…), entered by the admin: they block dates like own bookings
-// and count in the monthly report. No PDF, ID link or email: the other site handles the guest.
+// and count in the monthly report. PDF, links, messages and payments are in its full booking, a row of "bookings" with "platformId" (booking.service.js openPlatform).
 import { Router } from 'express'
 import { z, says, typedNumber } from '../../utils/zod.js'
 import { query, newId, isId, lockDates, q, tx } from '../../config/db.js'
@@ -13,8 +13,8 @@ import { checkStay, isStayDate, isValidDate } from '../../utils/dates.js'
 import { isName, NAME_WRONG, realNumber } from '../../utils/people.js'
 import { settingsRepository } from '../settings/settings.repository.js'
 import { propertyRepository } from '../properties/property.repository.js'
-import { bookable, takenMessage, setNoShow, noShowBody, dieselBody, setDiesel, RECEIVED, TOTAL } from './booking.dates.js'
-import { statusBody } from './booking.validation.js'
+import { bookable, takenMessage, setNoShow, noShowBody, dieselBody, setDiesel, RECEIVED, SITE_BALANCE, SITE_EXTRAS, SITE_EXTRAS_PAID, TOTAL } from './booking.dates.js'
+import { PAYMENT_STATUS, statusBody } from './booking.validation.js'
 import { REF } from './booking.ref.js'
 import { noteBlocked, noteBooking, tellSites } from '../channels/channel.log.js'
 
@@ -25,8 +25,6 @@ const date = label => z.string({ error: says(`Enter the ${label} date`) }).trim(
 // an empty box must not count as 0
 const number = (label, max, empty) => z.preprocess(v => typedNumber(v, empty),
   z.number({ error: says(`Enter the ${label}`, `The ${label} must be a number`) }).int(`The ${label} must be a whole number`).min(0, `The ${label} cannot be negative`).max(max, `The ${label} is too large`))
-/** '' = the site did not say */
-export const PAYMENT_STATUS = ['', 'Paid to the platform', 'Pay at the property', 'Partly paid']
 export const platformBody = z.object({
   propertyId: z.string().trim().min(1, 'Choose a property').max(20),
   room: text(200),
@@ -82,7 +80,7 @@ export const platformService = {
     if (data.seenAt && +new Date(data.seenAt) !== +old.updatedAt) throw ApiError.badRequest('This booking was changed by someone else after you opened it. Nothing was saved. Close this form, open the booking again and repeat your change.')
     const v = await ready(data, old)
     const same = old.propertyId === v.propertyId && old.checkIn === v.checkIn && old.checkOut === v.checkOut // other dates: nights opened by hand are closed again
-    await query(`UPDATE platform_bookings SET ${COLUMNS.map((k, i) => `${q(k)} = $${i + 2}`).join(', ')}${same ? `, "noShowKept" = CASE WHEN "noShowKept" IS NOT NULL THEN least("noShowKept", $${COLUMNS.indexOf('amount') + 2}) END` : `, "openDates" = '[]', "noShowKept" = NULL`}, "updatedAt" = now() WHERE id = $1`, [id, ...COLUMNS.map(k => v[k])])
+    await query(`UPDATE platform_bookings SET ${COLUMNS.map((k, i) => `${q(k)} = $${i + 2}`).join(', ')}${same ? `, "noShowKept" = CASE WHEN "noShowKept" IS NOT NULL THEN least("noShowKept", $${COLUMNS.indexOf('amount') + 2}::int + ${SITE_EXTRAS}) END` : `, "openDates" = '[]', "noShowKept" = NULL`}, "updatedAt" = now() WHERE id = $1`, [id, ...COLUMNS.map(k => v[k])])
     const now = await find(id)
     await noteBooking('Booking changed', asStay(old), asStay(now))
     return now
@@ -93,7 +91,8 @@ export const platformService = {
     await lockDates(first.propertyId) // undoing takes the nights again: nobody may book them at this moment
     const b = await find(id)
     if (!b) throw ApiError.notFound('Booking not found')
-    await setNoShow('platform_bookings', b, b.amount, body)
+    const extras = (await query(`SELECT ${SITE_EXTRAS} AS n FROM platform_bookings WHERE id = $1`, [id])).rows[0].n
+    await setNoShow('platform_bookings', b, b.amount + extras, body)
     const now = await find(id)
     await noteBooking(body.kept === null ? 'No-show undone' : 'Guest did not come', asStay(b), asStay(now))
     return now
@@ -122,6 +121,8 @@ export const platformService = {
     const b = await find(id)
     if (!b) throw ApiError.notFound('Booking not found')
     await lockDates(b.propertyId)
+    // the Drive folder of its full booking (the booking itself goes with the row)
+    if (!b.extId) await query(`INSERT INTO drive_deletes (id, kind) SELECT "driveFolderId", 'folder' FROM bookings WHERE "platformId" = $1 AND "driveFolderId" IS NOT NULL ON CONFLICT DO NOTHING`, [id])
     await (b.extId ? query(`UPDATE platform_bookings SET status = 'cancelled', "extFreed" = true, "updatedAt" = now() WHERE id = $1`, [id]) : query('DELETE FROM platform_bookings WHERE id = $1', [id]))
     await noteBooking('Booking removed', asStay(b), null)
   }).then(tellSites),
@@ -131,10 +132,10 @@ const DAY = v => `to_char(${v} AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')`
 // bookedOn: the day the booking was made; when the site did not say, the day it came in here
 const bookingRows = async (where, params, day = '%') => (await query(
   `SELECT * FROM (SELECT 'direct' AS kind, id, ${REF} AS ref, 'Offline' AS source, "propertyId", "propertyCode", "propertyTitle", '' AS room, "guestName", "checkIn", "checkOut",
-          ${TOTAL} AS amount, 0 AS commission, status, "noShowKept", ${RECEIVED} AS received, "tokenAmount" AS token, "extrasAmount" AS extras, diesel, "dieselMode", details->>'checkOutTime' AS "checkOutTime", "createdBy", "createdAt", coalesce(nullif(details->>'bookingDate', ''), ${DAY('"createdAt"')}) AS "bookedOn", NULL::jsonb AS details FROM bookings WHERE ${where}
+          ${TOTAL} AS amount, 0 AS commission, status, "noShowKept", ${RECEIVED} AS received, "tokenAmount" AS token, "extrasAmount" AS extras, diesel, "dieselMode", details->>'checkOutTime' AS "checkOutTime", "createdBy", "createdAt", coalesce(nullif(details->>'bookingDate', ''), ${DAY('"createdAt"')}) AS "bookedOn", NULL::jsonb AS details FROM bookings WHERE "platformId" IS NULL AND (${where})
    UNION ALL
-   SELECT 'platform', id, reference, platform, "propertyId", "propertyCode", "propertyTitle", room, "guestName", "checkIn", "checkOut", amount, commission, status, "noShowKept", amount - commission, NULL, 0, diesel, "dieselMode", NULL, "createdBy", "createdAt", ${DAY('coalesce("bookedAt", "createdAt")')},
-          jsonb_build_object('phone', phone, 'email', email, 'guests', guests, 'notes', notes, 'rooms', rooms, 'paymentStatus', "paymentStatus", 'bookedAt', "bookedAt", 'updatedAt', "updatedAt", 'synced', "extProvider") FROM platform_bookings WHERE ${where}) b
+   SELECT 'platform', id, reference, platform, "propertyId", "propertyCode", "propertyTitle", room, "guestName", "checkIn", "checkOut", amount + ${SITE_EXTRAS}, commission, status, "noShowKept", amount - commission + ${SITE_EXTRAS_PAID}, NULL, ${SITE_EXTRAS}, diesel, "dieselMode", NULL, "createdBy", "createdAt", ${DAY('coalesce("bookedAt", "createdAt")')},
+          jsonb_build_object('phone', phone, 'email', email, 'guests', guests, 'notes', notes, 'rooms', rooms, 'paymentStatus', "paymentStatus", 'bookedAt', "bookedAt", 'updatedAt', "updatedAt", 'emailedAt', CASE WHEN "emailedFor" = "propertyId" || ' ' || "checkIn" THEN "emailedAt" END, 'synced', "extProvider", 'balance', ${SITE_BALANCE}) FROM platform_bookings WHERE ${where}) b
    WHERE "bookedOn" LIKE $${params.length + 1} ORDER BY "checkIn", "createdAt"`, [...params, day])).rows
 /** Every booking with check-in in this year, own and from other sites (monthly report in the Overview) */
 export const reportOfYear = year => bookingRows('"checkIn" LIKE $1', [`${year}-%`])
@@ -151,6 +152,8 @@ export const completedBookings = async to => real(await bookingRows('"checkOut" 
 export const offBookings = async () => (await bookingRows(`(status = 'cancelled' OR "noShowKept" IS NOT NULL)`, [])).reverse()
 /** Bookings of other sites with check-in on this day or later, with everything about the guest */
 export const platformArrivals = async from => (await query(`SELECT * FROM platform_bookings WHERE status = 'confirmed' AND "noShowKept" IS NULL AND "checkIn" >= $1 ORDER BY "checkIn", "createdAt"`, [from])).rows
+export const platformBooking = id => find(id)
+export const markPlatformEmailed = b => query('UPDATE platform_bookings SET "emailedAt" = now(), "emailedFor" = $2 WHERE id = $1', [b.id, `${b.propertyId} ${b.checkIn}`])
 /** The guest's chat was opened with the check-in details. "updatedAt" stays: that is no change of the booking */
 export async function markDetailsSent(table, id) {
   if (!(await query(`UPDATE ${table} SET "detailsSentAt" = now(), "detailsDoneAt" = NULL, "detailsFor" = "propertyId" || ' ' || "checkIn" WHERE id = $1`, [id])).rowCount) throw ApiError.notFound('Booking not found')

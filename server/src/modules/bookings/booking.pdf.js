@@ -77,6 +77,8 @@ const UPLOAD = 'Upload Guest IDs', DARKGOLD = '#8a6720', BLUE = '#1e4e8c', MAP_W
 const button = (doc, t, label, link, x, y, w, h, bg, c = '#fff', s = 12.5) => { t.box(x, y, w, h, bg, 7); t.text(label, x, y + h / 2 - s * 0.48, { f: 'b', s, c, w, a: 'center' }); doc.link(x, y, w, h, link) }
 const due = b => b.finalAmount + (b.extrasAmount ?? 0)
 const received = b => due(b) - b.balance
+/** the amount the guest still pays; a booking of another site says it as its guest knows it. Commission is never in the PDF */
+const leftLabel = b => (b.platform ? 'Final amount to be paid' : 'Remaining balance')
 const extraName = x => [x.name, x.time].filter(Boolean).join(', ') + (x.qty > 1 ? ` (${price(x)} × ${x.qty})` : '')
 
 // ---- farms: a white card for each part, one detail in each row ----
@@ -114,10 +116,10 @@ function cards(doc, b, { idLink, place, mapUrl, pay, off, gone }) {
   card('Property', [...filled([['Property name', `${shortTitle(b.propertyTitle)}${b.propertyCode ? ` (${b.propertyCode})` : ''}`], ['Location', place]]), ...(mapUrl && open ? [directions] : [])])
   card('Stay', filled([['Check-in', `${day(b.checkIn)}, ${clock(b.checkInTime)}`], ['Check-out', `${day(b.checkOut)}, ${clock(b.checkOutTime)}`], ['Total stay', nightsText(b)], ...peopleRows(b).map(([k, v]) => [k, String(v)])]))
   card('Payment', [
-    money('Booking amount', rupees(b.finalAmount)), ...(b.extrasAmount ? [...taken(b.extras).map(x => money(extraName(x), rupees(extraCost(x)))), money('Total amount', rupees(due(b)), { f: 'b', bold: true })] : []),
-    ...(b.tokenAmount ? [money(`Token received, ${day(b.bookingDate)}`, `− ${rupees(b.tokenAmount)}`)] : []), ...(b.payments ?? []).map(p => money(`Payment received (${p.mode}), ${day(p.date)}`, `− ${rupees(p.amount)}`)),
+    money(b.platform ? 'Final amount' : 'Booking amount', rupees(b.finalAmount)), ...(b.extrasAmount ? [...taken(b.extras).map(x => money(extraName(x), rupees(extraCost(x)))), money('Total amount', rupees(due(b)), { f: 'b', bold: true })] : []),
+    ...(b.tokenAmount ? [money(b.platform ? `Paid on ${b.platform}` : `Token received, ${day(b.bookingDate)}`, `− ${rupees(b.tokenAmount)}`)] : []), ...(b.payments ?? []).map(p => money(`Payment received (${p.mode}), ${day(p.date)}`, `− ${rupees(p.amount)}`)),
     // a cancelled booking or a no-show: nothing is asked for any more
-    (v => money(open ? (b.balance ? 'Remaining balance' : 'Payment') : 'Total received', v, { bold: true, big: true, f: 'x', c: open && b.balance ? RED : PAID }))(open ? (b.balance ? rupees(b.balance) : 'Paid in full') : rupees(received(b))),
+    (v => money(open ? (b.balance ? leftLabel(b) : 'Payment') : 'Total received', v, { bold: true, big: true, f: 'x', c: open && b.balance ? RED : PAID }))(open ? (b.balance ? rupees(b.balance) : 'Paid in full') : rupees(received(b))),
     ...(pay ? [{ h: 44, plain: true, draw: y => { text('UPI', M + P, y + 12, { s: S, c: SOFT }); text(pay.upi || 'Scan the QR code on the payment page', M + P, y + 26, { s: S, f: 'm', w: w - 190 }); button(doc, t, 'Make Payment', pay.link, M + P + w - 170, y + 9, 170, 30, '#0f6b45') } }] : []),
   ])
   card(b.extrasAmount ? 'Other extras (charged separately)' : 'Extra amenities (charged separately)', offered(b.extras).map(x => money([x.name || 'Extra', x.time].filter(Boolean).join(', '), price(x))))
@@ -152,7 +154,7 @@ function bill(doc, b, { idLink, place, mapUrl, pay, off, gone }) {
   ;[['Check-in', b.checkIn, b.checkInTime], ['Check-out', b.checkOut, b.checkOutTime]].forEach(([k, d, h], i) => { const x = M + 14 + i * I / 2, v = `${day(d)}, ${clock(h)}`; text(k, x, y + 11, { c: SOFT }); text(v, x, y + 29, t.fit(v, { f: 'b', s: 14, c: BLACK, w: I / 2 - 24 }, 10)) })
   y += 70
 
-  const rows = [['Final amount', '', rupees(b.finalAmount)], ...(b.extrasAmount ? [...taken(b.extras).map(x => [extraName(x), '', `+ ${rupees(extraCost(x))}`]), ['Total to pay', '', rupees(due(b)), 'b']] : []), ['Token received', day(b.bookingDate), `− ${rupees(b.tokenAmount)}`], ...(b.payments ?? []).map(p => [`Balance received (${p.mode})`, day(p.date), `− ${rupees(p.amount)}`])], tight = rows.length > 4, pad = tight ? 9 : 17 // many rows: closer together, so the bill stays on one page
+  const rows = [['Final amount', '', rupees(b.finalAmount)], ...(b.extrasAmount ? [...taken(b.extras).map(x => [extraName(x), '', `+ ${rupees(extraCost(x))}`]), ['Total to pay', '', rupees(due(b)), 'b']] : []), ...(b.platform && !b.tokenAmount ? [] : [[b.platform ? `Paid on ${b.platform}` : 'Token received', b.platform ? '' : day(b.bookingDate), `− ${rupees(b.tokenAmount)}`]]), ...(b.payments ?? []).map(p => [`Balance received (${p.mode})`, day(p.date), `− ${rupees(p.amount)}`])], tight = rows.length > 4, pad = tight ? 9 : 17 // many rows: closer together, so the bill stays on one page
   const head = () => { box(M, y, I, 24, '#ececec'); text('Payment', M + 12, y + 8, { f: 'b' }); text('Date', M + 270, y + 8, { f: 'b' }); text('Amount', M, y + 8, { f: 'b', w: I - 12, a: 'right' }); y += tight ? 31 : 34 }
   head()
   for (const [k, d, v, f = 'm'] of rows) {
@@ -162,7 +164,7 @@ function bill(doc, b, { idLink, place, mapUrl, pay, off, gone }) {
   }
   if (y + 50 > t.BOTTOM) y = t.newPage()
   const open = !off && !gone // a cancelled booking or a no-show: nothing is asked for any more
-  text(open ? 'Remaining balance' : 'Total received', M + 230, y + 9, { f: 'b', s: 14, c: BLACK }); text(rupees(open ? b.balance : received(b)), M, y + 5, { f: 'x', s: 22, c: open && b.balance ? RED : PAID, w: I - 12, a: 'right' })
+  text(open ? leftLabel(b) : 'Total received', M + 230, y + (b.platform ? 10 : 9), { f: 'b', s: b.platform ? 12 : 14, c: BLACK }); text(rupees(open ? b.balance : received(b)), M, y + 5, { f: 'x', s: 22, c: open && b.balance ? RED : PAID, w: I - 12, a: 'right' })
   if (pay) button(doc, t, 'Make Payment', pay.link, M, y + 2, 150, 28, '#0f6b45')
   y += 38; line(M + 230, y, M + I, y, BLACK, 1.6); y += tight ? 12 : 18
 
@@ -211,7 +213,7 @@ function ticket(doc, b, { idLink, place, mapUrl, pay, off, gone }) {
 
   const sx = tear + 20, w = sw - 36, open = !off && !gone, sum = (k, v, y, o) => { text(k, sx, y, { c: '#cfddd2' }); text(v, sx, y + 16, fit(v, { f: 'm', s: 14, c: '#fff', w, ...o }, 9)) }
   sum('Booking ID', b.ref, top + 24, { f: 'b' }); sum(b.extrasAmount ? 'Total with extras' : 'Final amount', rupees(due(b)), top + 70); sum('Received', rupees(received(b)), top + 114)
-  if (open) { text(b.balance ? 'Left to pay' : 'Nothing left to pay', sx, top + th - (pay ? 91 : 68), { c: '#f0d79b', f: 'm', s: 12 }); const v = b.balance ? rupees(b.balance) : 'Paid in full'; text(v, sx, top + th - (pay ? 72 : 48), fit(v, { f: 'x', s: 26, c: '#fff', w }, 11)); if (pay) button(doc, t, 'Make Payment', pay.link, sx, top + th - 40, w, 26, '#f0d79b', GREEN) }
+  if (open) { text(b.balance ? (b.platform ? leftLabel(b) : 'Left to pay') : 'Nothing left to pay', sx, top + th - (pay ? 91 : 68), { c: '#f0d79b', f: 'm', s: 12 }); const v = b.balance ? rupees(b.balance) : 'Paid in full'; text(v, sx, top + th - (pay ? 72 : 48), fit(v, { f: 'x', s: 26, c: '#fff', w }, 11)); if (pay) button(doc, t, 'Make Payment', pay.link, sx, top + th - 40, w, 26, '#f0d79b', GREEN) }
 
   // white cards; one that is too long goes on in a second card on the next page
   let y = top + th + 12; const P = 18, HEAD = 15, card = (l, x, yy, cw, h) => { box(x, yy, cw, h, '#fff', 12); t.stack(l, x + P, yy + HEAD) }, size = l => t.total(l) + HEAD + 7

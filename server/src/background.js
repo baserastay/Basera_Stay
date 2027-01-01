@@ -17,6 +17,7 @@ import { dropCache } from './utils/redis.js'
 // an email is never sent again by itself: if it is not known whether it went out, the admin decides
 handle('booking-email', ({ bookingId }) => bookingService.sendEmail(bookingId), { retries: 0 })
 handle('booking-reminder', ({ bookingId }) => bookingService.sendReminder(bookingId), { retries: 0 })
+handle('platform-email', ({ bookingId, add }) => bookingService.sendPlatformEmail(bookingId, add), { retries: 0 })
 handle('owner-alert', async ({ enquiryId }) => { const e = await enquiryRepository.findById(enquiryId); if (e) await sendOwnerAlert(e) })
 handle('drive', driveSync, { retries: 0 }) // what fails stays waiting in the tables; asked for again every 5 minutes
 handle('media-cleanup', () => runMediaCleanup())

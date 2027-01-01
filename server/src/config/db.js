@@ -274,6 +274,9 @@ ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "detailsFor" text NOT NUL
 -- "Mark as sent": the admin says that the message opened in WhatsApp was really sent. Empty again when the chat is opened anew
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "detailsDoneAt" timestamptz;
 ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "detailsDoneAt" timestamptz;
+-- stay details emailed to a guest of another site, and (like "detailsFor") which property and check-in they were about
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "emailedAt" timestamptz;
+ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "emailedFor" text NOT NULL DEFAULT '';
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "remindedDoneAt" timestamptz;
 -- Bookings → Details → Messages: texts to guests. 'checkin' and 'payment' only when the admin changed them (the originals are in lib/guestMessage.ts)
 CREATE TABLE IF NOT EXISTS guest_messages (
@@ -342,6 +345,24 @@ ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "extRevision" text;
 ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "extAt" timestamptz;
 ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "extMissing" integer NOT NULL DEFAULT 0;
 ALTER TABLE platform_bookings ADD COLUMN IF NOT EXISTS "extFreed" boolean NOT NULL DEFAULT false;
+-- The full booking (PDF, links, messages, payments, guest IDs) of a booking from another site: a row of "bookings" that belongs to it.
+-- The platform row stays the one that takes the dates and counts in the reports; the trigger hands its changes on, whoever made them.
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "platformId" text REFERENCES platform_bookings (id) ON DELETE CASCADE;
+CREATE UNIQUE INDEX IF NOT EXISTS bookings_platform_key ON bookings ("platformId") WHERE "platformId" IS NOT NULL;
+CREATE OR REPLACE FUNCTION follow_platform_booking() RETURNS trigger LANGUAGE plpgsql AS $follow$ BEGIN
+  UPDATE bookings SET "propertyId" = NEW."propertyId", "propertyCode" = NEW."propertyCode", "propertyTitle" = NEW."propertyTitle", "guestName" = NEW."guestName", phone = NEW.phone, email = NEW.email,
+    "checkIn" = NEW."checkIn", "checkOut" = NEW."checkOut", status = NEW.status, "noShowKept" = NEW."noShowKept", "openDates" = NEW."openDates", "finalAmount" = NEW.amount,
+    "tokenAmount" = CASE WHEN NEW."paymentStatus" IN ('', 'Paid to the platform') THEN NEW.amount WHEN NEW."paymentStatus" = 'Pay at the property' THEN 0 ELSE least("tokenAmount", NEW.amount) END,
+    details = details || jsonb_build_object('room', NEW.room, 'rooms', NEW.rooms) || CASE WHEN NEW.guests <> OLD.guests AND NEW.guests > 0 THEN jsonb_build_object('visitors', NEW.guests, 'staying', NEW.guests) ELSE '{}'::jsonb END,
+    "updatedAt" = greatest("updatedAt", NEW."updatedAt")
+  WHERE "platformId" = NEW.id;
+  RETURN NULL;
+END $follow$;
+DROP TRIGGER IF EXISTS platform_booking_changed ON platform_bookings;
+CREATE TRIGGER platform_booking_changed AFTER UPDATE ON platform_bookings FOR EACH ROW
+  WHEN (ROW(OLD."propertyId", OLD."propertyCode", OLD."propertyTitle", OLD."guestName", OLD.phone, OLD.email, OLD."checkIn", OLD."checkOut", OLD.status, OLD."noShowKept", OLD."openDates", OLD.amount, OLD."paymentStatus", OLD.room, OLD.rooms, OLD.guests)
+    IS DISTINCT FROM ROW(NEW."propertyId", NEW."propertyCode", NEW."propertyTitle", NEW."guestName", NEW.phone, NEW.email, NEW."checkIn", NEW."checkOut", NEW.status, NEW."noShowKept", NEW."openDates", NEW.amount, NEW."paymentStatus", NEW.room, NEW.rooms, NEW.guests))
+  EXECUTE FUNCTION follow_platform_booking();
 CREATE UNIQUE INDEX IF NOT EXISTS platform_bookings_ext_idx ON platform_bookings ("extProvider", "extId", "extPart") WHERE "extId" IS NOT NULL;
 -- Accounts at the services that carry the updates. secret: encrypted, never sent to the browser
 CREATE TABLE IF NOT EXISTS channel_accounts (

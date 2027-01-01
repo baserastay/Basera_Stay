@@ -504,6 +504,12 @@ test('messages: only what is true for the booking; names are never read as HTML'
   assert.equal(mapLinkOf(null).url, ''); assert.equal(mapLinkOf({ mapUrl: '', location: '' }).url, '')
   for (const t of all({}, { ...L, ids: '' })) assert.ok(!/guest-id|ID Submission/.test(t))
   assert.equal(bookingMessages(base, L).email.subject, 'Booking Confirmed – Aravali Farm | 10–11 Jan 2030 | FM001-DEC-001')
+  // the end of the WhatsApp message: caretaker, Wi-Fi, speaker; the booking's own first, then the property's; never demo details
+  const { stayLines } = await import('../src/modules/bookings/booking.messages.js'), prop = { caretakerName: 'Ramu', caretakerPhone: '98111 22222', wifiName: 'Farm', wifiPassword: 'pool-123', stayInfo: { speaker: 'JBL PartyBox' } }, none = { caretakerName: '', caretakerPhone: '', wifiName: '', wifiPassword: '' }
+  const lines = ['📞 Caretaker: Ramu – 98111 22222', '📶 Wi-Fi Name: Farm', '🔑 Wi-Fi Password: pool-123', '🔊 Speaker Name: JBL PartyBox']
+  assert.deepEqual(stayLines(none, prop), lines); assert.equal(stayLines({ ...none, wifiName: 'Mine', wifiPassword: '' }, prop).join().includes('pool-123'), false)
+  assert.deepEqual(stayLines({ wifiName: 'Demo-WiFi', wifiPassword: 'demo12345', caretakerName: 'Demo Caretaker', caretakerPhone: '0000000000' }, null), [])
+  const end = x => bookingMessages({ ...base, ...x }, { ...L, stay: lines }).whatsapp; assert.ok(end({}).includes(`🏡 *At the Property*\n${lines.join('\n')}\n\nWe look forward`)); assert.ok(!/Ramu|pool-123/.test(end({ status: 'cancelled' }) + end({ noShowKept: 1 })))
   const bad = { ...base, guestName: '<img src=x onerror=alert(1)>', propertyTitle: '$& <b>Farm</b>' }, m = bookingMessages(bad, L)
   for (const h of [emailHtml(m.email.body), previewPage(bad, m, 'email', '/x'), previewPage(bad, m, 'whatsapp', '/x')]) assert.ok(!h.includes('<img src=x') && !h.includes('<b>Farm</b>'))
 })
@@ -704,4 +710,44 @@ test('platform booking: cancel keeps it, undo takes the dates again; one cancell
   await sql(`UPDATE platform_bookings SET "extId" = 'ext-undo', "extProvider" = 'ical' WHERE id = $1`, [id])
   assert.equal((await set(id, { status: 'cancelled' })).body.data.extFreed, true); const back = (await set(id, { status: 'confirmed' })).body.data; assert.deepEqual([back.status, back.extFreed], ['confirmed', false])
   await sql(`UPDATE platform_bookings SET status = 'cancelled' WHERE id = $1`, [id]); const no = await set(id, { status: 'confirmed' }); assert.equal(no.status, 400); assert.match(JSON.stringify(no.body), /cancelled on Airbnb itself/)
+})
+
+test('a booking from another site is a full booking: one in the reports and calendar, both halves stay the same', async () => {
+  const B = '/api/v1/admin/bookings', U = '/api/v1/admin/platform-bookings', p = (await a.post('/api/v1/admin/properties').send({ title: 'Site Farm', location: 'Sohna', code: 'FM088' })).body.data.id
+  const body = x => ({ propertyId: p, bookingDate: '2039-01-01', platform: 'Airbnb', reference: 'HM77', commission: 1500, siteNotes: 'secret for staff', guestName: 'Full Guest', checkIn: '2039-02-10', checkInTime: '13:00', checkOut: '2039-02-12', checkOutTime: '11:00', visitors: 4, staying: 4, idType: 'Collect later', finalAmount: 9000, tokenAmount: 0,
+    extras: [{ name: 'Bonfire', price: '₹500', qty: 1 }], wifiName: 'N', wifiPassword: 'P', caretakerName: 'C', caretakerPhone: '9000000009', upiId: 'farm@okaxis', rules: ['R'], ...x })
+  const report = async () => (await a.get(`${U}/report?year=2039`)).body.data, dates = async () => (await a.get(`${B}/dates`)).body.data.filter(x => x.propertyId === p), full = async id => (await a.get(`${B}/${id}`)).body.data
+  // an offline booking still needs phone and email; the commission has a limit
+  assert.equal((await a.post(B).send(body({ platform: undefined, reference: undefined, commission: undefined, siteNotes: undefined }))).status, 400)
+  assert.match((await a.post(B).send(body({ commission: 9001 }))).body.error, /commission/); assert.match((await a.post(B).send(body({ phone: '12' }))).body.error, /mobile/i)
+  const r = await a.post(B).send(body()); assert.equal(r.status, 201, JSON.stringify(r.body)); const b = r.body.data.booking
+  assert.deepEqual([b.platform, b.reference, b.commission, b.total, b.paid, b.balance], ['Airbnb', 'HM77', 1500, 9500, 9000, 500], 'paid there, only the bonfire is left')
+  // once everywhere, with what the owner keeps
+  assert.deepEqual((await report()).map(x => [x.id, x.kind, x.source, x.ref, x.amount, x.commission, x.received, x.extras, x.details.balance]), [[b.platformId, 'platform', 'Airbnb', 'HM77', 9500, 1500, 7500, 500, 500]])
+  assert.deepEqual((await dates()).map(x => [x.id, x.kind]), [[b.platformId, 'platform']]); assert.equal((await a.get(`${B}/arrivals?from=2039-02-01`)).body.data.filter(x => x.propertyId === p).length, 1)
+  assert.equal((await a.get(`${B}/due`)).body.data.find(x => x.id === b.id).balance, 500); assert.equal((await a.get(`${B}?search=HM77`)).body.data[0].id, b.id)
+  // the guest reads the platform and the PDF link, never the commission or the notes
+  const all = JSON.stringify(b.messages); assert.match(all, /Paid on Airbnb: ₹9,000/); assert.match(all, /HM77/); assert.match(all, /bookings\/pdf\//); assert.ok(!/1,500|secret/.test(all))
+  assert.equal((await a.get(`${B}/${b.id}/pdf`)).headers['content-type'], 'application/pdf')
+  const guestPage = JSON.stringify([(await request(app).get(`/api/v1/bookings/pay/${b.links.pay.split('/').pop()}`)).body, (await request(app).get(`/api/v1/bookings/ids/${b.links.ids.split('/').pop()}`)).body]); assert.match(guestPage, /Site Farm/); assert.ok(!/commission|siteNotes|secret|1500|7500/i.test(guestPage), 'the pages of the guest know nothing of it')
+  // the same nights again: asked about first, and nothing half is left
+  assert.equal((await a.post(B).send(body({ guestName: 'Second' }))).status, 409); assert.equal((await report()).length, 1)
+  // a payment for the bonfire counts
+  assert.equal((await a.post(`${B}/${b.id}/payments`).send({ amount: 500, date: '2026-12-01', mode: 'Cash' })).status, 201); assert.equal((await report())[0].received, 8000)
+  // changed in the full booking → the calendar; changed by the site → the full booking
+  const seenAt = (await full(b.id)).updatedAt, e = await a.put(`${B}/${b.id}`).send(body({ seenAt, checkOut: '2039-02-13', paymentStatus: 'Pay at the property', phone: '9876543210' })); assert.equal(e.status, 200, JSON.stringify(e.body))
+  assert.deepEqual([e.body.data.balance, (await dates())[0].checkOut, (await dates())[0].platform.phone], [9000, '2039-02-13', '9876543210'])
+  assert.match(e.body.data.messages.whatsapp, /• Final Amount: ₹9,000\n• Extra Amenities – Bonfire: ₹500\n• Total Amount: ₹9,500\n• Payment Received [^\n]*₹500\n• Final Amount to be Paid: \*₹9,000\*/); assert.ok(!/1,500|7,500|commission/i.test(JSON.stringify(e.body.data.messages)))
+  assert.equal((await a.put(`${B}/${b.id}`).send(body({ seenAt }))).status, 400, 'an old form'); assert.match((await a.put(`${B}/${b.id}`).send({ ...body({ phone: '9876543210', email: 'x@y.in' }), platform: undefined, reference: undefined, commission: undefined, siteNotes: undefined })).body.error, /cannot be changed from offline/)
+  await sql(`UPDATE platform_bookings SET "guestName" = 'New Name', "checkIn" = '2039-02-11', "updatedAt" = now() WHERE id = $1`, [b.platformId]); assert.deepEqual([(await full(b.id)).guestName, (await full(b.id)).checkIn], ['New Name', '2039-02-11'])
+  // cancel, undo, no-show (up to the amount with extras) from the full booking
+  const status = s => a.patch(`${B}/${b.id}/status`).send({ status: s }); assert.equal((await status('cancelled')).body.data.status, 'cancelled'); assert.equal((await dates()).length, 0); assert.equal((await status('confirmed')).body.data.status, 'confirmed'); assert.equal((await dates()).length, 1)
+  await sql(`UPDATE platform_bookings SET "checkIn" = '2026-01-05', "checkOut" = '2026-01-06' WHERE id = $1`, [b.platformId]); assert.equal((await a.patch(`${B}/${b.id}/no-show`).send({ kept: 9501 })).status, 400); assert.equal((await a.patch(`${B}/${b.id}/no-show`).send({ kept: 9500 })).body.data.noShowKept, 9500); assert.equal((await a.patch(`${B}/${b.id}/no-show`).send({ kept: null })).body.data.noShowKept, null)
+  assert.equal((await a.delete(`${B}/${b.id}`)).status, 204); assert.equal((await a.get(`${B}/${b.id}`)).status, 404); assert.equal((await sql('SELECT 1 FROM platform_bookings WHERE id = $1', [b.platformId])).rowCount, 0)
+  // one that is only a platform row (a calendar link, or from before): opened once, also with two clicks at the same time
+  const old = (await a.post(U).send({ propertyId: p, platform: 'Agoda', guestName: 'Old Row', checkIn: '2039-03-01', checkOut: '2039-03-02', amount: 0 })).body.data, two = await Promise.all([1, 2].map(() => a.post(`${U}/${old.id}/open`)))
+  assert.equal(two[0].status, 200, JSON.stringify(two[0].body)); assert.equal(two[0].body.data.id, two[1].body.data.id); const o = await full(two[0].body.data.id)
+  assert.deepEqual([o.platform, o.guestName, o.balance, o.checkInTime], ['Agoda', 'Old Row', 0, '13:00']); assert.ok(!/Price Breakdown|₹0/.test(JSON.stringify(o.messages)), 'no amount known: no price'); assert.ok(o.rules.length)
+  assert.equal((await request(app).post(`${U}/${old.id}/open`)).status, 401)
+  assert.equal((await a.delete(`${U}/${old.id}`)).status, 204); assert.equal((await full(o.id)), undefined)
 })

@@ -19,7 +19,7 @@ test('UPI: fixed / only this booking, message link, guest page on a phone', asyn
   await id.fill('Basera@okaxis'); await s.getByLabel(/Name on the account/).fill('Basera Stay')
   assert.ok(await fixed.isChecked()); await s.getByText(/the next bookings of FM001 start with basera@okaxis/).waitFor(); await fixed.uncheck(); assert.match(await news.innerText(), /Only in this booking/); await fixed.check()
   await s.scrollIntoViewIfNeeded(); await s.evaluate(e => window.scrollTo(0, e.getBoundingClientRect().top + scrollY - 220)); await shot(page, 'u-form.png')
-  for (const [l, v] of [['Guest name *', 'Upi Asha'], ['Mobile number (WhatsApp) *', '9876543210'], ['Email *', 'asha@example.test'], ['Aadhaar number *', '123456789012'], ['Check-in date *', '2035-05-10'], ['Check-out date *', '2035-05-11'], ['People coming *', '3'], ['People staying *', '2'], ['Final amount (₹) *', '20000'], ['Token amount received (₹) *', '5000']]) await page.getByLabel(l, { exact: true }).fill(v)
+  for (const [l, v] of [['Guest name *', 'Upi Asha'], ['Mobile number (WhatsApp) *', '9876543210'], ['Email *', 'asha@example.test'], ['Check-in date *', '2035-05-10'], ['Check-out date *', '2035-05-11'], ['People coming *', '3'], ['People staying *', '2'], ['Final amount (₹) *', '20000'], ['Token amount received (₹) *', '5000']]) await page.getByLabel(l, { exact: true }).fill(v)
   await page.getByRole('button', { name: 'Create booking and PDF' }).click(); await page.getByText(/Booking saved and PDF ready/).waitFor()
   const link = await page.getByLabel('Make Payment link', { exact: true }).inputValue(); assert.match(link, /\/pay\/[\w-]{32}$/)
   assert.equal((await api.content()).properties[0].upiId, 'basera@okaxis')

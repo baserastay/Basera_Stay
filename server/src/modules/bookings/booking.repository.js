@@ -13,9 +13,11 @@ const escapeLike = s => s.replace(/[\\%_]/g, '\\$&')
 
 function toBooking(row) {
   if (!row) return null
-  const { details, aadhaar, seq, idCount, ...rest } = row, paid = rest.payments.reduce((n, p) => n + p.amount, rest.tokenAmount), total = rest.finalAmount + rest.extrasAmount
-  return { ...rest, ...details, ref: rest.ref ?? `BS-${String(seq).padStart(4, '0')}`, aadhaar: aadhaar ? open(aadhaar).toString('utf8') : '', total, paid, balance: total - paid, ...(idCount !== undefined && { idCount: Number(idCount) }) }
+  const { details, aadhaar, seq, idCount, site, ...rest } = row, paid = rest.payments.reduce((n, p) => n + p.amount, rest.tokenAmount), total = rest.finalAmount + rest.extrasAmount
+  return { ...rest, ...details, ...site, ref: rest.ref ?? `BS-${String(seq).padStart(4, '0')}`, aadhaar: aadhaar ? open(aadhaar).toString('utf8') : '', total, paid, balance: total - paid, ...(idCount !== undefined && { idCount: Number(idCount) }) }
 }
+/** of a booking from another site: what only its platform row knows */
+const SITE = `(SELECT jsonb_build_object('platform', s.platform, 'reference', s.reference, 'commission', s.commission, 'paymentStatus', s."paymentStatus", 'siteNotes', s.notes, 'synced', s."extProvider", 'siteEmailedAt', CASE WHEN s."emailedFor" = s."propertyId" || ' ' || s."checkIn" THEN s."emailedAt" END) FROM platform_bookings s WHERE s.id = b."platformId") AS site`
 const toRow = b => ({
   ...Object.fromEntries(COLUMNS.map(k => [k, b[k]])),
   extrasAmount: extrasTotal(b.extras),
@@ -24,16 +26,20 @@ const toRow = b => ({
   details: JSON.stringify(Object.fromEntries(DETAILS.map(k => [k, b[k]]))),
 })
 const COUNT = '(SELECT count(*) FROM booking_guest_ids g WHERE g."bookingId" = b.id) AS "idCount"'
-const one = async (where, params) => toBooking((await query(`SELECT b.*, ${COUNT} FROM bookings b WHERE ${where}`, params)).rows[0])
+const one = async (where, params) => toBooking((await query(`SELECT b.*, ${COUNT}, ${SITE} FROM bookings b WHERE ${where}`, params)).rows[0])
 
 export const bookingRepository = {
   /** without b.ref the booking gets the next free ID */
   create: (b, by = '') => tx(async () => {
-    const v = { ref: await takeRef(b, b.ref), id: newId(), createdBy: by, pdfToken: newToken(), idToken: newToken(), ...toRow(b) }
+    const v = { ref: await takeRef(b, b.ref), id: newId(), createdBy: by, pdfToken: newToken(), idToken: newToken(), ...toRow(b), ...(b.platformId && { platformId: b.platformId }) }
     const cols = Object.keys(v)
     await query(`INSERT INTO bookings (${cols.map(q).join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')})`, Object.values(v))
     return bookingRepository.findById(v.id)
   }),
+  /** the full booking of a booking from another site → its id, or undefined */
+  ofPlatform: async platformId => (await query('SELECT id FROM bookings WHERE "platformId" = $1', [platformId])).rows[0]?.id,
+  /** as its platform row is now: cancelled, no-show, nights opened by hand */
+  takeState: id => query('UPDATE bookings b SET status = s.status, "noShowKept" = s."noShowKept", "openDates" = s."openDates" FROM platform_bookings s WHERE b.id = $1 AND s.id = b."platformId"', [id]),
   /** b.ref only when the admin chose another ID */
   update: (id, b) => tx(async () => {
     const v = { ...toRow(b), ...(b.ref && { ref: await takeRef(b, b.ref, id) }) }, cols = Object.keys(v)
@@ -55,9 +61,9 @@ export const bookingRepository = {
   findByIdToken: t => one('b."idToken" = $1', [t]),
   markEmailed: id => query('UPDATE bookings SET "emailedAt" = now() WHERE id = $1', [id]),
   /** confirmed bookings with money left to pay, next check-in first */
-  due: async () => (await query(`SELECT b.* FROM bookings b WHERE status = 'confirmed' AND "noShowKept" IS NULL AND ${TOTAL} > ${RECEIVED} ORDER BY "checkIn", "createdAt"`)).rows.map(toBooking),
-  /** confirmed bookings with check-in on this day or later */
-  arriving: async from => (await query(`SELECT b.* FROM bookings b WHERE status = 'confirmed' AND "noShowKept" IS NULL AND "checkIn" >= $1 ORDER BY "checkIn", "createdAt"`, [from])).rows.map(toBooking),
+  due: async () => (await query(`SELECT b.*, ${SITE} FROM bookings b WHERE status = 'confirmed' AND "noShowKept" IS NULL AND ${TOTAL} > ${RECEIVED} ORDER BY "checkIn", "createdAt"`)).rows.map(toBooking),
+  /** own confirmed bookings with check-in on this day or later */
+  arriving: async from => (await query(`SELECT b.* FROM bookings b WHERE "platformId" IS NULL AND status = 'confirmed' AND "noShowKept" IS NULL AND "checkIn" >= $1 ORDER BY "checkIn", "createdAt"`, [from])).rows.map(toBooking),
   // "updatedAt" stays: a reminder is no change of the booking, a form that is open can still be saved
   markReminded: (id, via) => query('UPDATE bookings SET "remindedAt" = now(), "remindedDoneAt" = NULL, "remindedVia" = $2 WHERE id = $1', [id, via]),
   // its ID photos go with it (ON DELETE CASCADE), and its Drive folder
@@ -68,10 +74,10 @@ export const bookingRepository = {
     let w = ''
     if (search) {
       params.push(`%${escapeLike(search)}%`)
-      w = `WHERE ("guestName" ILIKE $1 OR phone ILIKE $1 OR email ILIKE $1 OR details->>'moreEmails' ILIKE $1 OR details->>'morePhones' ILIKE $1 OR "propertyTitle" ILIKE $1 OR "propertyCode" ILIKE $1 OR ${REF} ILIKE $1 OR 'BS-' || lpad(seq::text, greatest(4, length(seq::text)), '0') = upper($${params.push(search.trim())}))`
+      w = `WHERE ("guestName" ILIKE $1 OR phone ILIKE $1 OR email ILIKE $1 OR details->>'moreEmails' ILIKE $1 OR details->>'morePhones' ILIKE $1 OR "propertyTitle" ILIKE $1 OR EXISTS (SELECT 1 FROM platform_bookings s WHERE s.id = b."platformId" AND (s.reference ILIKE $1 OR s.platform ILIKE $1)) OR "propertyCode" ILIKE $1 OR ${REF} ILIKE $1 OR 'BS-' || lpad(seq::text, greatest(4, length(seq::text)), '0') = upper($${params.push(search.trim())}))`
     }
     const [items, total] = await Promise.all([
-      query(`SELECT b.*, ${COUNT} FROM bookings b ${w} ORDER BY "createdAt" DESC, seq DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`, [...params, limit, (page - 1) * limit]),
+      query(`SELECT b.*, ${COUNT}, ${SITE} FROM bookings b ${w} ORDER BY "createdAt" DESC, seq DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`, [...params, limit, (page - 1) * limit]),
       query(`SELECT count(*) FROM bookings b ${w}`, params),
     ])
     return { items: items.rows.map(toBooking), total: Number(total.rows[0].count) }
